@@ -1,0 +1,198 @@
+/* the picture: shadows, the valley, everything made of boxes, then what you can see through, then the glow and the grade. */
+import * as THREE from "three";
+import { COMMON, SKY } from "./glsl.ts";
+import { Voxels, type Uniforms } from "./voxels.ts";
+import { Boxes, rgb } from "./boxes.ts";
+import { LightBox } from "./light.ts";
+import { setHour, type Hour } from "./sky.ts";
+import { W, D, H, NCH, World } from "../sim/world.ts";
+import { clamp, mulberry } from "../sim/util.ts";
+
+const FS = `in vec3 position; out vec2 uv; void main(){ uv=position.xy*.5+.5; gl_Position=vec4(position.xy,1.,1.); }`;
+const SKY_FRAG = /* glsl */ `
+${COMMON}
+${SKY}
+in vec2 uv; uniform mat4 uInvVP; uniform vec3 uEye; out vec4 o;
+void main(){
+  vec4 q = uInvVP*vec4(uv*2.-1.,1.,1.); vec3 d = normalize(q.xyz/q.w-uEye);
+  vec3 c;
+  if (d.y > -.05) c = skyAll(d); else c = uMist;
+  if (d.y < 0.) {
+    /* the sea of mist the valley stands in */
+    float t = (-3.5-uEye.y)/d.y; vec2 p = uEye.xz+d.xz*t;
+    float n = fbm(p*.012+uTime*.006), n2 = fbm(p*.035-uTime*.012);
+    float k = n*.65+n2*.35;
+    vec3 m = mix(mix(uMist, uSkyTop, .42)*.8, mix(uMist, uSkyLow, .45)*1.12, smoothstep(.30,.68,floor(k*22.)/22.));
+    c = mix(c, m, smoothstep(0.,-.09,d.y));
+  }
+  o = vec4(c,1.);
+}`;
+const DOWN = /* glsl */ `precision highp float; in vec2 uv; uniform sampler2D t; uniform vec2 px; uniform float first; out vec4 o;
+vec3 s(vec2 d){ vec3 c = min(texture(t,uv+d*px).rgb, vec3(24.)); if(first>.5){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(1.15,2.6,l); } return c; }
+void main(){ o=vec4((s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*.1875 + s(vec2(0))*.25,1.); }`;
+const UP = /* glsl */ `precision highp float; in vec2 uv; uniform sampler2D t, hi; uniform vec2 px; uniform float k; out vec4 o;
+void main(){ vec3 c=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) c+=texture(t,uv+vec2(x,y)*px).rgb*float((2-abs(x))*(2-abs(y))); o=vec4(c/16.*k+texture(hi,uv).rgb,1.); }`;
+const COPY = /* glsl */ `precision highp float; in vec2 uv; uniform sampler2D t; out vec4 o; void main(){ o=texture(t,uv); }`;
+const FINAL = /* glsl */ `precision highp float; in vec2 uv; uniform sampler2D t, b, tDepth; uniform float bloom, uTime, uFade, uTilt; uniform vec2 res; uniform vec3 uTint; out vec4 o;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+void main(){
+  vec3 c = texture(t,uv).rgb;
+  /* the edges of the picture a little soft, like a model through a lens */
+  float ed = smoothstep(.30,.52,abs(uv.y-.5))*uTilt;
+  if (ed>.01) { vec3 s=c; float w=1.; for(int k=0;k<8;k++){ float a=float(k)*.785; vec2 d=vec2(cos(a),sin(a))*(k%2==0?1.:.55)*ed*3.2*res.y/800.; s+=min(texture(t,uv+d/res).rgb,vec3(6.)); w+=1.; } c=s/w; }
+  c += texture(b,uv).rgb*bloom;
+  c *= 1.02;
+  c = aces(c*.86);
+  c = pow(c,vec3(1./2.2));
+  float l = dot(c,vec3(.3,.6,.1));
+  c = mix(vec3(l),c,1.16);
+  c = mix(c, c*c*(3.-2.*c), .22);
+  c += (vec3(.05,.015,.075)*(1.-l)*(1.-l))*.55;
+  vec2 q = uv-.5; c *= 1.-dot(q,q)*.62;
+  c = mix(c, uTint, uFade);
+  float n = fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); c += (n-.5)/255.;
+  o = vec4(c,1.);
+}`;
+
+export type Quality = "low" | "medium" | "high";
+export class Engine {
+  gl: THREE.WebGLRenderer; cam = new THREE.PerspectiveCamera(36, 1, 1, 1600);
+  u: Uniforms; vox: Voxels; light = new LightBox();
+  boxes: Boxes; bits: Boxes; far: Boxes;
+  private boxScene = new THREE.Scene(); private farScene = new THREE.Scene(); private boxDepth: THREE.RawShaderMaterial;
+  private sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
+  private shadowRT!: THREE.WebGLRenderTarget; private rt0!: THREE.WebGLRenderTarget; private rt1!: THREE.WebGLRenderTarget;
+  private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = [];
+  private fsq: THREE.Mesh; private fsScene = new THREE.Scene(); private fsCam = new THREE.Camera();
+  private m: Record<string, THREE.RawShaderMaterial> = {};
+  hour: Hour = { night: 0, sunUp: 1 };
+  quality: Quality = "high"; scale = 1; frame = 0; w = 0; h = 0;
+  fade = 0; tint = new THREE.Vector3(1, 1, 1);
+  constructor(canvas: HTMLCanvasElement) {
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", stencil: false, depth: false });
+    this.gl.autoClear = false; this.gl.outputColorSpace = THREE.LinearSRGBColorSpace; this.gl.info.autoReset = false;
+    const v3 = () => ({ value: new THREE.Vector3() }), f = (v = 0) => ({ value: v });
+    this.u = {
+      uTime: f(), uNight: f(), uSnow: f(), uAutumn: f(), uWet: f(), uFlash: f(), uFlashOn: f(1), uFlashPos: v3(), uSun: v3(), uMoon: v3(), uSunCol: v3(), uSkyTop: v3(), uSkyMid: v3(), uSkyLow: v3(), uMist: v3(),
+      uLight: { value: this.light.tex }, uShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: f(1),
+      uVP: { value: new THREE.Matrix4() }, uInvVP: { value: new THREE.Matrix4() }, uEye: v3(), tScene: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uMirror: f(1),
+    };
+    this.vox = new Voxels(this.u);
+    const bm = Boxes.material(this.u); this.boxDepth = Boxes.depth(this.u);
+    this.boxes = new Boxes(bm, 9000); this.bits = new Boxes(bm, 9000); this.far = new Boxes(bm, 9000);
+    this.boxScene.add(this.boxes.mesh, this.bits.mesh); this.farScene.add(this.far.mesh);
+    for (const s of [this.vox.solidScene, this.vox.clearScene, this.boxScene, this.farScene, this.fsScene]) s.matrixWorldAutoUpdate = false;
+    const tri = new THREE.BufferGeometry(); tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    this.fsq = new THREE.Mesh(tri); this.fsq.frustumCulled = false; this.fsScene.add(this.fsq);
+    const mk = (fs: string, u: Uniforms, o: THREE.ShaderMaterialParameters = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: "precision highp float;\n" + FS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, ...o });
+    this.m.sky = mk(SKY_FRAG, this.u, { depthTest: false });
+    this.m.down = mk(DOWN, { t: { value: null }, px: { value: new THREE.Vector2() }, first: f() });
+    this.m.up = mk(UP, { t: { value: null }, hi: { value: null }, px: { value: new THREE.Vector2() }, k: f(1) });
+    this.m.copy = mk(COPY, { t: { value: null } });
+    this.m.final = mk(FINAL, { t: { value: null }, b: { value: null }, tDepth: { value: null }, bloom: f(0.55), uTime: this.u.uTime, uFade: f(), uTilt: f(1), res: { value: new THREE.Vector2() }, uTint: { value: this.tint } });
+    this.setQuality("high");
+    this.outside();
+  }
+  setQuality(q: Quality) {
+    this.quality = q;
+    const s = q === "high" ? 3072 : q === "medium" ? 2048 : 1024;
+    this.shadowRT?.dispose();
+    this.shadowRT = new THREE.WebGLRenderTarget(s, s, { depthTexture: new THREE.DepthTexture(s, s, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.u.uShadow.value = this.shadowRT.depthTexture;
+    this.u.uMirror.value = q === "low" ? 0 : 1;
+    this.m.final.uniforms.uTilt.value = q === "low" ? 0 : 1;
+    this.w = 0;
+  }
+  resize(w: number, h: number, dpr: number) {
+    const k = this.quality === "high" ? Math.min(dpr, 2) : this.quality === "medium" ? Math.min(dpr, 1.25) : Math.min(dpr, 0.8);
+    const pw = Math.max(2, Math.round(w * k * this.scale)), ph = Math.max(2, Math.round(h * k * this.scale));
+    if (pw === this.w && ph === this.h) return;
+    this.w = pw; this.h = ph;
+    this.gl.setPixelRatio(1); this.gl.setSize(pw, ph, false);
+    this.cam.aspect = w / h; this.cam.fov = w < h ? 50 : 36; this.cam.updateProjectionMatrix();
+    for (const t of [this.rt0, this.rt1, ...this.mips, ...this.ups]) t?.dispose();
+    const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const;
+    this.rt0 = new THREE.WebGLRenderTarget(pw, ph, { ...o, samples: this.quality === "high" ? 4 : 0, depthTexture: new THREE.DepthTexture(pw, ph, THREE.UnsignedIntType) });
+    this.rt1 = new THREE.WebGLRenderTarget(pw, ph, { ...o });
+    this.mips = []; this.ups = [];
+    for (let i = 0, a = pw, b = ph; i < 6; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); this.mips.push(new THREE.WebGLRenderTarget(a, b, { ...o, depthBuffer: false })); if (i < 5) this.ups.push(new THREE.WebGLRenderTarget(a, b, { ...o, depthBuffer: false })); }
+    (this.u.uRes.value as THREE.Vector2).set(pw, ph);
+  }
+  /* the forest outside the valley, standing in the mist */
+  private outside() {
+    const r = mulberry(99), b = this.far; b.begin();
+    const pine = (x: number, y: number, z: number, s: number) => {
+      const t = 0.75 + r() * 0.4, c = [0.045 * t, 0.13 * t, 0.12 * t];
+      b.box(x, y + s * 0.15, z, s * 0.14, s * 0.4, s * 0.14, 0.09, 0.05, 0.05);
+      for (let k = 0; k < 5; k++) { const w = s * (0.52 - k * 0.098); b.box(x, y + s * (0.3 + k * 0.17), z, w, s * 0.17, w, c[0] * (1 + k * 0.16), c[1] * (1 + k * 0.16), c[2] * (1 + k * 0.1)); }
+    };
+    for (let k = 0; k < 64; k++) {
+      const a = (k / 64) * 6.283 * 3 + r() * 0.3, d = 125 + (k / 64) * 330 + r() * 26, x = W / 2 + Math.cos(a) * d, z = D / 2 + Math.sin(a) * d, R = 15 + r() * 22, top = 1 + r() * 8;
+      for (let q = 0; q < 3; q++) b.box(x + (r() - 0.5) * 9, top - 8.6 - q * 2, z + (r() - 0.5) * 9, R * (0.9 + q * 0.16), 16, R * (0.85 + q * 0.2), 0.12, 0.1, 0.18);
+      b.box(x, top + 0.3, z, R * 0.8, 1.4, R * 0.74, 0.1, 0.21, 0.09);
+      const n = 7 + r() * 9; for (let q = 0; q < n; q++) pine(x + (r() - 0.5) * R * 0.8, top + 0.5, z + (r() - 0.5) * R * 0.7, 10 + r() * 11);
+    }
+    b.end();
+  }
+  private pass(mat: THREE.RawShaderMaterial, to: THREE.WebGLRenderTarget | null) {
+    this.fsq.material = mat; this.gl.setRenderTarget(to); this.gl.render(this.fsScene, this.fsCam);
+  }
+  /* mesh what has changed, a few milliseconds' worth, nearest the middle of the view first */
+  remesh(w: World, focus: THREE.Vector3, ms: number) {
+    const t0 = performance.now(), list: number[] = [];
+    for (let c = 0; c < NCH; c++) if (w.dirty[c]) list.push(c);
+    if (list.length > 6) { const o = this.vox.origins, d = (c: number) => (o[c].x + 8 - focus.x) ** 2 + (o[c].z + 8 - focus.z) ** 2 - w.dirty[c] * 900; list.sort((a, b) => d(a) - d(b)); }
+    for (const c of list) {
+      this.vox.mesh(w, c); this.light.scan(w, c); w.dirty[c] = 0;
+      if (performance.now() - t0 > ms) break;
+    }
+    /* (whoever had to wait goes nearer the front next time) */
+    for (const c of list) if (w.dirty[c] && w.dirty[c] < 200) w.dirty[c]++;
+  }
+  render(time: number, hour: number, gloom: number, winter: number) {
+    const { gl, u, cam } = this; this.frame++;
+    gl.info.reset();
+    u.uTime.value = time % 3600;
+    this.hour = setHour(hour, u, gloom, winter);
+    for (let k = 0; k < (this.quality === "low" ? 1 : 2); k++) this.light.spread();
+    this.light.upload();
+    this.boxes.end(); this.bits.end();
+    /* from the sun */
+    if (this.quality !== "low" || this.frame % 2 === 0) {
+      const s = this.sun, dir = u.uSun.value as THREE.Vector3, R = 106;
+      s.left = -R; s.right = R; s.top = R * 0.86; s.bottom = -R * 0.86; s.near = 10; s.far = 420;
+      s.position.set(W / 2, 14, D / 2).addScaledVector(dir, 210); s.up.set(0, 1, 0); s.lookAt(W / 2, 14, D / 2); s.updateProjectionMatrix(); s.updateMatrixWorld();
+      const m = (u.uShadowMat.value as THREE.Matrix4).multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse);
+      (u.uVP.value as THREE.Matrix4).copy(m);
+      const keep = u.uShadow.value; u.uShadow.value = null;
+      this.vox.cull(null);
+      gl.setRenderTarget(this.shadowRT); gl.clear();
+      this.vox.solidScene.overrideMaterial = this.vox.matDepth; gl.render(this.vox.solidScene, s); this.vox.solidScene.overrideMaterial = null;
+      this.boxScene.overrideMaterial = this.boxDepth; gl.render(this.boxScene, s); this.boxScene.overrideMaterial = null;
+      u.uShadow.value = keep;
+    }
+    cam.updateMatrixWorld();
+    const vp = (u.uVP.value as THREE.Matrix4).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    (u.uInvVP.value as THREE.Matrix4).copy(vp).invert();
+    (u.uEye.value as THREE.Vector3).setFromMatrixPosition(cam.matrixWorld);
+    this.vox.cull(vp); this.vox.order(u.uEye.value as THREE.Vector3);
+    gl.setRenderTarget(this.rt0); gl.clear();
+    this.pass(this.m.sky, this.rt0);
+    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); gl.render(this.boxScene, cam);
+    /* what you can see through, over a copy */
+    this.m.copy.uniforms.t.value = this.rt0.texture;
+    gl.setRenderTarget(this.rt1); gl.clear();
+    this.pass(this.m.copy, this.rt1);
+    u.tScene.value = this.rt0.texture; u.tDepth.value = this.rt0.depthTexture;
+    gl.render(this.vox.clearScene, cam);
+    u.tScene.value = null; u.tDepth.value = null;
+    /* the glow */
+    const { down, up, final } = this.m; let src = this.rt1;
+    this.mips.forEach((t, i) => { down.uniforms.t.value = src.texture; (down.uniforms.px.value as THREE.Vector2).set(1 / src.width, 1 / src.height); down.uniforms.first.value = i === 0 ? 1 : 0; this.pass(down, t); src = t; });
+    for (let i = this.ups.length - 1; i >= 0; i--) { up.uniforms.t.value = src.texture; up.uniforms.hi.value = this.mips[i].texture; (up.uniforms.px.value as THREE.Vector2).set(1 / src.width, 1 / src.height); up.uniforms.k.value = 0.86; this.pass(up, this.ups[i]); src = this.ups[i]; }
+    final.uniforms.t.value = this.rt1.texture; final.uniforms.b.value = src.texture; (final.uniforms.res.value as THREE.Vector2).set(this.w, this.h);
+    final.uniforms.bloom.value = 0.30; final.uniforms.uFade.value = clamp(this.fade, 0, 1);
+    this.pass(final, null);
+  }
+}
+export { rgb, H };

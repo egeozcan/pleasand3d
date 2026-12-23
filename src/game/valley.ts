@@ -1,0 +1,609 @@
+/* the valley as a place where people live: its seasons and weather, its village, its folk and beasts, and what the hand
+   of whoever is up there may do to it. the picture and the sound hang off `cues`; the wishes hang off `note`. */
+import { World, W, D, H, at, xOf, yOf, zOf, YS, SX, type WorldEvent } from "../sim/world.ts";
+import { generate, bush, LAKE_Y, type Land } from "../sim/gen.ts";
+import { BURN, DEF, FLOOR, HURTS, KIND, KINDS, LIQUID, M, SOFT, TOUGH } from "../sim/mats.ts";
+import { clamp, irnd, pick, rnd, smooth, TAU } from "../sim/util.ts";
+import { Nav } from "./nav.ts";
+import { type Body, fly, hurtAt, newBody, settle } from "./body.ts";
+import { DEATH, NAMES, SAY } from "./words.ts";
+import { think, type Task } from "./tasks.ts";
+import * as plans from "./plans.ts";
+import { IDEAS, type IdeaId } from "./ideas.ts";
+
+export const TPS = 30;
+export const DAY = TPS * 300;              /* a day and a night */
+export const YEAR = TPS * 60 * 14;         /* summer 5, autumn 3, winter 3, spring 3 minutes */
+export type Season = "summer" | "autumn" | "winter" | "spring";
+
+export interface Folk extends Body {
+  name: string; hat: number; hatCol: string; shirt: string; pants: string; skin: string; scarf: boolean;
+  hp: number; hunger: number; cold: number; burning: number; stun: number; joy: number; age: number; thought: number;
+  say: string; sayT: number; sayCD: number;
+  task: Task | null; wait: number; job: string; doing: string; anim: "stand" | "walk" | "run" | "chop" | "hammer" | "pick" | "sow" | "sleep" | "sit" | "cheer" | "panic" | "fish" | "throw" | "carry" | "swim";
+  gait: number; moved: number; carry: number; home: Site | null; inside: boolean; safe: number; buriedT: number; seenGoat: boolean; honey: number; dead: boolean; islander: boolean; tool: number; act: number; stuck: number;
+}
+export interface Duck extends Body { kid: number; hue: number; gait: number; moved: number; t: number; tx: number; tz: number; fed: number; flap: number; dead: boolean; quack: number; burning: number; }
+export interface Goat extends Body { gait: number; moved: number; t: number; tx: number; tz: number; home: boolean; bleat: number; chew: number; burning: number; }
+export interface Site {
+  id: number; kind: plans.SiteKind; name: string; x: number; y: number; z: number; rot: number; w: number; d: number; h: number;
+  cells: Int32Array; mats: Uint8Array; next: number; built: number; done: boolean; once: boolean; door: [number, number, number]; workers: number; wood: number; stone: number; gold: number;
+  paid: { wood: number; stone: number; gold: number }; beds: number; alarm: number; born: number; lit: number; look: number; fails: number; repair: boolean; owner: string;
+}
+export interface Cue { t: string; x: number; y: number; z: number; n?: number; s?: string; }
+export interface News { t: number; s: string; k: "good" | "bad" | "plain" | "idea"; }
+export interface Grave { x: number; y: number; z: number; name: string; }
+export interface Ghost { x: number; y: number; z: number; t: number; hat: string; }
+export interface Cloud { x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; }
+export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; }
+export interface Rocket { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hue: number; nuke?: boolean; }
+
+const SKINS = ["#f1c7a0", "#e0a878", "#c68650", "#8d5a34", "#5e3a22"], SHIRTS = ["#c84a3a", "#3a7ac8", "#4aa84a", "#d8c048", "#a85ac8", "#e08a3a", "#f0f0e0", "#4a8a8a", "#d86a9a"], PANTS = ["#4a3a2a", "#3a3a4a", "#5a4a30", "#2a3a5a"];
+const HATS: [number, string[]][] = [[0, ["#7a4a22", "#2f5a2a", "#a8322a", "#2a4a8a", "#6a3a8a"]], [1, ["#5a4a3a", "#3a5a3a", "#7a2a2a", "#4a4a6a"]], [2, ["#e2bd5e"]], [3, ["#4a2a12", "#2a221e", "#e0c050", "#c8642a", "#b0b0b0"]], [2, ["#d8b054"]], [5, ["#26222e"]]];
+
+export class Valley {
+  w = new World(); nav: Nav; land: Land; seed: number;
+  tick = 0; clock = 0.655 * DAY; year = TPS * 20;
+  folk: Folk[] = []; ducks: Duck[] = []; goat: Goat; sites: Site[] = []; graves: Grave[] = []; ghosts: Ghost[] = [];
+  clouds: Cloud[] = []; meteors: Meteor[] = []; rockets: Rocket[] = [];
+  stock = { wood: 14, stone: 0, food: 6, gold: 0 };
+  ideas = new Set<IdeaId>(); thought = 0; seenOf: Record<string, number> = {};
+  cues: Cue[] = []; news: News[] = [];
+  notes: { k: string; n: number; f?: Folk; x: number; y: number; z: number; s?: string }[] = [];
+  pathBudget = 0; ids = 1; claimed = new Set<number>(); shores: [number, number, number][] = [];
+  tread = new Uint8Array(W * D); alarm: { x: number; y: number; z: number; t: number } | null = null;
+  shake = 0; quietUntil = 0; arrive = TPS * 50; hand = { x: 72, y: 30, z: 72, on: false }; deaths = 0; born = 0; best = 0; watch: { x: number; z: number; t: number } | null = null;
+  vent: { x: number; z: number; y: number; t: number; warn: number } | null = null; fishers = 0; bushes: [number, number, number][] = []; pond: [number, number, number, number]; freeze = false;
+
+  constructor(seed: number, bare = false) {
+    this.seed = seed; this.land = generate(this.w, seed); this.nav = new Nav(this.w);
+    this.pond = [0, 0, 0, 0];
+    this.goat = { ...newBody(this.ids++, this.land.mesa[0] + 0.5, 0, this.land.mesa[1] + 0.5, 3), gait: 0, moved: 0, t: 0, tx: 0, tz: 0, home: false, bleat: 200, chew: 0, burning: 0 };
+    this.goat.y = this.w.ground(this.land.mesa[0], this.land.mesa[1]) + 1;
+    if (!bare) this.settle();
+  }
+  private settle() {
+    const [vx, vz] = this.land.village, w = this.w;
+    /* the dry pond, east of the green */
+    const px = vx + 19, pz = vz + 9, py = w.ground(px, pz);
+    this.pond = [px, py, pz, 6];
+    for (let z = -7; z <= 7; z++) for (let x = -8; x <= 8; x++) {
+      const d = Math.hypot(x / 1.15, z) + Math.sin(x * 1.3 + z) * 0.35, g = w.ground(px + x, pz + z); if (d > 6.6) continue;
+      const dig = d < 3 ? 4 : d < 4.6 ? 3 : d < 5.7 ? 2 : 0;
+      for (let y = g + 4; y > py - dig; y--) if (y > py - dig) w.set(px + x, y, pz + z, y > py && d > 5.7 ? w.get(px + x, y, pz + z) : M.EMPTY);
+      for (let y = py - dig; y > py - dig - 3; y--) w.set(px + x, y, pz + z, M.SAND);
+      if (d > 5.7) for (let y = g + 1; y <= py; y++) w.set(px + x, y, pz + z, M.TURF);
+    }
+    for (let k = 0; k < 9; k++) w.set(px - 2 + (k % 3), py - 3, pz - 1 + ((k / 3) | 0), M.WATER, 60);
+    this.raise("hearth", vx - 3, vz - 3, 0, true);
+    const h = this.findPlot(9, 9, 12, 0) ?? { x: vx - 16, z: vz - 14, rot: 0, y: w.ground(vx - 12, vz - 10) };
+    this.raise("house", h.x, h.z, h.rot, true, 0);
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU + 0.4; this.addFolk(vx + Math.cos(a) * 7, vz + Math.sin(a) * 7); }
+    for (let k = 0; k < 3; k++) this.addDuck(px + k * 2 - 2, pz + 5);
+    for (const f of this.folk) { f.hunger = 10 + irnd(25); f.wait = 30 + irnd(200); }
+    for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) { const y = w.top(x, z); for (let k = 0; k < 3; k++) if (w.get(x, y - k, z) === M.BERRY) { if (!this.bushes.some(b => Math.abs(b[0] - x) + Math.abs(b[2] - z) < 5)) this.bushes.push([x, y - k, z]); } }
+    this.findShores(700);
+    w.wake.fill(1);
+  }
+
+  /* ---- time ---- */
+  get hour() { return (this.clock / DAY) % 1; }
+  get night() { const h = this.hour; return h > 0.86 || h < 0.22; }
+  get season(): Season { const y = (this.year % YEAR) / YEAR; return y < 5 / 14 ? "summer" : y < 8 / 14 ? "autumn" : y < 11 / 14 ? "winter" : "spring"; }
+  get seasonLeft() { const y = ((this.year % YEAR) / YEAR) * 14, e = y < 5 ? 5 : y < 8 ? 8 : y < 11 ? 11 : 14; return (e - y) * 60; }
+  /* 0 no snow lying .. 1 deep winter; and how turned the leaves are */
+  get winter() { const y = ((this.year % YEAR) / YEAR) * 14; return smooth(7.7, 8.8, y) * (1 - smooth(10.7, 11.5, y)); }
+  get autumn() { const y = ((this.year % YEAR) / YEAR) * 14; return smooth(5, 6.2, y) * (1 - smooth(11, 12, y)); }
+  get gloom() { let g = 0; for (const c of this.clouds) if (c.kind === "storm") g = Math.max(g, Math.min(1, c.t / 60)); return g; }
+
+  cue(t: string, x: number, y: number, z: number, n = 1, s = "") { if (this.cues.length < 300) this.cues.push({ t, x, y, z, n, s }); }
+  note(k: string, x = 0, y = 0, z = 0, n = 1, f?: Folk, s?: string) { this.seenOf[k] = (this.seenOf[k] ?? 0) + n; this.notes.push({ k, n, f, x, y, z, s }); }
+  tell(s: string, k: News["k"] = "plain") { this.news.push({ t: this.tick, s, k }); if (this.news.length > 40) this.news.shift(); }
+  say(f: Folk, k: string, force = false, who?: string) {
+    if (!force && (f.sayCD > 0 || (f.sayT > 0) || this.folk.filter(q => q.sayT > 0).length > 3)) return;
+    f.say = (SAY[k] ? pick(SAY[k]) : k).replace("{n}", who ?? "you"); f.sayT = 75 + f.say.length * 2; f.sayCD = 240 + irnd(500);
+  }
+
+  /* ---- people and beasts ---- */
+  addFolk(x: number, z: number, y?: number): Folk {
+    const used = new Set(this.folk.map(f => f.name)), free = NAMES.filter(n => !used.has(n)), hat = pick(HATS);
+    const gy = y ?? Math.max(1, this.nav.surface(x, z));
+    const f: Folk = {
+      ...newBody(this.ids++, Math.floor(x) + 0.5, gy, Math.floor(z) + 0.5, 5), name: free.length ? pick(free) : "TIM THE " + (this.ids % 9 + 2) + "TH",
+      hat: hat[0], hatCol: pick(hat[1]), shirt: pick(SHIRTS), pants: pick(PANTS), skin: pick(SKINS), scarf: false,
+      hp: 100, hunger: 15, cold: 0, burning: 0, stun: 0, joy: 60, age: 0, thought: 0, say: "", sayT: 0, sayCD: 100 + irnd(400), task: null, wait: irnd(40), job: "", doing: "having a think", anim: "stand",
+      gait: Math.random() * 6, moved: 0, carry: 0, home: null, inside: false, safe: 0, buriedT: 0, seenGoat: false, honey: 0, dead: false, islander: false, tool: 0, act: 0, stuck: 0,
+    };
+    if (y !== undefined) f.mode = "air";
+    this.folk.push(f); this.born++;
+    return f;
+  }
+  addDuck(x: number, z: number, y?: number, kid = 0): Duck {
+    const d: Duck = { ...newBody(this.ids++, x, y ?? this.w.ground(x | 0, z | 0) + 1, z, 2), kid, hue: irnd(3), gait: 0, moved: 0, t: irnd(60), tx: x, tz: z, fed: 0, flap: 0, dead: false, quack: irnd(400), burning: 0 };
+    if (y !== undefined) d.mode = "air";
+    this.ducks.push(d); return d;
+  }
+  drop(f: Folk) { const t = f.task; f.task = null; if (t) t.return(); f.wait = 0; f.job = ""; f.carry = 0; f.inside = false; f.anim = "stand"; }
+  kill(f: Folk, how: string) {
+    if (f.dead) return;
+    this.drop(f); f.dead = true; this.deaths++;
+    this.folk = this.folk.filter(q => q !== f); if (f.home) f.home = null;
+    this.tell(pick(DEATH[how] ?? DEATH.fall).replace("{n}", f.name), "bad"); this.note("death", f.x, f.y, f.z, 1, f, how);
+    this.ghosts.push({ x: f.x, y: f.y, z: f.z, t: 0, hat: f.hatCol }); this.cue("ghost", f.x, f.y, f.z, 1, pick(SAY.ghost));
+    let near = 0; for (const q of this.folk) if (Math.hypot(q.x - f.x, q.z - f.z) < 24 && near++ < 2) { this.say(q, "mourn", true, f.name); q.joy -= 12; }
+    /* a cross, on the hill by the village, or as near as makes no difference */
+    if (this.graves.length < 12) for (let k = 0; k < 60; k++) {
+      const x = Math.round(this.land.village[0] - 24 + (this.graves.length % 6) * 4 + irnd(3)), z = Math.round(this.land.village[1] - 22 - ((this.graves.length / 6) | 0) * 5 - irnd(5)), y = this.w.ground(x, z);
+      if (y < 0 || this.w.get(x, y, z) !== M.TURF || LIQUID[this.w.get(x, y + 1, z)] || this.occupied(x - 1, z - 1, 3, 3, 1)) continue;
+      for (let q = 1; q < 4; q++) this.w.set(x, y + q, z, M.BRICK); this.w.set(x - 1, y + 2, z, M.BRICK); this.w.set(x + 1, y + 2, z, M.BRICK);
+      this.graves.push({ x, y, z, name: f.name }); break;
+    }
+  }
+  hurt(f: Folk, n: number, how: string) { f.hp -= n; if (f.hp <= 0) this.kill(f, how); }
+  toss(b: Body, vx: number, vy: number, vz: number) {
+    b.mode = "air"; b.vx = vx; b.vy = vy; b.vz = vz; b.air = 0; b.chute = 0; b.peak = b.y; b.fromX = b.x; b.fromZ = b.z; b.bounces = 0;
+    b.spin = clamp(Math.hypot(vx, vz) * 0.22 + Math.abs(vy) * 0.05, 0, 0.35) * (Math.random() < 0.5 ? -1 : 1);
+    if (Math.hypot(vx, vz) > 0.05) b.yaw = Math.atan2(vx, vz);
+  }
+  /* everybody near a bang goes with it */
+  blast(x: number, y: number, z: number, r: number) {
+    this.shake = Math.max(this.shake, Math.min(2.4, r * 0.17));
+    const go = (b: Body) => {
+      const dx = b.x - x, dy = b.y + 2 - y, dz = b.z - z, d = Math.hypot(dx, dy, dz) || 1, R = r * 2.1 + 3;
+      if (d > R || b.mode === "held") return 0;
+      const f = (1 - d / R) * (0.7 + r * 0.09);
+      this.toss(b, (dx / d) * f * 1.1, Math.abs(dy / d) * f * 0.6 + f * 0.75, (dz / d) * f * 1.1); b.thrown = true; return f;
+    };
+    for (const f of [...this.folk]) {
+      const p = go(f);
+      if (p) { this.drop(f); f.stun = 0; if (p > 0.9) this.hurt(f, (p - 0.9) * 90, "boom"); if (!f.dead) this.say(f, "thrown", true); }
+      else if (Math.hypot(f.x - x, f.z - z) < 46 && r > 3) { this.scare(f, x, z); }
+    }
+    for (const d of this.ducks) if (go(d)) d.flap = 60;
+    go(this.goat);
+  }
+  scare(f: Folk, x: number, z: number) {
+    if (f.mode !== "ground" || f.safe > 0 || f.burning) return;
+    this.drop(f); f.safe = 170; f.job = "flee"; this.watch = { x, z, t: 0 };
+    if (Math.random() < 0.4) this.say(f, "panic", true);
+  }
+
+  /* ---- a turn ---- */
+  step() {
+    this.tick++; const h0 = this.hour; this.clock += h0 > 0.9 || h0 < 0.18 ? 2 : 1; if (h0 < 0.2 && this.hour >= 0.2) { this.seenOf.nights = (this.seenOf.nights ?? 0) + 1; this.note("dawn"); } if (!this.freeze) this.year++;
+    this.pathBudget = 3;
+    for (const l of [this.folk, this.ducks, [this.goat]] as Body[][]) for (const b of l) { b.ox = b.x; b.oy = b.y; b.oz = b.z; }
+    const w = this.w, y = ((this.year % YEAR) / YEAR) * 14;
+    w.warmth = y < 5 ? 1 : y < 8 ? 1 - (y - 5) * 0.4 : y < 11 ? -1 : -0.2 + (y - 11) * 0.45;
+    w.raining = this.clouds.some(c => c.kind !== "snow") ? 1 : 0;
+    w.step();
+    for (const e of w.events) this.heard(e);
+    this.weather();
+    for (let k = this.folk.length - 1; k >= 0; k--) { const f = this.folk[k]; if (f) this.stepFolk(f); }
+    for (const d of this.ducks) this.stepDuck(d);
+    if (this.tick % 60 === 0) this.ducks = this.ducks.filter(d => !d.dead);
+    this.stepGoat(this.goat);
+    for (let k = this.ghosts.length - 1; k >= 0; k--) { const g = this.ghosts[k]; g.t++; g.y += 0.07; if (g.t > 240) this.ghosts.splice(k, 1); }
+    this.stepSky();
+    if (this.tick % 15 === 0) this.audit();
+    if (this.tick % 75 === 0) this.plan();
+    if (this.tick % 240 === 0) this.findShores(120);
+    if (this.tick % 4 === 0) this.fields();
+    this.keepHearth();
+    if (this.shake > 0) this.shake *= 0.93;
+  }
+
+  private heard(e: WorldEvent) {
+    switch (e.t) {
+      case "boom": this.blast(e.x, e.y, e.z, e.n); this.note("boom", e.x, e.y, e.z, e.n); break;
+      case "ignite": case "burntdown": {
+        const s = this.siteAt(e.x, e.z, 1);
+        if (s && s.kind !== "hearth" && e.t === "ignite") { if (!s.alarm) { this.tell(`${s.name} is on FIRE!`, "bad"); this.cue("alarm", e.x, e.y, e.z); } s.alarm = this.tick; this.alarm = { x: e.x, y: e.y, z: e.z, t: this.tick }; this.note("housefire", e.x, e.y, e.z); }
+        this.note("fire", e.x, e.y, e.z); break;
+      }
+      case "pop": {
+        for (const b of [...this.folk, ...this.ducks, this.goat]) if (b.mode === "ground" && Math.hypot(b.x - e.x, b.z - e.z) < 3.4) { if ("name" in b) { this.drop(b as Folk); this.say(b as Folk, "bounce", true); } this.toss(b, rnd(-0.2, 0.2), rnd(1.0, 1.5), rnd(-0.2, 0.2)); }
+        this.note("pop", e.x, e.y, e.z); break;
+      }
+      case "zap": this.note("zap", e.x, e.y, e.z); break;
+      default: this.note(e.t, e.x, e.y, e.z, 1, undefined, String(e.mat));
+    }
+  }
+
+  private stepFolk(f: Folk) {
+    const w = this.w;
+    f.age++; if (f.sayT > 0) f.sayT--; if (f.sayCD > 0) f.sayCD--; if (f.safe > 0) f.safe--; if (f.honey > 0) f.honey--;
+    f.moved = 0; f.act = Math.max(0, f.act - 0.06);
+    if (this.tick % 30 === f.id % 30) this.needs(f);
+    if (f.dead) return;
+    if (f.mode === "held") return;
+    /* what is under and in them */
+    const h = hurtAt(w, f);
+    if (h) {
+      if (h === M.LAVA || h === M.MOLTEN) { this.hurt(f, 4.5, "lava"); f.burning = 150; }
+      else if (h === M.ACID) this.hurt(f, 1.6, "acid");
+      else if (h === M.BURNTHERMITE) this.hurt(f, 5, "thermite");
+      else if (f.burning < 20 && !this.byHearth(f)) { f.burning = 170; this.drop(f); this.say(f, "fire", true); this.cue("yelp", f.x, f.y, f.z); this.note("onfire", f.x, f.y, f.z, 1, f); }
+      if (f.dead) return;
+    }
+    if (f.burning > 0) {
+      f.burning--; this.hurt(f, 0.3, "fire"); if (f.dead) return;
+      const c = w.get(Math.floor(f.x), Math.floor(f.y + 0.6), Math.floor(f.z)), c2 = w.get(Math.floor(f.x), Math.floor(f.y - 0.5), Math.floor(f.z));
+      if (LIQUID[c] && c !== M.OIL && c !== M.LAVA || c2 === M.WATER || (w.raining && this.tick % 40 === 0) || c === M.SNOW || c === M.FOAM) { f.burning = 0; this.say(f, "phew", true); this.cue("steam", f.x, f.y + 2, f.z); this.note("doused", f.x, f.y, f.z, 1, f); }
+    }
+    if (f.mode === "air") {
+      if (f.chute === 0 && f.vy < -0.95 && f.y - w.ground(clamp(f.x | 0, 0, W - 1), clamp(f.z | 0, 0, D - 1), clamp(f.y | 0, 0, H - 1)) > 9) {
+        if (Math.random() < 0.88) { f.chute = 1; this.say(f, "chute", true); this.cue("chute", f.x, f.y, f.z); this.note("chute", f.x, f.y, f.z, 1, f); } else { f.chute = -1; this.say(f, "chutefail", true); }
+      }
+      if (f.y > 96 && f.vy > 0 && !f.stun) { f.stun = 1; this.say(f, "launch", true); this.note("space", f.x, f.y, f.z, 1, f); }
+      const l = fly(w, f);
+      if (l) this.landed(f, l.kind, l.speed);
+      return;
+    }
+    const s = settle(w, f);
+    if (s === "buried") {
+      f.buriedT++; f.anim = "panic"; if (f.buriedT === 5) { this.drop(f); this.say(f, "buried", true); }
+      if (f.buriedT % 12 === 0) f.y += 1;
+      return;
+    }
+    f.buriedT = 0;
+    if (s === "fall") { this.drop(f); this.toss(f, 0, 0, 0); f.spin = 0; return; }
+    if (f.stun > 0) { f.stun--; f.anim = f.stun > 25 ? "sleep" : "stand"; if (f.stun === 0) f.roll = 0; return; }
+    f.roll *= 0.7;
+    if (f.wait > 0) { f.wait--; return; }
+    if (f.task) { const r = f.task.next(); if (r.done) { f.task = null; f.job = ""; f.anim = "stand"; f.wait = 6 + irnd(18); } else f.wait = (r.value as number) | 0; return; }
+    f.anim = "stand";
+    f.task = think(this, f);
+  }
+  private landed(f: Folk, kind: string, v: number) {
+    const far = Math.hypot(f.x - f.fromX, f.z - f.fromZ), up = f.peak;
+    if (kind === "moss") { this.cue("boing", f.x, f.y, f.z, v); this.note("bounce", f.x, f.y, f.z, 1, f); f.joy = Math.min(100, f.joy + 4); if (f.bounces === 1) this.say(f, "bounce", true); return; }
+    if (f.mode === "air" && f.vy > 0.2) { this.cue("thud", f.x, f.y, f.z, v); if (v > 1.5) this.hurt(f, (v - 1.5) * 40, "fall"); return; }
+    if (f.thrown) { if (far > this.best) this.best = far; this.note("landed", f.x, f.y, f.z, far, f, kind); }
+    f.mode = "ground"; f.thrown = false; f.vx = f.vy = f.vz = 0; f.spin = 0; f.x = clamp(f.x, 1.5, W - 1.5); f.z = clamp(f.z, 1.5, D - 1.5);
+    const had = f.chute === 1; f.chute = 0; f.stun = 0; f.bounces = 0;
+    if (kind === "water") { f.roll = 0; this.cue("splash", f.x, f.y, f.z, 1 + v * 3); if (v > 0.5) this.say(f, "swim"); this.note("swim", f.x, f.y, f.z, 1, f); return; }
+    if (had) { f.roll = 0; this.say(f, "touchdown", true); f.joy = Math.min(100, f.joy + 10); return; }
+    if (kind === "soft") { f.stun = 20; if (v > 0.7) this.say(f, "dizzy", true); return; }
+    if (v > 0.55) { this.cue("thud", f.x, f.y, f.z, v); f.stun = 50 + v * 30; f.roll = Math.PI / 2 * Math.sign(f.spin || 1); this.say(f, v > 1 ? "dizzy" : "oof", true); }
+    else f.roll = 0;
+    if (v > 1.45) this.hurt(f, (v - 1.45) * 85, "fall");
+    void up;
+  }
+
+  private needs(f: Folk) {
+    const w = this.w, x = Math.floor(f.x), y = Math.floor(f.y + 1), z = Math.floor(f.z);
+    f.hunger = Math.min(100, f.hunger + (f.anim === "sleep" ? 0.12 : 0.5));
+    if (f.hunger > 85) { f.joy -= 0.6; if (Math.random() < 0.05) this.say(f, "hungry"); }
+    const out = w.sky(x, y + 4, z), h = this.sites.find(s => s.kind === "hearth");
+    const byFire = h && h.lit && Math.hypot(f.x - h.x - 3.5, f.z - h.z - 3.5) < 9;
+    let chill = w.warmth < 0 && out ? 1.5 : 0;
+    if (chill && this.ideas.has("coats")) { chill *= 0.4; }
+    f.scarf = this.ideas.has("coats") && this.winter > 0.2;
+    if (chill && LIQUID[w.get(x, y, z)]) chill += 3;
+    if (byFire || !out || w.warmth >= 0 || w.near(x, y, z, 3, M.FIRE) || w.near(x, y, z, 2, M.LAMP)) f.cold = Math.max(0, f.cold - (byFire ? 7 : 3)); else f.cold = Math.min(100, f.cold + chill);
+    if (f.cold > 60) { f.joy -= 0.5; if (Math.random() < 0.1) this.say(f, "cold"); }
+    if (f.cold >= 100) this.hurt(f, 1.4, "cold"); else if (f.hp < 100 && f.hunger < 90) f.hp = Math.min(100, f.hp + 1);
+    if (f.dead) return;
+    f.joy += (58 - f.joy) * 0.004 + (byFire ? 0.4 : 0);
+    f.joy = clamp(f.joy, 0, 100);
+    if (f.hunger < 70 && f.cold < 60 && !f.stun) this.thought += (0.4 + f.joy * 0.012) * (byFire ? 1.7 : 1);
+    /* honey underfoot is breakfast */
+    const under = w.get(x, Math.floor(f.y), z), below = w.get(x, Math.floor(f.y) - 1, z);
+    if ((under === M.HONEY || below === M.HONEY) && !f.honey) { f.honey = 900; f.hunger = Math.max(0, f.hunger - 50); f.joy = Math.min(100, f.joy + 18); this.say(f, "honey", true); this.note("honey", f.x, f.y, f.z, 1, f); const i = under === M.HONEY ? at(x, Math.floor(f.y), z) : at(x, Math.floor(f.y) - 1, z); w.clear(i); }
+    if (under === M.FOAM || w.get(x, y, z) === M.FOAM) { this.note("bath", f.x, f.y, f.z, 1, f); this.say(f, "foam"); f.joy = Math.min(100, f.joy + 6); }
+    if (this.nav.stand(x, Math.floor(f.y), z) === 3) { this.note("swim", f.x, f.y, f.z, 1, f); this.say(f, "swim"); }
+    if (this.clouds.length && out && w.raining && Math.random() < 0.08) this.say(f, "rain");
+  }
+
+  private stepDuck(d: Duck) {
+    const w = this.w; d.moved = 0;
+    if (d.flap > 0) d.flap--;
+    if (d.mode === "held" || d.dead) return;
+    if (--d.quack < 0) { d.quack = 300 + irnd(900); this.cue("quack", d.x, d.y, d.z, d.kid ? 0 : 1); }
+    if (hurtAt(w, d)) { d.burning++; if (d.mode !== "air") { this.toss(d, rnd(-0.4, 0.4), 0.95, rnd(-0.4, 0.4)); d.flap = 80; this.cue("quack", d.x, d.y, d.z, 2); if (d.burning > 6) { d.dead = true; this.cue("feathers", d.x, d.y, d.z); this.tell("a duck has left in a puff of feathers", "bad"); } } }
+    if (d.mode === "air") {
+      if (d.vy < 0) { d.flap = 8; d.vy += 0.028; d.roll *= 0.8; d.spin *= 0.9; }
+      const l = fly(w, d); if (l && d.vy <= 0.01) { d.mode = "ground"; d.roll = 0; if (d.thrown) this.note("duckflight", d.x, d.y, d.z, Math.hypot(d.x - d.fromX, d.z - d.fromZ)); d.thrown = false; if (l.kind === "water") this.cue("splash", d.x, d.y, d.z, 1); d.t = 30; }
+      d.x = clamp(d.x, 1.2, W - 1.2); d.z = clamp(d.z, 1.2, D - 1.2);
+      return;
+    }
+    const X = Math.floor(d.x), Z = Math.floor(d.z);
+    let y = Math.floor(d.y + 0.5), i = at(X, clamp(y, 1, H - 2), Z);
+    if (FLOOR[w.m[i]]) { d.y += 0.5; return; }
+    const wet = LIQUID[w.m[i]] || LIQUID[w.m[i - YS]];
+    if (LIQUID[w.m[i]]) d.y += 0.18; else if (wet) d.y += (y - 0.35 - d.y) * 0.2;
+    else if (!FLOOR[w.m[i - YS]] && w.m[i - YS] !== M.EMPTY) d.y += (y - d.y) * 0.3;
+    else if (w.m[i - YS] === M.EMPTY) { d.y -= 0.35; if (w.m[i - 2 * YS] === M.EMPTY) this.toss(d, 0, 0, 0); return; }
+    else d.y += (y - d.y) * 0.4;
+    if (--d.t < 0) {
+      d.t = 60 + irnd(160);
+      /* to seed, else to water, else anywhere */
+      let best = 99; d.tx = d.x + rnd(-7, 7); d.tz = d.z + rnd(-7, 7);
+      for (let k = 0; k < 60; k++) { const x = X + irnd(21) - 10, z = Z + irnd(21) - 10, g = clamp(w.top(x < 0 || x >= W ? X : x, z < 0 || z >= D ? Z : z), 0, H - 1), q = Math.hypot(x - d.x, z - d.z); const c = w.get(x, g, z); const v = c === M.SEED ? q - 40 : c === M.WATER && w.get(x, g - 1, z) === M.WATER ? q + (wet ? 3 : -14) + rnd(0, 6) : 99; if (v < best) { best = v; d.tx = x + 0.5; d.tz = z + 0.5; } }
+      if (d.kid) { const m = this.ducks.find(q => !q.kid && !q.dead); if (m) { d.tx = m.x + rnd(-2, 2); d.tz = m.z + rnd(-2, 2); } }
+    }
+    const dx = d.tx - d.x, dz = d.tz - d.z, r = Math.hypot(dx, dz);
+    if (r > 0.6) {
+      const v = wet ? 0.06 : 0.045, a = Math.atan2(dx, dz); let t = a - d.yaw; t = Math.atan2(Math.sin(t), Math.cos(t)); d.yaw += t * 0.15;
+      const nx = d.x + Math.sin(d.yaw) * v, nz = d.z + Math.cos(d.yaw) * v, nX = Math.floor(nx), nZ = Math.floor(nz);
+      let step = 9; for (const s of [0, 1, -1, 2, -2]) { const c = w.get(nX, y + s, nZ), b = w.get(nX, y + s - 1, nZ); if (!FLOOR[c] && !HURTS[c] && !HURTS[b] && (FLOOR[b] || LIQUID[b])) { step = s; break; } }
+      if (step < 9 && nX > 0 && nZ > 0 && nX < W - 1 && nZ < D - 1) { d.x = nx; d.z = nz; d.moved = v; d.gait += v * 5; if (step > 0) d.y += 0.4; } else d.t = 0;
+    } else {
+      const g = at(X, clamp(Math.floor(d.y + 0.5), 0, H - 1), Z);
+      for (const q of [g, g + 1, g - 1, g + SX, g - SX, g - YS]) if (w.m[q] === M.SEED) { w.clear(q); this.cue("peck", d.x, d.y, d.z); if (++d.fed >= 3 && this.ducks.length < 14) { d.fed = 0; this.addDuck(d.x, d.z, undefined, TPS * 150); this.cue("peep", d.x, d.y, d.z); this.tell("a duckling!", "good"); this.note("duckling", d.x, d.y, d.z); } d.t = 5; break; }
+    }
+    if (d.kid) d.kid--;
+  }
+  private stepGoat(g: Goat) {
+    const w = this.w; g.moved = 0;
+    if (g.mode === "held") return;
+    if (--g.bleat < 0) { g.bleat = 260 + irnd(500); this.cue("bleat", g.x, g.y, g.z); }
+    if (g.mode === "air") { const l = fly(w, g); if (l && g.vy <= 0.01) { g.mode = "ground"; g.roll = 0; g.thrown = false; if (l.speed > 0.5) this.cue("bleat", g.x, g.y, g.z); if (l.kind === "water") this.cue("splash", g.x, g.y, g.z, 3); } g.x = clamp(g.x, 1.5, W - 1.5); g.z = clamp(g.z, 1.5, D - 1.5); return; }
+    if (hurtAt(w, g)) { this.toss(g, rnd(-0.5, 0.5), 1.1, rnd(-0.5, 0.5)); this.cue("bleat", g.x, g.y, g.z); return; }
+    const s = settle(w, g); if (s === "fall") { this.toss(g, 0, 0, 0); g.spin = 0; return; } if (s === "buried") { g.y += 0.2; return; }
+    const [vx, vz] = this.land.village, atHome = Math.hypot(g.x - vx, g.z - vz) < 24;
+    if (atHome && !g.home) { g.home = true; this.note("goat", g.x, g.y, g.z); this.tell("THE GOAT IS BACK!", "good"); for (const f of this.folk) { f.joy = Math.min(100, f.joy + 30); } const f = this.folk[0]; if (f) this.say(f, "GOAT! MY GOAT!", true); }
+    if (--g.t < 0) {
+      g.t = 70 + irnd(200); g.chew = irnd(2) ? 40 : 0;
+      if (g.home && Math.random() < 0.6 && this.folk.length) { const f = pick(this.folk); g.tx = f.x + rnd(-3, 3); g.tz = f.z + rnd(-3, 3); } else { g.tx = g.x + rnd(-5, 5); g.tz = g.z + rnd(-5, 5); }
+    }
+    const dx = g.tx - g.x, dz = g.tz - g.z, r = Math.hypot(dx, dz), Y = Math.floor(g.y + 0.35);
+    const X0 = Math.floor(g.x), Z0 = Math.floor(g.z);
+    if (LIQUID[w.get(X0, Y, Z0)] && LIQUID[w.get(X0, Y + 1, Z0)]) g.y += 0.15; else if (FLOOR[w.get(X0, Y - 1, Z0)]) g.y += (Y - g.y) * 0.4; else g.y -= 0.2;
+    if (r > 0.8 && g.chew <= 0) {
+      const a = Math.atan2(dx, dz); let t = a - g.yaw; t = Math.atan2(Math.sin(t), Math.cos(t)); g.yaw += t * 0.12;
+      const nx = g.x + Math.sin(g.yaw) * 0.07, nz = g.z + Math.cos(g.yaw) * 0.07, X = Math.floor(nx), Z = Math.floor(nz); let ok = false;
+      for (const s of [0, 1, -1, 2]) { const c = w.get(X, Y + s, Z), b = w.get(X, Y + s - 1, Z); if (!FLOOR[c] && !HURTS[c] && (FLOOR[b] || LIQUID[b])) { ok = true; if (s > 0) g.y += 0.4; break; } }
+      if (ok && X > 0 && Z > 0 && X < W - 1 && Z < D - 1) { g.x = nx; g.z = nz; g.moved = 0.07; g.gait += 0.3; } else g.t = 0;
+    } else if (g.chew > 0) { g.chew--; const c = w.get(Math.floor(g.x + Math.sin(g.yaw)), Y, Math.floor(g.z + Math.cos(g.yaw))); if (g.chew === 1 && (c === M.TUFT || c === M.FLOWER)) w.set(Math.floor(g.x + Math.sin(g.yaw)), Y, Math.floor(g.z + Math.cos(g.yaw)), M.EMPTY); }
+  }
+
+  /* ---- weather and what falls out of the sky ---- */
+  cloud(x: number, z: number, kind: Cloud["kind"], t = TPS * 14) { this.clouds.push({ x, z, y: 57, t, dx: rnd(-0.012, 0.012), dz: rnd(-0.012, 0.012), kind }); }
+  private weather() {
+    const w = this.w;
+    for (let k = this.clouds.length - 1; k >= 0; k--) {
+      const c = this.clouds[k]; c.t--; c.x = clamp(c.x + c.dx, 4, W - 4); c.z = clamp(c.z + c.dz, 4, D - 4);
+      if (c.t <= 0) { this.clouds.splice(k, 1); continue; }
+      const cold = c.kind === "snow" || (w.warmth < -0.4), n = c.kind === "storm" ? 5 : 3, r = c.kind === "storm" ? 26 : 9;
+      for (let q = 0; q < n; q++) if (w.nb < 2600) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r; w.throwBit(clamp(c.x + Math.cos(a) * d, 0.5, W - 0.5), c.y - 2, clamp(c.z + Math.sin(a) * d * 0.75, 0.5, D - 0.5), 0, cold ? -0.12 : -0.7, 0, cold ? M.SNOW : (c.kind === "storm" && Math.random() < 0.6) ? M.EMPTY : M.WATER); }
+      if (c.kind === "storm" && c.t < TPS * 26 && Math.random() < 0.008) this.bolt(clamp(c.x + rnd(-24, 24), 3, W - 4) | 0, clamp(c.z + rnd(-20, 20), 3, D - 4) | 0);
+    }
+    /* a shower of its own now and then, and snow in winter */
+    if (this.tick % (TPS * 30) === 0 && this.clouds.length === 0 && !this.freeze) { if (this.winter > 0.4) { if (Math.random() < 0.6) this.cloud(rnd(20, 120), rnd(20, 120), "snow", TPS * 16); } else if (this.tick > TPS * 90 && Math.random() < 0.3) this.cloud(rnd(20, 120), rnd(20, 120), "rain", TPS * 12); }
+  }
+  bolt(x: number, z: number) {
+    const y = this.w.strike(x, z); this.cue("bolt", x + 0.5, y, z + 0.5); this.shake = Math.max(this.shake, 0.8);
+    for (const f of [...this.folk]) { const d = Math.hypot(f.x - x, f.z - z); if (d < 2.6) { this.drop(f); this.toss(f, rnd(-0.3, 0.3), 0.9, rnd(-0.3, 0.3)); this.say(f, "zap", true); this.hurt(f, 45, "zap"); this.note("zapped", f.x, f.y, f.z, 1, f); } else if (d < 20) this.scare(f, x, z); }
+  }
+  private stepSky() {
+    const w = this.w;
+    for (let k = this.meteors.length - 1; k >= 0; k--) {
+      const m = this.meteors[k]; m.x += m.vx; m.y += m.vy; m.z += m.vz;
+      const c = m.y >= H ? 0 : w.get(m.x | 0, m.y | 0, m.z | 0);
+      if ((c && !SOFT[c] && c !== M.WATER) || m.y < 2) {
+        w.explode(m.x, m.y, m.z, m.r, 0.5); this.cue("bigboom", m.x, m.y, m.z, m.r);
+        for (let q = 0; q < 34; q++) w.throwBit(m.x, m.y + 1, m.z, rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4), q < 14 ? M.LAVA : q < 24 ? M.GOLD : M.ORE);
+        this.note("meteor", m.x, m.y, m.z); this.meteors.splice(k, 1);
+      }
+    }
+    for (let k = this.rockets.length - 1; k >= 0; k--) {
+      const r = this.rockets[k]; r.t--; r.x += r.vx; r.y += r.vy; r.z += r.vz;
+      if (r.nuke) { r.vy -= 0.02; if (r.y < H && (FLOOR[w.get(r.x | 0, r.y | 0, r.z | 0)] || r.y < 2)) { this.cue("nuke", r.x, r.y, r.z); this.shake = 3; w.explode(r.x, r.y + 2, r.z, 19, 0.6); for (let q = 0; q < 14; q++) w.explode(r.x + rnd(-16, 16), r.y + rnd(0, 5), r.z + rnd(-16, 16), rnd(4, 7), 0.8); this.note("nuke", r.x, r.y, r.z); this.rockets.splice(k, 1); } continue; }
+      r.vy += 0.004; r.vx += rnd(-0.01, 0.01); r.vz += rnd(-0.01, 0.01);
+      if (r.t <= 0) {
+        this.cue("firework", r.x, r.y, r.z, r.hue); this.rockets.splice(k, 1); this.note("firework", r.x, r.y, r.z);
+        for (const f of this.folk) if (f.mode === "ground" && Math.hypot(f.x - r.x, f.z - r.z) < 50) { if (Math.random() < 0.4) this.say(f, "ooh"); f.joy = Math.min(100, f.joy + 8); if (!f.safe && !f.burning && f.job !== "cheer" && Math.random() < 0.6 && f.anim !== "sleep") { this.drop(f); f.job = "cheer"; f.yaw = Math.atan2(r.x - f.x, r.z - f.z); } }
+      }
+    }
+    if (this.vent) {
+      const v = this.vent; v.t--;
+      if (v.warn > 0) { v.warn--; if (v.warn % 12 === 0) { this.cue("rumble", v.x, v.y, v.z); this.shake = Math.max(this.shake, 0.35); } if (v.warn === 0) { w.explode(v.x, v.y, v.z, 4.5, 0.3); this.cue("bigboom", v.x, v.y, v.z, 6); } }
+      else if (v.t > 0) { if (v.t % 2 === 0) w.throwBit(v.x + rnd(-1, 1), v.y + 2, v.z + rnd(-1, 1), rnd(-0.1, 0.16), rnd(0.4, 0.95), rnd(0.02, 0.24), M.LAVA); }
+      else { this.vent = null; this.note("ventover"); }
+    }
+  }
+  rocket(x: number, z: number) { const y = this.w.top(x | 0, z | 0) + 1; this.rockets.push({ x, y, z, vx: rnd(-0.04, 0.04), vy: 0.35, vz: rnd(-0.04, 0.04), t: 62 + irnd(16), hue: Math.random() }); this.cue("whistle", x, y, z); }
+  meteor(x: number, z: number, r = 6) { const y = this.w.top(x | 0, z | 0); this.meteors.push({ x: x + 62, y: y + 112, z: z - 38, vx: -0.62, vy: -1.12, vz: 0.38, r }); this.cue("whistle", x, y + 60, z, 3); }
+  nuke(x: number, z: number) { this.rockets.push({ x, y: 110, z, vx: 0, vy: -0.6, vz: 0, t: 999, hue: 0, nuke: true }); this.cue("whistle", x, 60, z, 4); }
+
+  /* ---- the village ---- */
+  hearth() { return this.sites[0]; }
+  private byHearth(b: Body) { const h = this.sites[0]; return Math.hypot(b.x - h.x - 3.5, b.z - h.z - 3.5) < 4.5 && b.mode === "ground"; }
+  private keepHearth() {
+    const h = this.sites[0]; if (!h || h.kind !== "hearth") return;
+    const cx = h.x + 3, cz = h.z + 3, i = at(cx, h.y + 1, cz), w = this.w;
+    if (!h.lit) {
+      if (this.tick % 5) return;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let dy = 0; dy < 3; dy++) { const c = w.m[i + dx + dz * SX + dy * YS]; if (c === M.EMBER || c === M.FIRE) { h.lit = this.tick; } }
+      if (h.lit) { this.note("hearth", cx, h.y, cz); this.tell("the campfire is lit", "good"); this.cue("whoosh", cx, h.y + 1, cz); for (const f of this.folk) if (Math.random() < 0.5) this.say(f, "camp"); }
+      else if (this.ideas.has("lanterns") && this.tick % 600 === 0 && this.stock.wood > 0) { h.lit = this.tick; }
+      return;
+    }
+    if (this.tick % 8) return;
+    let wet = 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let dy = 1; dy < 3; dy++) if (w.m[i + dx + dz * SX + dy * YS] === M.WATER) wet++;
+    if (wet > 2) { h.lit = 0; this.cue("steam", cx, h.y + 2, cz); this.tell("the campfire has gone out", "bad"); return; }
+    for (const d of [0, 1, -1, SX, -SX]) if (w.m[i + d] !== M.WOOD && w.m[i + d] !== M.VOID && !FLOOR[w.m[i + d]] || w.m[i + d] === M.EMBER) w.put(i + d, M.WOOD);
+    for (const [d, y] of [[0, 1], [0, 2], [1, 1], [-SX, 1], [-1, 1], [SX, 1]] as const) { const j = i + d + y * YS, c = w.m[j]; if ((c === M.EMPTY || c === M.FIRE || c === M.SNOW) && Math.random() < 0.8) w.put(j, M.FIRE, 10 + irnd(8)); }
+  }
+  siteAt(x: number, z: number, m = 0) { for (const s of this.sites) if (x >= s.x - m && z >= s.z - m && x < s.x + s.w + m && z < s.z + s.d + m) return s; return null; }
+  occupied(x: number, z: number, w: number, d: number, m: number) { for (const s of this.sites) if (x < s.x + s.w + m && z < s.z + s.d + m && x + w + m > s.x && z + d + m > s.z) return true; return false; }
+
+  findPlot(w: number, d: number, from: number, gap = 2, near?: [number, number]): { x: number; y: number; z: number; rot: number } | null {
+    const [vx, vz] = near ?? this.land.village; let best = 1e9, out: { x: number; y: number; z: number; rot: number } | null = null;
+    for (let k = 0; k < 170; k++) {
+      const a = Math.random() * TAU, r = from + Math.random() * 24, cx = vx + Math.cos(a) * r * 1.1, cz = vz + Math.sin(a) * r;
+      const toX = vx - cx, toZ = vz - cz, rot = Math.abs(toX) > Math.abs(toZ) ? (toX > 0 ? 1 : 3) : toZ > 0 ? 0 : 2;
+      const W2 = rot & 1 ? d : w, D2 = rot & 1 ? w : d, x = Math.round(cx - W2 / 2), z = Math.round(cz - D2 / 2);
+      if (x < 4 || z < 4 || x + W2 > W - 4 || z + D2 > D - 4 || this.occupied(x, z, W2, D2, gap + 1)) continue;
+      const [px, , pz, pr] = this.pond; if (pr && Math.hypot(x + W2 / 2 - px, z + D2 / 2 - pz) < pr + Math.max(W2, D2) / 2 + 2) continue;
+      let lo = 99, hi = 0, bad = false;
+      for (let q = -1; q <= D2 && !bad; q++) for (let p = -1; p <= W2; p++) {
+        const g = this.w.ground(x + p, z + q), c = this.w.get(x + p, g, z + q), u = this.w.get(x + p, g + 1, z + q);
+        if (g < LAKE_Y || LIQUID[u] || (c !== M.TURF && c !== M.DIRT && c !== M.SAND && c !== M.PATH && c !== M.STONE && c !== M.RUBBLE && c !== M.SPRINGMOSS && c !== M.SNOW)) { bad = true; break; }
+        if (g < lo) lo = g; if (g > hi) hi = g;
+        if (hi - lo > 3) { bad = true; break; }
+      }
+      if (bad || this.w.trees.some(t => t.x > x - 4 && t.x < x + W2 + 4 && t.z > z - 4 && t.z < z + D2 + 4)) continue;
+      const score = r + (hi - lo) * 6;
+      if (score < best) { best = score; out = { x, z, rot, y: Math.round((lo + hi) / 2) }; }
+    }
+    return out;
+  }
+  /* mark out a site; done at once if it was always there */
+  raise(kind: plans.SiteKind, x: number, z: number, rot: number, now = false, look = irnd(6), y?: number, len = 9): Site {
+    const p = kind === "house" || kind === "stonehouse" ? plans.house(kind === "stonehouse", look) : kind === "farm" ? plans.farm() : kind === "lamp" ? plans.lamp() : kind === "tower" ? plans.tower() : kind === "mill" ? plans.mill() : kind === "jetty" ? plans.jetty(len) : kind === "duck" ? plans.duck() : plans.hearth();
+    const w2 = rot & 1 ? p.d : p.w, d2 = rot & 1 ? p.w : p.d;
+    if (y === undefined) { const hs: number[] = []; for (let q = 0; q < d2; q++) for (let k = 0; k < w2; k++) hs.push(this.w.ground(x + k, z + q)); hs.sort((a, b) => a - b); y = hs[(hs.length * 0.5) | 0]; }
+    const cells: number[] = [], mats: number[] = [];
+    if (kind !== "jetty") {
+      /* level it first: what is in the way goes, what is hollow is filled */
+      const g0 = y;
+      for (let q = 0; q < d2; q++) for (let k = 0; k < w2; k++) {
+        const g = this.w.ground(x + k, z + q);
+        for (let Y = Math.max(1, g); Y < g0; Y++) { cells.push(at(x + k, Y, z + q)); mats.push(M.DIRT); }
+        for (let Y = Math.min(H - 1, g0 + 12); Y > g0; Y--) if (this.w.get(x + k, Y, z + q) !== M.EMPTY) { cells.push(at(x + k, Y, z + q)); mats.push(M.EMPTY); }
+        if (kind === "house" || kind === "stonehouse" || g < g0) { cells.push(at(x + k, g0, z + q)); mats.push(M.DIRT); }
+      }
+    }
+    /* (each voxel has one entry: what the plan wants there, not what levelling the ground wanted) */
+    const plan = new Map<number, number>();
+    for (const c of p.cells) { const [a, b] = plans.turn(p, rot, c[0], c[2]), X = x + a, Y = y + c[1], Z = z + b; if (this.w.inside(X, Y, Z)) plan.set(at(X, Y, Z), c[3]); }
+    const ground = new Map<number, number>();
+    for (let k = 0; k < cells.length; k++) if (!plan.has(cells[k])) ground.set(cells[k], mats[k]);
+    cells.length = mats.length = 0;
+    for (const [i, m] of [...ground, ...plan]) { cells.push(i); mats.push(m); }
+    const [da, db] = plans.turn(p, rot, p.door[0], p.door[1]);
+    const taken = new Set(this.sites.map(s => s.owner)), owner = kind.includes("house") ? this.folk.find(f => !f.home && !taken.has(f.name)) ?? this.folk.find(f => !taken.has(f.name)) : undefined;
+    const names: Record<string, string> = { farm: "the wheat field", lamp: "a lantern", tower: "the watchtower", mill: "the windmill", jetty: "the jetty", duck: "THE GOLDEN DUCK", hearth: "the campfire" };
+    const s: Site = {
+      id: this.ids++, kind, name: names[kind] ?? (owner ? owner.name[0] + owner.name.slice(1).toLowerCase() + "'s house" : "a new house"), x, y, z, rot, w: w2, d: d2, h: p.h,
+      cells: Int32Array.from(cells), mats: Uint8Array.from(mats), next: 0, built: 0, done: false, once: false, door: [x + da, y + 1, z + db], workers: 0, wood: p.wood, stone: p.stone, gold: p.gold,
+      paid: { wood: 0, stone: 0, gold: 0 }, beds: kind.includes("house") ? 2 : 0, alarm: 0, born: this.tick, lit: 0, look, fails: 0, repair: false, owner: owner?.name ?? "",
+    };
+    this.sites.push(s);
+    if (now) { for (let k = 0; k < s.cells.length; k++) this.w.put(s.cells[k], s.mats[k]); s.next = s.built = s.cells.length; s.done = s.once = true; }
+    return s;
+  }
+  /* is this voxel of the plan as it should be? */
+  right(s: Site, k: number) {
+    const c = this.w.m[s.cells[k]], m = s.mats[k];
+    if (c === m) return true;
+    if (m === M.SOIL || m === M.DIRT || m === M.PATH) return FLOOR[c] === 1 && c !== M.EMBER;
+    if (m === M.EMPTY) return !FLOOR[c] || c === M.SNOW || s.once;
+    return false;
+  }
+  private audit() {
+    /* a look at one site, for what has burned, blown away or been buried */
+    const s = this.sites[(this.tick / 15 | 0) % Math.max(1, this.sites.length)]; if (!s) return;
+    if (s.kind === "hearth") return;
+    let ok = 0, first = -1, fire = false;
+    for (let k = 0; k < s.cells.length; k++) { if (this.right(s, k)) ok++; else if (first < 0) first = k; const c = this.w.m[s.cells[k]]; if (c === M.EMBER || c === M.FIRE) fire = true; }
+    s.built = ok;
+    if (fire) { s.alarm = this.tick; this.alarm = { x: s.x + s.w / 2, y: s.y + 3, z: s.z + s.d / 2, t: this.tick }; }
+    else if (s.alarm && this.tick - s.alarm > 120) { s.alarm = 0; this.note("firesout", s.x, s.y, s.z); }
+    if (s.done && first >= 0 && s.cells.length - ok > 2) { s.done = false; s.repair = true; s.next = first; if (ok < s.cells.length * 0.4 && s.kind.includes("house")) this.tell(`${s.name} is in ruins`, "bad"); }
+    if (!s.done && first >= 0) s.next = Math.min(s.next, first);
+    if (!s.done && first < 0) this.finish(s);
+  }
+  finish(s: Site) {
+    s.done = true; s.fails = 0; if (s.once) { s.repair = false; this.tell(`${s.name} is as good as new`, "good"); this.note("repaired", s.x, s.y, s.z); return; }
+    s.once = true; this.tell(`${s.name} is finished!`, "good"); this.cue("fanfare", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.kind === "duck" ? 3 : 1); this.note("built", s.x, s.y, s.z, 1, undefined, s.kind);
+    for (const f of this.folk) if (Math.hypot(f.x - s.x, f.z - s.z) < 26) f.joy = Math.min(100, f.joy + 10);
+  }
+  count(k: string) { return this.sites.filter(s => s.kind === k || (k === "house" && s.kind === "stonehouse")).length; }
+  get beds() { let n = 0; for (const s of this.sites) if (s.once) n += s.beds; return n; }
+
+  private plan() {
+    /* who sleeps where */
+    for (const f of this.folk) if (!f.home || !this.sites.includes(f.home)) f.home = this.sites.find(s => s.beds > 0 && s.once && this.folk.filter(q => q.home === s).length < s.beds) ?? null;
+    /* somebody new, if there is a bed for them */
+    this.arrive -= 75;
+    if (this.arrive <= 0) {
+      this.arrive = TPS * (16 + irnd(12));
+      if (this.folk.length < 3 || (this.beds > this.folk.length && this.folk.length < 26 && this.stock.food + this.folk.length > 4)) {
+        const [vx, vz] = this.land.village, f = this.addFolk(vx + rnd(-12, 12), vz + rnd(-10, 12), 92); f.chute = 1; f.vy = -0.2; this.say(f, "spawn", true); this.tell(`${f.name} drops in to stay`, "good"); this.note("arrive", f.x, f.y, f.z, 1, f);
+      }
+    }
+    /* ideas */
+    const cost = 90 + this.ideas.size * 55;
+    if (this.thought >= cost) {
+      const idea = IDEAS.find(q => !this.ideas.has(q.id) && q.ready(this)), awake = this.folk.filter(f => f.mode === "ground" && f.anim !== "sleep" && !f.burning);
+      if (idea && awake.length) { this.thought = 0; this.learn(idea.id, pick(awake)); } else this.thought = cost;
+    }
+    if (this.tick % 1500 === 0) for (const s of this.sites) if (s.fails > 0) s.fails -= 2;
+    /* what next */
+    const open = this.sites.filter(s => !s.done && s.fails < 6);
+    if (open.length >= 2 || this.folk.length === 0) return;
+    const pop = this.folk.length, houses = this.count("house"), has = (k: IdeaId) => this.ideas.has(k);
+    const put = (k: plans.SiteKind, w: number, d: number, r: number, gap = 2) => { const p = this.findPlot(w, d, r, gap); if (p) { const s = this.raise(k, p.x, p.z, p.rot, false, irnd(6), p.y); this.tell(`marking out ${s.name}`); return true; } return false; };
+    if (this.beds < pop + 1 && houses * 2 < pop + 3 && houses < 12) { const st = has("masonry") && this.stock.stone > 14; const look = irnd(6), wide = look % 3 === 1 ? 11 : 9; const p = this.findPlot(wide, 9, 11); if (p) { const s = this.raise(st ? "stonehouse" : "house", p.x, p.z, p.rot, false, look, p.y); this.tell(`marking out ${s.name}`); } return; }
+    if (has("farming") && this.count("farm") < Math.min(4, Math.ceil(pop / 5)) && put("farm", 13, 11, 14)) return;
+    if (has("lanterns") && this.count("lamp") < houses + 2 && put("lamp", 3, 3, 6, 1)) return;
+    if (has("milling") && !this.count("mill") && put("mill", 9, 9, 15)) return;
+    if (has("fishing") && !this.count("jetty") && this.jettySpot()) return;
+    if (has("watch") && !this.count("tower") && this.stock.stone > 8 && put("tower", 9, 9, 15)) return;
+    if (has("goldwork") && !this.count("duck") && houses >= 4 && put("duck", 13, 13, 10)) { this.tell("work begins on something enormous", "idea"); return; }
+  }
+  private jettySpot() {
+    const [lx, lz] = this.land.lake, len = 9; let best = 1e9, spot: [number, number, number] | null = null;
+    for (const [x, , z] of this.shores) for (let rot = 0; rot < 4; rot++) {
+      const dx = [0, 1, 0, -1][rot], dz = [1, 0, -1, 0][rot]; let ok = true;
+      for (let k = 1; k < len && ok; k++) { const X = x + dx * k, Z = z + dz * k; if (this.w.get(X, LAKE_Y, Z) !== M.WATER || FLOOR[this.w.get(X, LAKE_Y + 1, Z)]) ok = k < 2; }
+      if (!ok) continue;
+      const q = Math.hypot(x - this.land.village[0], z - this.land.village[1]) + Math.hypot(x + dx * len - lx, z + dz * len - lz) * 0.2;
+      if (q < best) { best = q; spot = [x, z, rot]; }
+    }
+    if (!spot) return false;
+    const [x, z, rot] = spot, w = rot & 1 ? len : 3, d = rot & 1 ? 3 : len;
+    const X = rot === 0 || rot === 2 ? x - 1 : rot === 1 ? x : x - w + 1, Z = rot === 1 || rot === 3 ? z - 1 : rot === 0 ? z : z - d + 1;
+    if (X < 1 || Z < 1 || X + w >= W || Z + d >= D || this.occupied(X, Z, w, d, 0)) return false;
+    this.raise("jetty", X, Z, rot, false, 0, LAKE_Y, len); this.tell("marking out the jetty"); return true;
+  }
+  learn(id: IdeaId, f?: Folk) {
+    if (this.ideas.has(id)) return;
+    this.ideas.add(id); const q = IDEAS.find(i => i.id === id)!;
+    if (f) { this.drop(f); this.say(f, "idea", true); f.job = "cheer"; this.cue("idea", f.x, f.y + 7, f.z, 1); }
+    this.tell(`${f ? f.name + " thought of" : "the village learned"} ${q.name.toUpperCase()}`, "idea"); this.note("idea", f?.x, f?.y, f?.z, 1, f, id);
+  }
+  /* wheat: comes up, wants water, ripens */
+  private fields() {
+    for (const s of this.sites) {
+      if (s.kind !== "farm" || !s.once) continue;
+      const x = s.x + irnd(s.w), z = s.z + irnd(s.d), i = at(x, s.y + 1, z), c = this.w.m[i];
+      if (c !== M.CROP) { if (c === M.BERRY) this.w.clear(i); continue; }
+      if (this.w.warmth < -0.2) { if (Math.random() < 0.06) this.w.clear(i); continue; }
+      const wet = this.w.raining || this.w.wetBy(i) || this.w.wetBy(i - YS);
+      if (this.w.wetBy(i) && Math.random() < 0.1) for (const d of [1, -1, SX, -SX]) if (this.w.m[i + d] === M.WATER) { this.w.clear(i + d); break; }
+      this.w.a[i] += wet ? 60 : 22;
+      if (this.w.a[i] > 190) { this.w.put(i, M.WHEAT); if (this.w.m[i + YS] === M.EMPTY) this.w.put(i + YS, M.WHEAT); this.note("wheat", x, s.y, z); }
+    }
+    if (this.tick % 40 === 0 && this.w.warmth > 0 && this.bushes.length) {
+      const b = pick(this.bushes); let leaf = 0, berry = 0, at0 = -1;
+      for (let y = 0; y < 3; y++) for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) { const c = this.w.get(b[0] + x, b[1] + y - 1, b[2] + z); if (c === M.LEAF) { leaf++; if (Math.random() < 0.15) at0 = at(b[0] + x, b[1] + y - 1, b[2] + z); } else if (c === M.BERRY) berry++; }
+      if (leaf + berry === 0) this.bushes = this.bushes.filter(q => q !== b); else if (berry < 9 && at0 >= 0) this.w.put(at0, M.BERRY);
+    }
+  }
+  newBush(x: number, y: number, z: number) { bush(this.w, x, y, z); this.bushes.push([x, y + 1, z]); }
+  findShores(n: number) {
+    for (let k = 0; k < n; k++) {
+      const x = 2 + irnd(W - 4), z = 2 + irnd(D - 4), y = this.nav.surface(x, z);
+      if (y < 0 || this.nav.stand(x, y, z) !== 1) continue;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.w.get(x + a, y - 1, z + b) === M.WATER && this.w.get(x + a, y - 2, z + b) === M.WATER) { this.shores.push([x, y, z]); break; }
+    }
+    if (this.shores.length > 90) this.shores.splice(0, this.shores.length - 90);
+  }
+  nearestShore(x: number, z: number) {
+    let best = 1e9, out: [number, number, number] | null = null;
+    for (const s of this.shores) { const d = Math.hypot(s[0] - x, s[2] - z); if (d < best && this.nav.stand(s[0], s[1], s[2]) === 1 && this.w.near(s[0], s[1] - 1, s[2], 1, M.WATER)) { best = d; out = s; } }
+    return out ? { at: out, d: best } : null;
+  }
+
+  /* ---- what the hand may do: all of it goes through here ---- */
+  lastBurn(i: number) { return BURN[this.w.m[i]]; }
+  matName(x: number, y: number, z: number) { return DEF[this.w.get(x, y, z)].name; }
+  loose(m: number) { return KINDS[m] === KIND.POWDER || KINDS[m] === KIND.LIQUID; }
+  tough(m: number) { return TOUGH[m]; }
+  xyz(i: number): [number, number, number] { return [xOf(i), yOf(i), zOf(i)]; }
+}

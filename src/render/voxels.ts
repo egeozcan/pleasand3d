@@ -1,0 +1,359 @@
+/* the valley's mesh: one little instance for every face that shows. a chunk is meshed again when something in it moves. */
+import * as THREE from "three";
+import { World, C, CX, CZ, CY, NCH, SX, YS, at, W, D, H } from "../sim/world.ts";
+import { CLEAR, DEF, KINDS, KIND, M, NMAT, OPAQUE, THIN, LIQUID } from "../sim/mats.ts";
+import { COMMON, SKY } from "./glsl.ts";
+
+/* a face: x|y<<4, z|face<<4, material, shade, corner shading (2 bits each), shape, sky, width/depth */
+const STRIDE = 8;
+const FACE_D = [1, -1, YS, -YS, SX, -SX];
+/* the two ways along each face: u, v (matching the vertex shader) */
+const FU = [SX, SX, 1, 1, 1, 1], FV = [YS, YS, SX, SX, YS, YS];
+const OPQ = OPAQUE, THINW = Uint8Array.from(DEF, d => Math.round((d.thin ?? 1) * 200));
+
+const VERT = /* glsl */ `
+${COMMON}
+in vec4 a0; in vec4 a1;
+uniform mat4 modelMatrix;
+uniform mat4 uVP;
+uniform sampler2D uPal;
+out vec3 vP; out vec2 vUV; flat out vec3 vN; flat out vec4 vAO; flat out vec3 vCol; flat out float vMat; flat out float vSky; flat out float vX; flat out vec3 vCell; flat out vec3 vGlow;
+void main(){
+  float x = mod(a0.x,16.), y = floor(a0.x/16.), z = mod(a0.y,16.), f = floor(a0.y/16.);
+  vec2 c = position.xy;
+  vec3 cell = modelMatrix[3].xyz + vec3(x,y,z), n, p;
+  float shape = a1.y;
+  if (f<.5) { n=vec3(1,0,0); p=vec3(1,c.y,c.x); }
+  else if (f<1.5) { n=vec3(-1,0,0); p=vec3(0,c.y,c.x); }
+  else if (f<2.5) { n=vec3(0,1,0); p=vec3(c.x,1,c.y); }
+  else if (f<3.5) { n=vec3(0,-1,0); p=vec3(c.x,0,c.y); }
+  else if (f<4.5) { n=vec3(0,0,1); p=vec3(c.x,c.y,1); }
+  else { n=vec3(0,0,-1); p=vec3(c.x,c.y,0); }
+  float wd = a1.w/200.;
+  if (shape>.5 && shape<1.5) {          /* a stalk: narrow, and it sways */
+    p.xz = (p.xz-.5)*wd + .5 + (vec2(hash3(cell+3.),hash3(cell+7.))-.5)*(1.-wd)*.6*step(wd,.7);
+    float sw = sin(uTime*1.7+cell.x*.35+cell.z*.27)*.11 + sin(uTime*3.1+cell.x*.9)*.04;
+    p.xz += vec2(sw, sw*.6)*p.y;
+  } else if (shape>1.5) {               /* a flame */
+    float h = hash3(cell), t = uTime*(5.+h*5.)+h*40.;
+    float s = .72+.3*sin(t);
+    p = (p-vec3(.5,0,.5))*vec3(s,.75+.6*abs(sin(t*.7)),s)+vec3(.5+.16*sin(t*1.3),0.,.5+.16*cos(t*1.1));
+  }
+  vP = cell+p; vUV=c; vN=n; vCell=cell;
+  vAO = vec4(mod(a1.x,4.), mod(floor(a1.x/4.),4.), mod(floor(a1.x/16.),4.), floor(a1.x/64.))/3.;
+  vMat=a0.z; vSky=a1.z/255.; vX=a1.w;
+  float sh = a0.w;
+  vec4 pal = texelFetch(uPal, ivec2(int(mod(sh,4.)), int(a0.z)), 0);
+  vCol = pal.rgb*(.93+.14*fract(sh*.137));
+  vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;
+  gl_Position = uVP*vec4(vP,1.);
+}`;
+
+const FRAG = /* glsl */ `
+${COMMON}
+in vec3 vP; in vec2 vUV; flat in vec3 vN; flat in vec4 vAO; flat in vec3 vCol; flat in float vMat; flat in float vSky; flat in float vX; flat in vec3 vCell; flat in vec3 vGlow;
+uniform vec3 uEye;
+out vec4 o;
+#define IS(m) (abs(vMat-m)<.5)
+void main(){
+  float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
+  ao = 1.-(1.-ao)*.74;
+  vec3 c = vCol;
+  bool top = vN.y>.5;
+  /* a few pixels to a voxel, fading out before they shimmer */
+  vec2 g = vUV*4.; float w = max(fwidth(g.x),fwidth(g.y));
+  float px = (hash3(vec3(floor(g), dot(vCell,vec3(1.,57.,113.))+vN.x*3.+vN.y*5.))-.5)*smoothstep(1.1,.35,w);
+  c *= 1.+px*.16;
+  /* the big slow patches in the colour of the ground, and the bands in the rock */
+  float land = vnoise(vCell.xz*.09)*.6+vnoise(vCell.xz*.31)*.4;
+  if (IS(${M.TURF}.)||IS(${M.TUFT}.)) {
+    c = mix(c, c*vec3(1.28,1.06,.62), smoothstep(.45,.8,land)*.7);
+    c = mix(c, c*vec3(.72,.94,.92), smoothstep(.5,.2,land)*.6);
+    if (IS(${M.TURF}.) && !top) { float d = 1.-vUV.y; if (d > .34+.3*hash2(vec2(floor(g.x),dot(vCell,vec3(7.,3.,5.))))) c = vec3(.255,.105,.048)*(1.+px*.2); }
+    c = mix(c, vec3(.62,.36,.10)*(.75+.5*land), uAutumn*.55);
+  } else if (IS(${M.LEAF}.)) {
+    vec3 au = mix(vec3(.80,.20,.035), vec3(.86,.47,.05), hash2(floor(vCell.xz/13.)));
+    c = mix(c, au*(.6+c.g*1.3), uAutumn);
+    c = mix(c, c*vec3(.55,.42,.4), max(0.,uSnow-.4)*.8);
+  } else if (IS(${M.STONE}.)||IS(${M.BEDROCK}.)||IS(${M.DIRT}.)) {
+    float band = vCell.y + (vnoise(vCell.xz*.07)*7.) + vnoise(vec2(vCell.x+vCell.z,vCell.y)*.2)*1.6;
+    float b = fract(band*.19);
+    c *= .86 + .3*smoothstep(.0,.12,b)*smoothstep(1.,.45,b);
+    c = mix(c, c*vec3(1.16,.98,.9), step(.62,fract(band*.071))*.7);
+    if (top && !IS(${M.DIRT}.)) c *= 1.13;
+  } else if (IS(${M.ORE}.)) { c = mix(vec3(.17,.13,.2), c*1.1, step(.42,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.)))))); }
+  else if (IS(${M.GOLD}.)) { float gl = step(.93,hash3(vec3(floor(g),floor(uTime*2.+hash3(vCell)*20.)))); c = c*1.08+gl*.9; }
+  else if (IS(${M.COAL}.)) { c += .05*step(.86,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.))))); }
+  else if (IS(${M.PLANK}.)||IS(${M.WOOD}.)) { c *= .9+.16*step(.25,fract(vUV.y*2.+vCell.y*.5))*step(.1,fract(vUV.y*2.)); }
+  else if (IS(${M.BRICK}.)||IS(${M.TILE}.)) {
+    vec2 q = vec2(vUV.x+(vCell.x+vCell.z)*1. + mod(vCell.y,2.)*.5, vUV.y);
+    c *= (fract(q.y)<.14||fract(q.x*1.)<.1) ? .78 : 1.04;
+  } else if (IS(${M.SAND}.)) { c = mix(c, c*vec3(.82,.72,.68), step(vCell.y,${18}.5)*.55); }
+  /* winter lies on whatever can see the sky */
+  if (vSky>.5 && uSnow>.0 && (top||vUV.y>.72)) {
+    float n = hash3(vCell+.5)*.75+vnoise(vCell.xz*.4)*.25;
+    float k = step(n, uSnow*1.25)*(top?1.:step(1.-.3*uSnow+px*.3,vUV.y));
+    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, vec3(.86,.91,1.)*(.97+px*.1), k*.96);
+  }
+  if (uWet>0. && vSky>.5 && top) c *= 1.-uWet*.22;
+  vec3 l = lit(c, vP, vN, ao, IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);
+  if (IS(${M.FIRE}.)) { float h = clamp((vP.y-vCell.y)*.8,0.,1.); l = mix(vec3(2.6,1.55,.42), vec3(2.2,.42,.06), h)*1.15; }
+  else if (IS(${M.LAVA}.)) {
+    vec2 q = floor((vP.xz+vP.y*.7)*3.)/3.;
+    float n = fbm(q*.45+vec2(uTime*.13,-uTime*.09)), n2 = vnoise(q*1.3-uTime*.25);
+    l = mix(vec3(.42,.05,.02), vec3(2.7,.72,.08), smoothstep(.3,.62,n+n2*.16)); l += vec3(1.2,.8,.2)*smoothstep(.66,.75,n+n2*.12);
+  }
+  else if (IS(${M.EMBER}.)) { float p = .55+.45*sin(uTime*3.+hash3(vCell)*30.); l += c*1.5*p; }
+  else if (IS(${M.MOLTEN}.)) l += c*1.3;
+  else if (IS(${M.BURNTHERMITE}.)) l = vec3(4.4,4.2,3.6)*(.75+.5*hash1(floor(uTime*20.)+vCell.x));
+  else if (IS(${M.WINDOW}.)) {
+    float f = (abs(vUV.x-.5)>.42||abs(vUV.y-.5)>.42) ? .35 : 1.;
+    l = l*.5*f + vec3(2.1,1.18,.42)*f*(.12+.88*uNight);
+  }
+  else if (IS(${M.LAMP}.)) l = l*.4 + c*vec3(2.5,1.9,1.1)*(.35+.65*uNight);
+  else l += c*vGlow*1.7;
+  o = vec4(haze(l,vP,uEye),1.);
+}`;
+
+const FRAG_DEPTH = /* glsl */ `precision highp float; out vec4 o; void main(){ o=vec4(1.); }`;
+
+/* water, and the rest of what you can see through */
+const FRAG_CLEAR = /* glsl */ `
+${COMMON}
+${SKY}
+in vec3 vP; in vec2 vUV; flat in vec3 vN; flat in vec4 vAO; flat in vec3 vCol; flat in float vMat; flat in float vSky; flat in float vX; flat in vec3 vCell; flat in vec3 vGlow;
+uniform vec3 uEye; uniform mat4 uVP, uInvVP; uniform sampler2D tScene, tDepth; uniform vec2 uRes; uniform float uMirror;
+out vec4 o;
+#define IS(m) (abs(vMat-m)<.5)
+vec3 worldAt(vec2 uv, float z){ vec4 q = uInvVP*vec4(vec3(uv,z)*2.-1.,1.); return q.xyz/q.w; }
+vec4 mirror(vec3 p, vec3 d){
+  /* walk the reflected ray over the picture already drawn */
+  float t = .8, st = 1.3;
+  for (int k=0;k<26;k++){
+    vec3 q = p+d*t; vec4 s = uVP*vec4(q,1.); if (s.w<=0.) break;
+    vec3 c = s.xyz/s.w*.5+.5;
+    if (c.x<0.||c.x>1.||c.y<0.||c.y>1.) break;
+    float z = texture(tDepth,c.xy).r;
+    if (z < c.z) {
+      vec3 hit = worldAt(c.xy,z);
+      if (distance(hit,q) < 1.6+st*1.5) { vec2 e = min(c.xy,1.-c.xy); return vec4(texture(tScene,c.xy).rgb, smoothstep(0.,.08,min(e.x,e.y))*smoothstep(75.,30.,t)); }
+    }
+    t += st; st *= 1.11;
+  }
+  return vec4(0.);
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy/uRes;
+  float z = texture(tDepth,uv).r;
+  if (z < gl_FragCoord.z) discard;
+  vec3 V = normalize(vP-uEye);
+  vec3 n = vN;
+  bool top = vN.y>.5;
+  bool liquid = IS(${M.WATER}.)||IS(${M.OIL}.)||IS(${M.ACID}.)||IS(${M.HONEY}.);
+  if (IS(${M.WATER}.)||IS(${M.ACID}.)||IS(${M.OIL}.)) {
+    if (top) {
+      vec2 p = (floor(vP.xz*4.)+.5)/4.;
+      float a = vnoise(p*.55+vec2(uTime*.55,uTime*.32)), b = vnoise(p*1.3-vec2(uTime*.4,-uTime*.62));
+      float a2 = vnoise(p*.55+vec2(uTime*.55,uTime*.32)+vec2(.35,0.)), b2 = vnoise(p*1.3-vec2(uTime*.4,-uTime*.62)+vec2(0.,.35));
+      n = normalize(vec3((a2-a)*.42+(b-.5)*.07, 1., (b2-b)*.30+(a-.5)*.07));
+    }
+  }
+  float fres = pow(1.-max(0.,dot(-V,n)),4.);
+  vec2 off = n.xz*.018*(top?1.:0.);
+  float z2 = texture(tDepth,uv+off).r; if (z2 < gl_FragCoord.z) { off=vec2(0.); z2=z; }
+  vec3 behind = texture(tScene,uv+off).rgb;
+  float thick = distance(worldAt(uv+off,z2), vP);
+  vec4 gl = glowAt(vP, vN);
+  float sh = shadowAt(vP, vN);
+  vec3 amb = skyLight(vec3(0,1,0))*clamp(gl.a*1.15+.08,0.,1.)*1.35 + uSunCol*max(0.,uSun.y)*sh*.7 + gl.rgb;
+  vec3 c;
+  float al = 1.;
+  if (IS(${M.WATER}.)) {
+    vec3 deep = vec3(.018,.10,.24)*amb*1.4, shallow = vec3(.10,.44,.56)*amb;
+    float k = 1.-exp(-thick*.17);
+    vec3 body = mix(shallow, deep, smoothstep(0.,9.,thick));
+    c = mix(behind*mix(vec3(1.),vec3(.55,.86,.93),min(1.,thick*.3)), body, k*.93);
+    vec3 r = reflect(V,n); r.y = abs(r.y);
+    vec3 sk = clouds(skyBase(r), r);
+    if (uNight>.1){ float mo=max(0.,dot(r,uMoon)); sk += vec3(1.,.85,.5)*uNight*(pow(mo,90.)*1.6); }
+    if (top && uMirror>.5) { vec4 m = mirror(vP+vec3(0,.05,0), r); sk = mix(sk, m.rgb, m.a); }
+    c = mix(c, sk, top ? .10+.85*fres : .05+.3*fres);
+    if (top) {
+      float sp = pow(max(0.,dot(r,uSun)),160.)*sh; c += uSunCol*sp*3.;
+      float gp = step(.985,hash3(vec3(floor(vP.xz*4.),floor(uTime*3.)))); c += (uSkyLow*.5+.1)*gp*fres*2.5;
+      /* foam where it meets the shore: which sides are dry is in vAO's bits */
+      float e = 0., q = .10+.12*vnoise(vP.xz*1.7+uTime*.6);
+      vec4 dry = vAO;
+      e = max(e, step(1.-q,vP.x-vCell.x)*dry.x); e = max(e, step(vP.x-vCell.x,q)*dry.y);
+      e = max(e, step(1.-q,vP.z-vCell.z)*dry.z); e = max(e, step(vP.z-vCell.z,q)*dry.w);
+      c = mix(c, vec3(.9,.97,1.)*amb*.8, e*.55);
+    }
+  } else if (IS(${M.OIL}.)) {
+    c = vec3(.035,.02,.045)*amb + clouds(skyBase(reflect(V,n)),reflect(V,n))*(.08+.7*fres);
+    float ir = fract(vnoise(vP.xz*.5+uTime*.05)*4.); c += (.5+.5*cos(6.28*(ir+vec3(0.,.33,.67))))*.035*amb; al=.95;
+  } else if (IS(${M.HONEY}.)) {
+    float k = 1.-exp(-thick*.45);
+    c = mix(behind*vec3(1.,.66,.16), vec3(.95,.40,.03)*amb*1.15, .35+.65*k) + uSunCol*pow(max(0.,dot(reflect(V,n),uSun)),30.)*.4 + skyBase(vec3(0,1,0))*fres*.3;
+  } else if (IS(${M.ACID}.)) {
+    float bub = step(.93,hash3(vec3(floor(vP.xz*4.+vP.y*3.),floor(uTime*4.+hash3(vCell)*9.))));
+    c = mix(behind*vec3(.6,1.,.25), vec3(.26,.80,.04)*(amb*.7+.35), .5+.5*(1.-exp(-thick*.4))) + bub*vec3(.35,.5,.08) + fres*skyBase(vec3(0,1,0))*.3;
+  } else if (IS(${M.ICE}.)) {
+    vec3 a = vCol*vec3(.86,.96,1.);
+    float cr = step(.965,vnoise(vP.xz*1.9+vP.y)*.5+vnoise(vP.zx*4.1)*.5+.28);
+    c = mix(behind*vec3(.7,.9,1.), lit(a,vP,vN,1.,0.), .66) + cr*.12*amb + clouds(skyBase(reflect(V,vN)),reflect(V,vN))*fres*.65 + uSunCol*pow(max(0.,dot(reflect(V,vN),uSun)),60.)*sh*.5;
+  } else if (IS(${M.GAS}.)) {
+    float k = .28+.12*sin(uTime*2.+hash3(vCell)*20.); c = mix(behind, vec3(.5,.72,.2)*amb*1.1, k);
+  } else {
+    /* glass: the edge of the pane, and the sky in it */
+    float e = max(step(.92,max(abs(vUV.x-.5),abs(vUV.y-.5))*2.), 0.);
+    c = behind*vec3(.82,.96,.96)*.93 + amb*vec3(.05,.08,.08) + clouds(skyBase(reflect(V,vN)),reflect(V,vN))*(.07+.75*fres) + e*amb*.10 + uSunCol*pow(max(0.,dot(reflect(V,vN),uSun)),90.)*sh*1.2;
+  }
+  c += vGlow*(IS(${M.ACID}.)?.6:0.);
+  o = vec4(haze(c,vP,uEye),al);
+}`;
+
+/* water lies a little below the top of its cell */
+const VERT_CLEAR = VERT.replace("vP = cell+p;", `
+  if ((abs(a0.z-${M.WATER}.)<.5||abs(a0.z-${M.OIL}.)<.5||abs(a0.z-${M.ACID}.)<.5||abs(a0.z-${M.HONEY}.)<.5) && p.y>.5 && shape<.5) {
+    p.y = .86; vec2 q = cell.xz+p.xz;
+    p.y += sin(uTime*1.5+q.x*.55+q.y*.3)*.035+sin(uTime*2.2-q.y*.7+q.x*.2)*.03;
+  }
+  vP = cell+p;`).replace("vAO = vec4(mod(a1.x,4.), mod(floor(a1.x/4.),4.), mod(floor(a1.x/16.),4.), floor(a1.x/64.))/3.;",
+  "vAO = vec4(mod(a1.x,2.), mod(floor(a1.x/2.),2.), mod(floor(a1.x/4.),2.), mod(floor(a1.x/8.),2.));");
+
+export interface Uniforms { [k: string]: THREE.IUniform; }
+
+class ChunkMesh {
+  geo: THREE.InstancedBufferGeometry; cap = 0; n = 0; mesh: THREE.Mesh; shadow: THREE.Mesh | null = null;
+  attr: THREE.InstancedInterleavedBuffer | null = null;
+  constructor(mat: THREE.RawShaderMaterial, origin: THREE.Vector3) {
+    this.geo = new THREE.InstancedBufferGeometry();
+    this.mesh = new THREE.Mesh(this.geo, mat);
+    this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.visible = false;
+    this.mesh.matrix.setPosition(origin); this.mesh.matrixWorld.copy(this.mesh.matrix); this.mesh.matrixWorldAutoUpdate = false;
+  }
+  fill(src: Uint8Array, bytes: number, quad: THREE.BufferGeometry) {
+    const n = bytes / STRIDE;
+    this.n = n; this.mesh.visible = n > 0;
+    if (!n) return;
+    if (n > this.cap) {
+      this.cap = Math.ceil(n * 1.35) + 64;
+      this.geo.dispose();
+      this.geo.index = quad.index; this.geo.setAttribute("position", quad.getAttribute("position"));
+      this.attr = new THREE.InstancedInterleavedBuffer(new Uint8Array(this.cap * STRIDE), STRIDE, 1);
+      this.attr.setUsage(THREE.DynamicDrawUsage);
+      this.geo.setAttribute("a0", new THREE.InterleavedBufferAttribute(this.attr, 4, 0));
+      this.geo.setAttribute("a1", new THREE.InterleavedBufferAttribute(this.attr, 4, 4));
+    }
+    (this.attr!.array as Uint8Array).set(src.subarray(0, bytes));
+    this.attr!.clearUpdateRanges(); this.attr!.addUpdateRange(0, bytes);
+    this.attr!.needsUpdate = true;
+    this.geo.instanceCount = n;
+  }
+}
+
+export class Voxels {
+  solid: ChunkMesh[] = []; clear: ChunkMesh[] = [];
+  solidScene = new THREE.Scene(); clearScene = new THREE.Scene();
+  matSolid: THREE.RawShaderMaterial; matDepth: THREE.RawShaderMaterial; matClear: THREE.RawShaderMaterial;
+  private quad = new THREE.BufferGeometry();
+  private bufS = new Uint8Array(4096 * 6 * STRIDE); private bufC = new Uint8Array(4096 * 6 * STRIDE);
+  private tops = new Int16Array(C * C);
+  private frustum = new THREE.Frustum(); private box = new THREE.Box3();
+  origins: THREE.Vector3[] = [];
+
+  constructor(shared: Uniforms) {
+    this.quad.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
+    this.quad.setIndex([0, 1, 2, 2, 1, 3]);
+    /* the palette: four shades of each thing, then its glow. in linear light */
+    const pal = new Float32Array(8 * NMAT * 4), c = new THREE.Color();
+    for (let m = 0; m < NMAT; m++) {
+      for (let k = 0; k < 4; k++) { c.set(DEF[m].cols[k % DEF[m].cols.length]); pal.set([c.r, c.g, c.b, 1], (m * 8 + k) * 4); }
+      const g = DEF[m].glow; if (g) pal.set([g[0], g[1], g[2], 1], (m * 8 + 4) * 4);
+    }
+    const tex = new THREE.DataTexture(pal, 8, NMAT, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
+    const mk = (vs: string, fs: string, extra: Uniforms = {}) => new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3, vertexShader: "precision highp float;\nin vec3 position;\n" + vs, fragmentShader: fs,
+      uniforms: { ...shared, uPal: { value: tex }, ...extra }, side: THREE.DoubleSide,
+    });
+    this.matSolid = mk(VERT, FRAG);
+    this.matDepth = mk(VERT, FRAG_DEPTH);
+    this.matClear = mk(VERT_CLEAR, FRAG_CLEAR);
+    for (let k = 0; k < NCH; k++) {
+      const o = new THREE.Vector3((k % CX) * C, ((k / (CX * CZ)) | 0) * C, (((k / CX) | 0) % CZ) * C);
+      this.origins.push(o);
+      this.solid.push(new ChunkMesh(this.matSolid, o)); this.clear.push(new ChunkMesh(this.matClear, o));
+      this.solidScene.add(this.solid[k].mesh); this.clearScene.add(this.clear[k].mesh);
+    }
+  }
+  /* only what the camera can see (or, for the sun, everything) */
+  cull(vp: THREE.Matrix4 | null) {
+    if (vp) this.frustum.setFromProjectionMatrix(vp);
+    for (let k = 0; k < NCH; k++) {
+      const a = this.solid[k], b = this.clear[k];
+      if (!a.n && !b.n) continue;
+      let v = true;
+      if (vp) { const o = this.origins[k]; this.box.min.copy(o); this.box.max.set(o.x + C, o.y + C, o.z + C); v = this.frustum.intersectsBox(this.box); }
+      a.mesh.visible = v && a.n > 0; b.mesh.visible = v && b.n > 0;
+    }
+  }
+  /* near chunks last, so water nearer the eye is drawn over water further off */
+  order(eye: THREE.Vector3) {
+    for (let k = 0; k < NCH; k++) if (this.clear[k].n) { const o = this.origins[k]; this.clear[k].mesh.renderOrder = -Math.hypot(o.x + 8 - eye.x, o.y + 8 - eye.y, o.z + 8 - eye.z); }
+  }
+
+  mesh(w: World, c: number) {
+    const m = w.m, s = w.s, bs = this.bufS, bc = this.bufC;
+    const cx = c % CX, cz = ((c / CX) | 0) % CZ, cy = (c / (CX * CZ)) | 0, y0 = cy * C, tops = this.tops;
+    let ns = 0, nc = 0;
+    for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
+      let y = H - 1, i = at(cx * C + lx, y, cz * C + lz);
+      while (y >= y0 && !OPQ[m[i]] && m[i] !== M.ICE) { y--; i -= YS; }
+      tops[lz * C + lx] = y;
+    }
+    for (let ly = 0; ly < C; ly++) for (let lz = 0; lz < C; lz++) {
+      let i = at(cx * C, y0 + ly, cz * C + lz);
+      for (let lx = 0; lx < C; lx++, i++) {
+        const k = m[i];
+        if (k === 0) continue;
+        const pos = lx | (ly << 4), sky = y0 + ly >= tops[lz * C + lx] ? 255 : 0;
+        if (KINDS[k] === KIND.FIRE || THIN[k]) {
+          const shape = KINDS[k] === KIND.FIRE ? 2 : 1;
+          for (let f = 0; f < 6; f++) {
+            if (f === 3 || (f !== 2 && OPQ[m[i + FACE_D[f]]] && shape === 2)) continue;
+            bs[ns] = pos; bs[ns + 1] = lz | (f << 4); bs[ns + 2] = k; bs[ns + 3] = s[i]; bs[ns + 4] = 255; bs[ns + 5] = shape; bs[ns + 6] = sky; bs[ns + 7] = THINW[k]; ns += 8;
+          }
+          continue;
+        }
+        if (CLEAR[k]) {
+          const liq = LIQUID[k];
+          for (let f = 0; f < 6; f++) {
+            const j = i + FACE_D[f], q = m[j];
+            if (q === k || OPQ[q] || (f === 3 && q === M.VOID)) continue;
+            if (liq && f !== 2 && (LIQUID[q] && CLEAR[q])) continue;
+            let ao = 0;
+            if (liq && f === 2) for (let e = 0; e < 4; e++) { const n = m[i + [1, -1, SX, -SX][e]]; if (OPQ[n] || n === M.ICE) ao |= 1 << e; }
+            bc[nc] = pos; bc[nc + 1] = lz | (f << 4); bc[nc + 2] = k; bc[nc + 3] = s[i]; bc[nc + 4] = ao; bc[nc + 5] = 0; bc[nc + 6] = sky; bc[nc + 7] = 0; nc += 8;
+          }
+          continue;
+        }
+        for (let f = 0; f < 6; f++) {
+          const j = i + FACE_D[f], q = m[j];
+          if (OPQ[q] || (f === 3 && q === M.VOID)) continue;
+          let ao = 255;
+          if (q !== M.VOID) {
+            const u = FU[f], v = FV[f];
+            const a = OPQ[m[j - u]], b = OPQ[m[j + u]], d = OPQ[m[j - v]], e = OPQ[m[j + v]];
+            const c0 = a && d ? 0 : 3 - a - d - OPQ[m[j - u - v]], c1 = b && d ? 0 : 3 - b - d - OPQ[m[j + u - v]];
+            const c2 = a && e ? 0 : 3 - a - e - OPQ[m[j - u + v]], c3 = b && e ? 0 : 3 - b - e - OPQ[m[j + u + v]];
+            ao = c0 | (c1 << 2) | (c2 << 4) | (c3 << 6);
+          }
+          bs[ns] = pos; bs[ns + 1] = lz | (f << 4); bs[ns + 2] = k; bs[ns + 3] = s[i]; bs[ns + 4] = ao; bs[ns + 5] = 0; bs[ns + 6] = sky; bs[ns + 7] = 200; ns += 8;
+        }
+      }
+    }
+    this.solid[c].fill(bs, ns, this.quad); this.clear[c].fill(bc, nc, this.quad);
+  }
+  faces() { let n = 0; for (const c of this.solid) n += c.n; for (const c of this.clear) n += c.n; return n; }
+}
+export const DIMS = { W, D, H, CY };

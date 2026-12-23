@@ -1,0 +1,95 @@
+/* everything that is not a voxel is made of boxes: folk, ducks, sparks, smoke, the wood pile, the forest outside. */
+import * as THREE from "three";
+import { COMMON } from "./glsl.ts";
+import type { Uniforms } from "./voxels.ts";
+
+const VERT = /* glsl */ `
+precision highp float;
+in vec3 position; in vec3 normal;
+in vec4 m0; in vec4 m1; in vec4 m2; in vec4 col;
+uniform mat4 uVP;
+out vec3 vP; out vec3 vN; flat out vec4 vCol; out vec3 vL;
+void main(){
+  vec4 p = vec4(position,1.);
+  vP = vec3(dot(m0,p),dot(m1,p),dot(m2,p));
+  vec3 s = vec3(length(vec3(m0.x,m1.x,m2.x)),length(vec3(m0.y,m1.y,m2.y)),length(vec3(m0.z,m1.z,m2.z)));
+  vec3 n = normal/max(s,vec3(1e-4)); n = vec3(dot(m0.xyz,n/s*1.),dot(m1.xyz,n/s*1.),dot(m2.xyz,n/s*1.));
+  vN = normalize(n + vec3(0.,1e-5,0.)); vCol = col; vL = position;
+  gl_Position = uVP*vec4(vP,1.);
+}`;
+/* col.a: 0..1 how solid (dithered); above 1, how much of its own light it gives (a-1); below 0, a ghostly outline */
+const FRAG = /* glsl */ `
+${COMMON}
+in vec3 vP; in vec3 vN; flat in vec4 vCol; in vec3 vL;
+uniform vec3 uEye;
+out vec4 o;
+void main(){
+  float a = vCol.a;
+  if (a < 0.) {
+    vec3 q = abs(vL)*2.; float e = step(.86, max(min(q.x,q.y),max(min(q.y,q.z),min(q.x,q.z))));
+    float st = mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.);
+    if (e<.5 && st<.5) discard;
+    o = vec4(vCol.rgb*(e>.5?1.4:.6)*(-a),1.); return;
+  }
+  if (a < 1.) { vec2 g = mod(floor(gl_FragCoord.xy),4.); float d = fract(dot(g,vec2(.5,.25))+dot(floor(g*.5),vec2(.125,.0625))+.03); if (d>a) discard; }
+  vec3 c = lit(vCol.rgb, vP, vN, .8+.2*smoothstep(-.5,.5,vL.y), .12) + vCol.rgb*max(0.,a-1.);
+  o = vec4(haze(c,vP,uEye),1.);
+}`;
+
+export class Boxes {
+  n = 0; mesh: THREE.Mesh; geo = new THREE.InstancedBufferGeometry();
+  private buf: Float32Array; private ib: THREE.InstancedInterleavedBuffer;
+  cap: number;
+  static material(shared: Uniforms) {
+    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...shared } });
+  }
+  static depth(shared: Uniforms) {
+    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, side: THREE.DoubleSide,
+      fragmentShader: `precision highp float; flat in vec4 vCol; out vec4 o; void main(){ if (vCol.a<.55) discard; o=vec4(1.); }`, uniforms: { ...shared } });
+  }
+  constructor(mat: THREE.Material, cap: number) {
+    this.cap = cap;
+    const b = new THREE.BoxGeometry(1, 1, 1);
+    this.geo.index = b.index; this.geo.setAttribute("position", b.getAttribute("position")); this.geo.setAttribute("normal", b.getAttribute("normal"));
+    this.buf = new Float32Array(cap * 16);
+    this.ib = new THREE.InstancedInterleavedBuffer(this.buf, 16, 1); this.ib.setUsage(THREE.DynamicDrawUsage);
+    ["m0", "m1", "m2", "col"].forEach((k, i) => this.geo.setAttribute(k, new THREE.InterleavedBufferAttribute(this.ib, 4, i * 4)));
+    this.mesh = new THREE.Mesh(this.geo, mat); this.mesh.frustumCulled = false;
+  }
+  begin() { this.n = 0; }
+  end() {
+    this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0;
+    this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, this.n * 16); this.ib.needsUpdate = true;
+  }
+  /* centre, size, colour */
+  box(x: number, y: number, z: number, sx: number, sy: number, sz: number, r: number, g: number, b: number, a = 1) {
+    if (this.n >= this.cap) return;
+    const o = this.n++ * 16, u = this.buf;
+    u[o] = sx; u[o + 1] = 0; u[o + 2] = 0; u[o + 3] = x; u[o + 4] = 0; u[o + 5] = sy; u[o + 6] = 0; u[o + 7] = y;
+    u[o + 8] = 0; u[o + 9] = 0; u[o + 10] = sz; u[o + 11] = z; u[o + 12] = r; u[o + 13] = g; u[o + 14] = b; u[o + 15] = a;
+  }
+  /* a box in somebody's own frame: e is a 4x4 (column major), then a centre, a size, a turn about x at a pivot */
+  part(e: ArrayLike<number>, x: number, y: number, z: number, sx: number, sy: number, sz: number, c: ArrayLike<number>, a = 1, rx = 0, py = 0, pz = 0, rz = 0, px = 0) {
+    if (this.n >= this.cap) return;
+    const o = this.n++ * 16, u = this.buf;
+    /* local = T(pivot) Rz Rx T(-pivot) T(centre) S */
+    const cx = Math.cos(rx), snx = Math.sin(rx), cz = Math.cos(rz), snz = Math.sin(rz);
+    const r00 = cz, r01 = -snz * cx, r02 = snz * snx, r10 = snz, r11 = cz * cx, r12 = -cz * snx, r20 = 0, r21 = snx, r22 = cx;
+    const lx = x - px, ly = y - py, lz = z - pz;
+    const tx = r00 * lx + r01 * ly + r02 * lz + px, ty = r10 * lx + r11 * ly + r12 * lz + py, tz = r20 * lx + r21 * ly + r22 * lz + pz;
+    for (let k = 0; k < 3; k++) {
+      const a0 = e[k], a1 = e[4 + k], a2 = e[8 + k], q = o + k * 4;
+      u[q] = (a0 * r00 + a1 * r10 + a2 * r20) * sx; u[q + 1] = (a0 * r01 + a1 * r11 + a2 * r21) * sy; u[q + 2] = (a0 * r02 + a1 * r12 + a2 * r22) * sz;
+      u[q + 3] = a0 * tx + a1 * ty + a2 * tz + e[12 + k];
+    }
+    u[o + 12] = c[0]; u[o + 13] = c[1]; u[o + 14] = c[2]; u[o + 15] = a;
+  }
+}
+
+const cache = new Map<string, Float32Array>(), tmp = new THREE.Color();
+/* "#rrggbb" as linear light, remembered */
+export function rgb(h: string): Float32Array {
+  let c = cache.get(h);
+  if (!c) { tmp.set(h); c = new Float32Array([tmp.r, tmp.g, tmp.b]); cache.set(h, c); }
+  return c;
+}

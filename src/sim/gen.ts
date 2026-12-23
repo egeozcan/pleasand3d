@@ -1,0 +1,167 @@
+/* the lie of the land: a mountain with a spring in it, a meadow for the village, a lake with an island, a mesa nobody
+   can climb, dunes, and ore under all of it. */
+
+import { World, W, D, H, at } from "./world.ts";
+import { M } from "./mats.ts";
+import { clamp, fbm2, lerp, mulberry, noise2, noise3, smooth } from "./util.ts";
+
+export const LAKE_Y = 18;
+export interface Land {
+  seed: number; village: [number, number]; lake: [number, number]; island: [number, number]; mesa: [number, number];
+  peak: [number, number]; spring: [number, number, number]; cave: [number, number, number]; dunes: [number, number];
+}
+
+export function generate(w: World, seed: number): Land {
+  const r = mulberry(seed), j = (n: number) => Math.round((r() - 0.5) * 2 * n), s = seed & 1023;
+  const land: Land = {
+    seed, village: [50 + j(2), 86 + j(2)], lake: [103 + j(3), 90 + j(3)], island: [107 + j(3), 91 + j(3)], mesa: [118 + j(3), 30 + j(3)],
+    peak: [32 + j(4), 26 + j(3)], spring: [0, 0, 0], cave: [0, 0, 0], dunes: [22, 128],
+  };
+  const hs = new Float32Array(W * D), rock = new Float32Array(W * D), sandy = new Float32Array(W * D);
+  const creek: [number, number][] = [[land.peak[0] + 14, land.peak[1] + 13], [62, 50], [71, 58], [77, 71], [86, 80]];
+  const creekAt = (x: number, z: number) => {
+    let best = 99, along = 0;
+    for (let k = 0; k < creek.length - 1; k++) {
+      const [ax, az] = creek[k], [bx, bz] = creek[k + 1], dx = bx - ax, dz = bz - az;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d < best) { best = d; along = (k + t) / (creek.length - 1); }
+    }
+    return [best, along];
+  };
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const k = z * W + x, n = fbm2(x / 26, z / 26, s), n2 = fbm2(x / 9, z / 9, s + 50, 3);
+    let h = 21 + (n - 0.5) * 9 + (n2 - 0.5) * 2;
+    /* a level meadow for the village */
+    const v = Math.hypot((x - land.village[0]) / 1.15, z - land.village[1]);
+    h = lerp(h, 22 + (n2 - 0.5) * 0.8, smooth(36, 18, v));
+    /* the mountain */
+    const p = Math.hypot(x - land.peak[0], z - land.peak[1]) + (fbm2(x / 12, z / 12, s + 9) - 0.5) * 16;
+    const ridge = 1 - Math.abs(noise2(x / 13, z / 13, s + 4) * 2 - 1);
+    const up = smooth(40, 3, p);
+    let mh = up * 27 + up * ridge * 8;
+    mh = lerp(mh, Math.floor(mh / 3.4) * 3.4, 0.55);
+    h += mh;
+    rock[k] = up > 0.24 ? up + ridge * 0.15 : 0;
+    /* the lake */
+    const l = Math.hypot((x - land.lake[0]) / 31, (z - land.lake[1]) / 27) + (fbm2(x / 15, z / 15, s + 21) - 0.5) * 0.35;
+    h = lerp(h, 9.5 + n2 * 2, smooth(1.12, 0.55, l));
+    sandy[k] = smooth(1.42, 1.05, l) * (h < 22 ? 1 : 0.4);
+    /* its island */
+    const isl = Math.hypot(x - land.island[0], z - land.island[1]) + (n2 - 0.5) * 3;
+    h = Math.max(h, lerp(8, 23.4, smooth(11, 4.5, isl)));
+    if (isl < 6) sandy[k] = 0;
+    /* the mesa: straight up, flat on top */
+    const me = Math.hypot(x - land.mesa[0], (z - land.mesa[1]) * 1.1) + (noise2(x / 5, z / 5, s + 77) - 0.5) * 3.2;
+    if (me < 12) { h = Math.max(h, lerp(h, 40 + (n2 - 0.5), smooth(10, 7.4, me))); if (me < 10.4) rock[k] = me < 6.6 ? -1 : 1; }
+    /* the dunes */
+    const du = Math.hypot(x - land.dunes[0], z - land.dunes[1]);
+    const dw = smooth(40, 22, du);
+    h += dw * (2.4 + Math.sin((x * 0.8 + z * 0.5) * 0.26 + n * 6) * 1.9);
+    sandy[k] = Math.max(sandy[k], dw * 1.2);
+    /* the creek */
+    const [cd, al] = creekAt(x, z);
+    if (cd < 6) {
+      const bed = lerp(34, LAKE_Y - 1, smooth(0, 0.86, al)) ;
+      const t = smooth(4.6, 1.6, cd);
+      if (h > bed) h = lerp(h, bed, t);
+      if (cd < 3.4) { sandy[k] = Math.max(sandy[k], al > 0.25 ? 0.8 : 0); }
+    }
+    hs[k] = h;
+  }
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const k = z * W + x, h = clamp(Math.round(hs[k]), 4, H - 8);
+    const slope = Math.max(Math.abs(hs[k] - (hs[k + 1] ?? hs[k])), Math.abs(hs[k] - (hs[k + W] ?? hs[k])));
+    const bed = 3 + Math.round(noise2(x / 14, z / 14, s + 31) * 3);
+    const bare = rock[k] > 0.3 || (slope > 2.2 && rock[k] >= 0);
+    const deep = 3 + Math.round(noise2(x / 8, z / 8, s + 33) * 3);
+    for (let y = 0; y <= h; y++) {
+      let m: number;
+      const from = h - y;
+      if (y < bed) m = M.BEDROCK;
+      else if (from < deep && !bare) {
+        const sand = sandy[k] > 0.42 + (noise2(x / 4, z / 4, s + 60) - 0.5) * 0.3 || h <= LAKE_Y;
+        m = sand ? M.SAND : from === 0 ? M.TURF : M.DIRT;
+      } else {
+        m = M.STONE;
+        const c = noise3(x / 11, y / 2.6, z / 11, s + 40), o = noise3(x / 5, y / 4, z / 5, s + 41), g = noise3(x / 2.6, y / 2.6, z / 2.6, s + 42);
+        if (c > 0.77) m = M.COAL; else if (o > 0.79) m = M.ORE; else if (g > 0.885 && (y < 17 || rock[k] > 0.4)) m = M.GOLD;
+        if (bare && from === 0 && rock[k] > 0 && rock[k] < 0.62 && slope < 1.2 && noise2(x / 6, z / 6, s + 70) > 0.46) m = M.TURF;
+      }
+      w.m[at(x, y, z)] = m; w.s[at(x, y, z)] = r() * 256;
+    }
+    /* snow on the heights */
+    if (h > 45 + noise2(x / 4, z / 4, s + 71) * 4) { w.set(x, h, z, M.SNOW); if (h > 49) w.set(x, h + 1, z, M.SNOW); }
+    for (let y = h + 1; y <= LAKE_Y; y++) w.set(x, y, z, M.WATER, 60);
+  }
+  /* the spring, and the lip that keeps the lake at its level */
+  const [sx, sz] = creek[0], sy = w.ground(sx, sz);
+  land.spring = [sx, sy + 1, sz];
+  for (const [dx, dz] of [[0, 0], [1, 0], [0, 1]]) w.set(sx + dx, w.ground(sx + dx, sz + dz) + 1, sz + dz, M.FAUCET);
+  let sluices = 0;
+  for (let q = 0; q < 4000 && sluices < 5; q++) {
+    const x = 60 + ((r() * 80) | 0), z = 60 + ((r() * 70) | 0);
+    if (w.ground(x, z) === LAKE_Y && w.get(x, LAKE_Y + 1, z) === M.EMPTY && (w.get(x + 1, LAKE_Y, z) === M.WATER || w.get(x, LAKE_Y, z + 1) === M.WATER) && Math.hypot(x - 86, z - 80) > 14) { w.set(x, LAKE_Y + 1, z, M.DRAIN); sluices++; }
+  }
+  /* a cave with a light of its own, in the side of the mountain that faces the village */
+  const cx = land.peak[0] + 2, cz = land.peak[1] + 21, cy = w.ground(cx, cz + 5) + 3;
+  land.cave = [cx, cy, cz];
+  for (let k = 0; k < 15; k++) {
+    const X = cx + Math.sin(k * 0.5) * 3, Z = cz + 6 - k * 1.25, Y = cy + Math.sin(k * 0.35), R = 3 + (k > 8 ? 1.6 : 0) + r() * 0.5;
+    for (let dy = -5; dy <= 5; dy++) for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++)
+      if (dx * dx + dy * dy * 1.2 + dz * dz < R * R) { const x = Math.round(X + dx), y = Math.round(Y + dy), z = Math.round(Z + dz); if (w.inside(x, y, z) && y > cy - 3 && w.get(x, y, z) !== M.BEDROCK) w.set(x, y, z, M.EMPTY); }
+  }
+  for (let k = 0; k < 160; k++) {
+    const x = Math.round(cx + (r() - 0.5) * 11), z = Math.round(cz - 3 - r() * 11), y = w.ground(x, z, cy);
+    if (y > cy - 6 && y < cy + 2 && w.get(x, y + 1, z) === M.EMPTY && !w.sky(x, y, z)) {
+      if (k < 34) w.set(x, y + 1, z, M.GLOWCAP); else if (k < 60) w.set(x, y, z, M.GOLD);
+    }
+  }
+  /* boulders */
+  for (let k = 0; k < 16; k++) {
+    const x = 6 + r() * (W - 12), z = 6 + r() * (D - 12), R = 1.3 + r() * 1.9, y = w.ground(x | 0, z | 0);
+    if (Math.hypot(x - land.village[0], z - land.village[1]) < 22 || y > 34 || Math.hypot(x - land.mesa[0], z - land.mesa[1]) < 14) continue;
+    for (let dy = -3; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++)
+      if (Math.hypot(dx, dy * 1.2, dz) < R + (r() - 0.5) * 0.5) w.set((x + dx) | 0, y + dy, (z + dz) | 0, M.STONE);
+  }
+  /* trees */
+  const spots: [number, number][] = [];
+  const tryTree = (x: number, z: number, kind: number, gap: number) => {
+    x |= 0; z |= 0;
+    if (x < 5 || z < 5 || x > W - 6 || z > D - 6) return;
+    const y = w.ground(x, z);
+    if (w.get(x, y, z) !== M.TURF || w.get(x, y + 1, z) === M.WATER) return;
+    if (Math.hypot((x - land.village[0]) / 1.15, z - land.village[1]) < 25 || Math.hypot(x - land.mesa[0], z - land.mesa[1]) < 8) return;
+    for (const q of spots) if (Math.hypot(q[0] - x, q[1] - z) < gap) return;
+    spots.push([x, z]);
+    w.plantTree(x, y + 1, z, kind, true, 0.85 + r() * 0.35);
+  };
+  tryTree(land.island[0], land.island[1], 2, 6);
+  for (let k = 0; k < 260 && spots.length < 34; k++) { const x = r() * W, z = r() * 70; tryTree(x, z, noise2(x / 20, z / 20, s + 90) > 0.36 ? 1 : 0, 7.5); }
+  for (let k = 0; k < 200 && spots.length < 50; k++) { const x = r() * W, z = 50 + r() * 94; tryTree(x, z, r() < 0.22 ? 2 : 0, 10); }
+  /* grass, flowers, reeds, a few berries */
+  for (let k = 0; k < 5200; k++) {
+    const x = (r() * W) | 0, z = (r() * D) | 0, y = w.ground(x, z), c = w.get(x, y, z);
+    if (w.get(x, y + 1, z) !== M.EMPTY || y > H - 4) continue;
+    if (c === M.TURF) {
+      const patch = noise2(x / 7, z / 7, s + 95);
+      if (patch > 0.42 && r() < 0.62) w.set(x, y + 1, z, M.TUFT);
+      else if (patch < 0.27 && r() < 0.42) { w.set(x, y + 1, z, M.FLOWER); }
+    } else if (c === M.SAND && y >= LAKE_Y && y <= LAKE_Y + 1 && r() < 0.3 && noise2(x / 6, z / 6, s + 97) > 0.6) {
+      const n = 1 + ((r() * 3) | 0); for (let q = 1; q <= n; q++) w.set(x, y + q, z, M.REED);
+    }
+  }
+  for (let k = 0, n = 0; k < 400 && n < 9; k++) {
+    const a = r() * 6.28, d = 21 + r() * 15, x = (land.village[0] + Math.cos(a) * d) | 0, z = (land.village[1] + Math.sin(a) * d) | 0, y = w.ground(x, z);
+    if (w.get(x, y, z) === M.TURF && w.get(x, y + 1, z) !== M.WATER && w.get(x, y + 1, z) !== M.WOOD) { bush(w, x, y + 1, z); n++; }
+  }
+  w.dirty.fill(1); w.wake.fill(1); w.events.length = 0;
+  return land;
+}
+
+export function bush(w: World, x: number, y: number, z: number) {
+  for (let dy = 0; dy < 3; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    if (Math.hypot(dx, dy * 1.1, dz) > 2.1 || w.get(x + dx, y + dy, z + dz) === M.WATER) continue;
+    const q = w.get(x + dx, y + dy, z + dz);
+    if (q === M.EMPTY || q === M.TUFT || q === M.FLOWER) w.set(x + dx, y + dy, z + dz, (dx + dy * 2 + dz * 3 + 20) % 4 === 0 && dy > 0 ? M.BERRY : M.LEAF);
+  }
+}

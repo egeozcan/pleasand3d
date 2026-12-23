@@ -1,0 +1,240 @@
+/* everybody and everything that moves, as boxes: folk with their hats, ducks, the goat, sparks and smoke, the wood pile
+   by the campfire, the windmill's sails, and the ghost of what the hand is about to do. */
+import { Boxes, rgb } from "./boxes.ts";
+import type { LightBox } from "./light.ts";
+import type { Duck, Folk, Goat, Valley, Site } from "../game/valley.ts";
+import type { Body } from "../game/body.ts";
+import { DEF, M, LIQUID, KIND, KINDS } from "../sim/mats.ts";
+import { W, D, H } from "../sim/world.ts";
+import { clamp, irnd, lerp, pick, rnd, TAU } from "../sim/util.ts";
+
+interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; s: number; grow: number; c: ArrayLike<number>; glow: number; g: number; a: number; spin: number; }
+const MAXP = 2600;
+const E16 = new Float32Array(16);
+const DARK = rgb("#20182a"), WHITE = rgb("#ffffff"), BELT = rgb("#5a3a22"), SHOE = rgb("#33241c"), WOODC = rgb("#8a5a36"), IRON = rgb("#c4ccd8"), ORANGE = rgb("#f08a24"), CHUTE = [rgb("#f4f0e4"), rgb("#e0574f")];
+const HOT: ArrayLike<number>[] = [rgb("#ffd257"), rgb("#ff9a30"), rgb("#ff5a1c")];
+
+function frame(x: number, y: number, z: number, yaw: number, roll: number, k: number, cy: number, squash = 1) {
+  /* a body's own axes: turned about y, tumbled about its middle, sized k */
+  const c = Math.cos(yaw), s = Math.sin(yaw), cr = Math.cos(roll), sr = Math.sin(roll), e = E16;
+  e[0] = c * k; e[1] = 0; e[2] = -s * k;
+  e[4] = s * sr * k * squash; e[5] = cr * k * squash; e[6] = c * sr * k * squash;
+  e[8] = s * cr * k; e[9] = -sr * k; e[10] = c * cr * k;
+  e[12] = x - e[4] * cy; e[13] = y + cy * k * squash - e[5] * cy; e[14] = z - e[6] * cy; e[15] = 1;
+  return e;
+}
+
+export class Actors {
+  p: Puff[] = [];
+  private lastHammer = 0;
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s: number, c: ArrayLike<number>, glow = 0, g = 0, grow = 0, a = 1) {
+    if (this.p.length < MAXP) this.p.push({ x, y, z, vx, vy, vz, t: 0, life, s, grow, c, glow, g, a, spin: Math.random() * 6 });
+  }
+  burst(x: number, y: number, z: number, n: number, v: number, life: number, s: number, c: ArrayLike<number> | ArrayLike<number>[], glow = 0, g = 14) {
+    for (let k = 0; k < n; k++) { const a = Math.random() * TAU, u = Math.random() * 2 - 1, r = Math.sqrt(1 - u * u), q = v * (0.4 + Math.random() * 0.6); this.puff(x, y, z, Math.cos(a) * r * q, Math.abs(u) * q, Math.sin(a) * r * q, life * (0.6 + Math.random() * 0.6), s * (0.6 + Math.random() * 0.7), Array.isArray(c) && typeof c[0] !== "number" ? pick(c as ArrayLike<number>[]) : (c as ArrayLike<number>), glow, g); }
+  }
+  smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(1, 2.4), s * rnd(0.5, 1), c, 0, -0.4, 0.9, 0.7); }
+
+  folk(b: Boxes, v: Valley, f: Folk, al: number, t: number, near: boolean) {
+    const x = lerp(f.ox, f.x, al), z = lerp(f.oz, f.z, al); let y = lerp(f.oy, f.y, al);
+    const lying = f.anim === "sleep" && f.mode === "ground", sit = f.anim === "sit", hop = f.moved ? Math.abs(Math.sin(f.gait)) * 0.22 : 0;
+    const roll = lying && Math.abs(f.roll) < 0.1 ? 1.45 : f.roll, breathe = 1 + Math.sin(t * 2.4 + f.id) * 0.012;
+    let sq = breathe; if (f.anim === "cheer") y += Math.abs(Math.sin(t * 9 + f.id)) * 0.8; if (f.anim === "swim") y -= 0.5;
+    if (f.mode === "held") sq = 1.04;
+    const e = frame(x, y + hop - (sit ? 0.75 : 0) + (lying ? 0.35 : 0), z, f.yaw, roll, 1, lying ? 0.6 : 2.4, sq);
+    const skin = rgb(f.burning ? "#4a3a34" : f.skin), shirt = f.burning ? rgb("#3a2a26") : rgb(f.shirt), pants = rgb(f.pants), hat = rgb(f.hatCol), P = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, d, sx, sy, sz, col, g, rx, py, pz, rz, px);
+    const run = f.anim === "run" || f.anim === "panic", air = f.mode !== "ground";
+    let sw = f.moved ? Math.sin(f.gait) * (run ? 1 : 0.7) : 0; if (air) sw = Math.sin(t * 13 + f.id) * 0.8; if (f.anim === "swim") sw = Math.sin(t * 7) * 0.7;
+    /* legs, body */
+    const leg = sit ? -1.45 : 0;
+    P(-0.38, 0.75, 0, 0.56, 1.2, 0.6, pants, 1, sw + leg, 1.3, 0); P(0.38, 0.75, 0, 0.56, 1.2, 0.6, pants, 1, -sw + leg, 1.3, 0);
+    P(-0.38, 0.17, 0.1, 0.62, 0.34, 0.85, SHOE, 1, sw + leg, 1.3, 0); P(0.38, 0.17, 0.1, 0.62, 0.34, 0.85, SHOE, 1, -sw + leg, 1.3, 0);
+    P(0, 2.05, 0, 1.5, 1.45, 0.95, shirt); P(0, 1.42, 0, 1.56, 0.26, 1.0, BELT); P(0, 1.42, 0.5, 0.3, 0.28, 0.06, rgb("#e8c050"));
+    /* arms */
+    let la = -sw * 0.9, ra = sw * 0.9, lz = -0.08, rz = 0.08; const act = f.act;
+    if (f.mode === "held" || (air && f.chute <= 0)) { la = -2.8 + Math.sin(t * 15 + f.id) * 0.5; ra = -2.8 + Math.cos(t * 14 + f.id) * 0.5; }
+    else if (f.chute > 0) { la = ra = -3; }
+    else if (f.anim === "cheer" || run && f.anim === "panic") { la = -2.7 + Math.sin(t * 16) * 0.4; ra = -2.7 - Math.sin(t * 16) * 0.4; }
+    else if (f.anim === "hammer" || f.anim === "chop" || f.anim === "pick") { ra = -2.6 + Math.sin(clamp(1 - act, 0, 1) * Math.PI) * 2.1; la = f.anim === "hammer" ? -0.6 : ra; }
+    else if (f.anim === "sow") { ra = -1.1 + Math.sin(t * 8) * 0.3; la = -0.9; } else if (f.anim === "fish") { ra = la = -1.25; } else if (f.anim === "throw") { ra = la = -2.2 + (1 - act) * 1.6; } else if (f.carry) { ra = la = -1.45; } else if (sit) { ra = la = -1.1 + Math.sin(t * 1.5 + f.id) * 0.06; }
+    P(-0.98, 2.15, 0, 0.44, 1.25, 0.52, shirt, 1, la, 2.65, 0, lz, -0.98); P(0.98, 2.15, 0, 0.44, 1.25, 0.52, shirt, 1, ra, 2.65, 0, rz, 0.98);
+    P(-0.98, 1.42, 0, 0.42, 0.36, 0.48, skin, 1, la, 2.65, 0, lz, -0.98); P(0.98, 1.42, 0, 0.42, 0.36, 0.48, skin, 1, ra, 2.65, 0, rz, 0.98);
+    /* a scarf when it's cold */
+    if (f.scarf) { P(0, 2.88, 0, 1.3, 0.34, 1.15, rgb("#e0574f")); P(0.35, 2.4, 0.56, 0.34, 0.8, 0.12, rgb("#e0574f"), 1, Math.sin(t * 3) * 0.15, 2.8, 0.5); }
+    /* a head: too big, as heads should be */
+    const nod = sit || f.anim === "fish" ? 0.08 : f.anim === "cheer" ? -0.3 : 0, H = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1) => P(a, c, d, sx, sy, sz, col, g, nod, 2.8, 0);
+    H(0, 3.55, 0, 1.55, 1.4, 1.4, f.cold > 70 ? rgb("#a9c6e8") : skin);
+    if (near) {
+      const shut = lying || Math.sin(t * 0.9 + f.id * 7) > 0.985, wide = air || f.burning || f.anim === "panic";
+      for (const s of [-0.34, 0.34]) { H(s, 3.6, 0.71, 0.26, shut ? 0.07 : wide ? 0.42 : 0.32, 0.05, DARK); if (!shut) H(s + 0.06, 3.7, 0.745, 0.09, 0.1, 0.03, WHITE); }
+      H(0, 3.4, 0.78, 0.26, 0.24, 0.2, skin); H(-0.52, 3.3, 0.7, 0.22, 0.13, 0.05, rgb("#ee9a86")); H(0.52, 3.3, 0.7, 0.22, 0.13, 0.05, rgb("#ee9a86"));
+      if (wide) H(0, 3.12, 0.71, 0.3, 0.26, 0.05, rgb("#5a1e22")); else if (f.sayT > 0 && Math.sin(t * 18) > 0) H(0, 3.14, 0.71, 0.26, 0.16, 0.05, rgb("#5a1e22"));
+    }
+    switch (f.hat) {
+      case 0: H(0, 4.4, 0, 1.68, 0.5, 1.55, hat); H(0, 4.25, 0.95, 1.4, 0.16, 0.55, hat); break;
+      case 1: H(0, 4.35, -0.05, 1.75, 0.5, 1.6, hat); H(0, 3.6, -0.62, 1.75, 1.5, 0.35, hat); H(0, 4.75, -0.35, 1.0, 0.45, 1.0, hat); H(-0.82, 3.7, -0.1, 0.15, 1.2, 1.2, hat); H(0.82, 3.7, -0.1, 0.15, 1.2, 1.2, hat); break;
+      case 2: H(0, 4.28, 0, 2.7, 0.18, 2.6, hat); H(0, 4.62, 0, 1.4, 0.55, 1.3, hat); H(0, 4.42, 0, 1.46, 0.16, 1.36, rgb("#a8432a")); break;
+      case 3: H(0, 4.32, -0.08, 1.72, 0.42, 1.62, hat); H(0, 3.7, -0.68, 1.7, 1.1, 0.25, hat); H(0.5, 4.2, 0.68, 0.55, 0.35, 0.2, hat); break;
+      case 5: H(0, 4.28, 0, 2.2, 0.16, 2.1, hat); H(0, 4.95, 0, 1.35, 1.25, 1.25, hat); H(0, 4.5, 0, 1.41, 0.24, 1.31, rgb("#c23a3a")); break;
+    }
+    /* tools and armfuls */
+    const T = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>) => P(a, c, d, sx, sy, sz, col, 1, ra, 2.65, 0, rz, 0.98);
+    if (f.tool === 1) { T(0.98, 1.3, 0.75, 0.16, 0.16, 1.3, WOODC); T(0.98, 1.3, 1.4, 0.34, 0.75, 0.36, IRON); }
+    else if (f.tool === 2) { T(0.98, 1.3, 0.9, 0.18, 0.18, 1.9, WOODC); T(0.98, 1.0, 1.65, 0.16, 0.85, 0.6, IRON); }
+    else if (f.tool === 3) { T(0.98, 1.3, 0.9, 0.18, 0.18, 1.9, WOODC); T(0.98, 1.3, 1.7, 0.2, 1.7, 0.24, IRON); }
+    else if (f.tool === 4) { T(0.98, 0.9, 1.9, 0.12, 0.12, 4.4, WOODC); const q = Math.sin(t * 2) * 0.1; b.box(x + Math.sin(f.yaw) * 5.6, y + 1.2 + q, z + Math.cos(f.yaw) * 5.6, 0.05, 4.2, 0.05, 1, 1, 1); b.box(x + Math.sin(f.yaw) * 5.6, y - 0.9 + q, z + Math.cos(f.yaw) * 5.6, 0.4, 0.4, 0.4, 0.8, 0.08, 0.06); }
+    if (f.carry) {
+      const c = f.carry;
+      if (c === M.WOOD) for (const [a, d] of [[1.7, 0.9], [1.7, 1.35], [2.1, 1.1]]) P(0, a, d, 2.4, 0.4, 0.4, rgb("#8a5a36"));
+      else if (c === M.WATER) { P(0, 1.75, 1.05, 0.95, 0.85, 0.95, rgb("#8f6a46")); P(0, 2.1, 1.05, 0.8, 0.2, 0.8, rgb("#4fb8f0")); }
+      else { const q = rgb(DEF[c].cols[0]); P(-0.3, 1.8, 1.0, 0.75, 0.7, 0.7, q, c === M.GOLD ? 1.5 : 1); P(0.4, 1.8, 1.05, 0.7, 0.6, 0.7, rgb(DEF[c].cols[1]), c === M.GOLD ? 1.5 : 1); P(0.05, 2.3, 1.0, 0.65, 0.55, 0.6, q, c === M.GOLD ? 1.5 : 1); }
+    }
+    if (f.chute > 0) {
+      for (let a = -3; a <= 3; a++) for (let d = -2; d <= 2; d++) { const r = Math.hypot(a, d * 1.2); if (r > 3.3) continue; b.box(x + a * 1.35, y + 10.4 - r * r * 0.16, z + d * 1.35, 1.36, 0.4, 1.36, ...(CHUTE[(a + 9) & 1] as unknown as [number, number, number])); }
+      for (const [a, d] of [[-3, 0], [3, 0], [0, -2], [0, 2]]) for (let k = 0; k < 5; k++) b.box(x + a * 1.2 * (k / 5), y + 4.6 + k * 1.0, z + d * 1.2 * (k / 5), 0.08, 1.05, 0.08, 0.9, 0.88, 0.8);
+    }
+    if (f.honey > 0 && near) { P(-0.38, 0.17, 0.12, 0.7, 0.42, 0.95, rgb("#f5a623"), 1.25, sw, 1.3, 0); P(0.38, 0.17, 0.12, 0.7, 0.42, 0.95, rgb("#f5a623"), 1.25, -sw, 1.3, 0); }
+    if (f.burning && Math.random() < 0.7) { this.puff(x + rnd(-0.7, 0.7), y + rnd(0.5, 4.5), z + rnd(-0.7, 0.7), 0, rnd(2, 5), 0, 0.4, rnd(0.5, 1), pick(HOT), 2.4, 0); if (Math.random() < 0.3) this.smoke(x, y + 4.5, z, 1, 0.8); }
+    if (lying && f.mode === "ground" && !f.stun && Math.random() < 0.012) this.puff(x, y + 2, z, 0.3, 1.1, 0, 2.2, 0.35, WHITE, 0.6, 0, 0.1);
+  }
+  duck(b: Boxes, d: Duck, al: number, t: number) {
+    const x = lerp(d.ox, d.x, al), y = lerp(d.oy, d.y, al), z = lerp(d.oz, d.z, al), k = d.kid ? 0.55 : 1;
+    const e = frame(x, y, z, d.yaw, d.roll + (d.moved ? Math.sin(d.gait * 3) * 0.05 : 0), k, 0.9);
+    const body = d.kid ? rgb("#ffe070") : [rgb("#ffffff"), rgb("#f5ead2"), rgb("#e9eef6")][d.hue], P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1, 0, 0, 0, rz, px);
+    P(0, 0.95, 0, 1.25, 0.95, 1.9, body); P(0, 1.25, -1.0, 0.8, 0.5, 0.5, body);
+    P(0, 1.75, 0.7, 0.75, 1.0, 0.7, body); P(0, 2.25, 0.78, 0.95, 0.8, 0.95, body); P(0, 2.12, 1.45, 0.6, 0.24, 0.6, ORANGE);
+    for (const s of [-0.38, 0.38]) P(s * 1.27, 2.38, 0.95, 0.06, 0.2, 0.2, DARK);
+    const w = d.flap || d.mode !== "ground" ? Math.sin(t * 34 + d.id) * 1.1 + 0.5 : 0.08;
+    P(-1.0, 1.05, -0.05, d.flap || d.mode !== "ground" ? 1.2 : 0.25, 0.25 + (w < 0.1 ? 0.4 : 0), 1.3, body, -w, -0.6); P(1.0, 1.05, -0.05, d.flap || d.mode !== "ground" ? 1.2 : 0.25, 0.25 + (w < 0.1 ? 0.4 : 0), 1.3, body, w, 0.6);
+    const g = Math.sin(d.gait * 3) * 0.25; P(-0.3, 0.2, g, 0.2, 0.5, 0.3, ORANGE); P(0.3, 0.2, -g, 0.2, 0.5, 0.3, ORANGE);
+  }
+  goat(b: Boxes, g: Goat, al: number, t: number) {
+    const x = lerp(g.ox, g.x, al), y = lerp(g.oy, g.y, al), z = lerp(g.oz, g.z, al), e = frame(x, y, z, g.yaw, g.roll, 1, 1.5), C = rgb("#f2ece0"), P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rx = 0, py = 0, pz = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1, rx, py, pz);
+    const s = g.moved ? Math.sin(g.gait * 3) * 0.6 : g.mode !== "ground" ? Math.sin(t * 14) * 0.8 : 0, nod = g.chew > 0 ? 0.9 : Math.sin(t * 1.3) * 0.08;
+    P(0, 1.85, 0, 1.4, 1.25, 2.5, C); P(0, 2.3, -1.4, 0.35, 0.5, 0.3, C, 0.4, 2.2, -1.3);
+    for (const [a, q, w] of [[-0.45, 0.9, s], [0.45, 0.9, -s], [-0.45, -0.9, -s], [0.45, -0.9, s]]) { P(a, 0.7, q, 0.36, 1.4, 0.4, rgb("#d9cfbd"), w, 1.4, q); P(a, 0.12, q, 0.4, 0.26, 0.46, DARK, w, 1.4, q); }
+    P(0, 2.75, 1.45, 0.85, 1.1, 0.85, C, nod, 2.2, 1.1); P(0, 3.05, 1.95, 0.75, 0.75, 0.9, C, nod, 2.2, 1.1); P(0, 2.45, 2.2, 0.28, 0.6, 0.24, rgb("#cfc3ae"), nod, 2.2, 1.1);
+    for (const a of [-0.3, 0.3]) { P(a, 3.75, 1.5, 0.2, 0.8, 0.26, rgb("#6a5a4a"), nod - 0.4, 2.2, 1.1); P(a * 2.1, 3.15, 1.6, 0.5, 0.2, 0.3, C, nod, 2.2, 1.1); P(a * 1.28, 3.2, 2.1, 0.05, 0.2, 0.2, DARK, nod, 2.2, 1.1); }
+    P(0, 2.2, 1.2, 1.0, 0.2, 1.0, rgb("#c23a3a"), nod, 2.2, 1.1); P(0, 2.0, 1.75, 0.26, 0.28, 0.2, rgb("#ffcf40"), nod, 2.2, 1.1);
+  }
+  private sails(b: Boxes, s: Site, t: number) {
+    const cx = s.x + s.w / 2, cz = s.z + s.d / 2, dx = [0, 1, 0, -1][s.rot], dz = [1, 0, -1, 0][s.rot], a0 = t * 0.7, hx = cx + dx * 5.1, hz = cz + dz * 5.1, hy = s.y + 14.5, ux = -dz, uz = dx;
+    b.box(hx, hy, hz, 1.2, 1.2, 1.2, ...(WOODC as unknown as [number, number, number]));
+    for (let k = 0; k < 4; k++) for (let r = 1; r < 10; r++) {
+      const a = a0 + (k * Math.PI) / 2, c = Math.cos(a), q = Math.sin(a);
+      b.box(hx + ux * c * r, hy + q * r, hz + uz * c * r, 0.45, 0.45, 0.45, ...(WOODC as unknown as [number, number, number]));
+      if (r > 2) for (let w = 1; w < 3; w++) b.box(hx + ux * (c * r - q * w * 0.9), hy + q * r + c * w * 0.9, hz + uz * (c * r - q * w * 0.9), 0.92, 0.92, 0.92, 0.88, 0.82, 0.68);
+    }
+  }
+  private cloud(b: Boxes, x: number, y: number, z: number, r: number, dark: number, t: number, id: number) {
+    const g = 0.95 - dark * 0.55, n = r > 15 ? 46 : 20;
+    for (let k = 0; k < n; k++) { const a = k * 2.4 + id, d = Math.sqrt(k / n) * r, s = (r > 15 ? 7 : 4.6) * (1.15 - 0.6 * (k / n)); b.box(x + Math.cos(a) * d, y + Math.sin(k * 3.7 + t * 0.4) * 0.5 + (1 - k / n) * 2, z + Math.sin(a) * d * 0.75, s, s * 0.62, s, g, g, g * 1.06, 0.86); }
+  }
+
+  /* a frame of everything */
+  draw(b: Boxes, bits: Boxes, v: Valley, al: number, t: number, dt: number, light: LightBox, eye: { x: number; y: number; z: number }) {
+    const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
+    for (const f of v.folk) { if (f.inside && f.anim === "sleep") continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
+    for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
+    this.goat(b, v.goat, al, t);
+    for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
+    /* bits in flight */
+    for (let k = 0; k < w.nb; k++) {
+      const m = w.bm[k]; if (!m) { bits.box(w.bx[k], w.by[k] - w.vy[k] * (1 - al), w.bz[k], 0.1, 1.8, 0.1, 0.5, 0.65, 0.9, 1.2); continue; }
+      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : liq ? 0.62 : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 1.6 : 1, st = liq ? Math.min(2.2, Math.abs(w.vy[k]) * 1.7) : 0;
+      bits.box(w.bx[k] - w.vx[k] * q, w.by[k] - w.vy[k] * q, w.bz[k] - w.vz[k] * q, s, s + st, s, m === M.WATER ? 0.16 : c[0], m === M.WATER ? 0.5 : c[1], m === M.WATER ? 0.86 : c[2], m === M.WATER ? 1.12 : gl);
+      if (m === M.LAVA && (k & 15) === 0) light.add(w.bx[k], w.by[k], w.bz[k], 0.8, 0.3, 0.06);
+    }
+    /* the weather */
+    v.clouds.forEach((c, k) => { const n = Math.min(1, c.t / 40); this.cloud(b, c.x, c.y, c.z, (c.kind === "storm" ? 27 : 10) * n, c.kind === "storm" ? 1 : c.kind === "snow" ? 0.1 : 0.5, t, k * 2); });
+    for (const m of v.meteors) { b.box(m.x, m.y, m.z, 4, 4, 4, 1, 0.5, 0.15, 4); light.add(clamp(m.x, 0, W - 1), clamp(m.y, 0, H - 1), clamp(m.z, 0, D - 1), 3, 1.3, 0.3); for (let k = 0; k < 5; k++) this.puff(m.x + rnd(-1.5, 1.5), m.y + rnd(-1.5, 1.5), m.z + rnd(-1.5, 1.5), rnd(-1, 1), rnd(0, 2), rnd(-1, 1), rnd(0.5, 1.3), rnd(1.4, 3), pick(HOT), 2.4, 0, -0.9); }
+    for (const r of v.rockets) { if (r.nuke) { b.box(r.x, r.y + 2, r.z, 2.6, 6, 2.6, 0.25, 0.3, 0.32); b.box(r.x, r.y + 5.6, r.z, 4, 1.4, 0.5, 0.7, 0.1, 0.1); b.box(r.x, r.y + 5.6, r.z, 0.5, 1.4, 4, 0.7, 0.1, 0.1); b.box(r.x, r.y - 1, r.z, 2, 1.2, 2, 0.9, 0.75, 0.1); } else { b.box(r.x, r.y, r.z, 0.6, 1.8, 0.6, 0.9, 0.2, 0.2); light.add(clamp(r.x, 0, W - 1), clamp(r.y, 0, H - 1), clamp(r.z, 0, D - 1), 0.9, 0.6, 0.3); for (let k = 0; k < 2; k++) this.puff(r.x, r.y - 1, r.z, rnd(-1, 1), rnd(-5, -2), rnd(-1, 1), 0.6, 0.45, pick(HOT), 2.6, 3); } }
+    /* the village's own bits and pieces */
+    const h = v.hearth();
+    if (h) {
+      const px = h.x + 8.6, pz = h.z + 1.2, n = Math.min(24, Math.ceil(v.stock.wood / 3)); let q = 0;
+      for (let row = 0; row < 6 && q < n; row++) for (let k = 0; k < 6 - row && q < n; k++, q++) b.box(px, h.y + 1.35 + row * 0.62, pz + k * 0.7 + row * 0.35, 2.8, 0.6, 0.6, ...(rgb(q % 2 ? "#8a5a36" : "#7a4c30") as unknown as [number, number, number]));
+      const sn = Math.min(18, Math.ceil(v.stock.stone / 4)); for (let k = 0; k < sn; k++) b.box(h.x - 1.6 - (k % 3) * 0.85, h.y + 1.4 + ((k / 9) | 0) * 0.8, h.z + 1 + (((k / 3) | 0) % 3) * 0.85, 0.8, 0.8, 0.8, 0.3, 0.27, 0.36);
+      const gn = Math.min(24, v.stock.gold); for (let k = 0; k < gn; k++) b.box(h.x - 1.6 - (k % 3) * 0.7, h.y + 1.35 + ((k / 9) | 0) * 0.6, h.z + 5 + (((k / 3) | 0) % 3) * 0.7, 0.62, 0.55, 0.62, 1, 0.68, 0.1, 1.35);
+      const fn = Math.min(12, Math.ceil(v.stock.food / 3)); for (let k = 0; k < fn; k++) { const X = h.x + 8.2 + (k % 3) * 1.1, Z = h.z + 6.2 + (((k / 3) | 0) % 2) * 1.1, Y = h.y + 1.45 + ((k / 6) | 0) * 0.95; b.box(X, Y, Z, 0.95, 0.9, 0.95, 0.42, 0.24, 0.12); b.box(X, Y + 0.42, Z, 0.75, 0.25, 0.75, ...(rgb(["#f0435a", "#f6cf52", "#8fcf4a"][k % 3]) as unknown as [number, number, number])); }
+      if (h.lit) { if (Math.random() < dt * 14) this.puff(h.x + 3.5 + rnd(-0.8, 0.8), h.y + 3, h.z + 3.5 + rnd(-0.8, 0.8), rnd(-0.8, 0.8), rnd(3, 7), rnd(-0.8, 0.8), rnd(0.8, 2), 0.22, pick(HOT), 3, -1); if (Math.random() < dt * 4) this.smoke(h.x + 3.5, h.y + 5, h.z + 3.5, 1, 0.9); }
+    }
+    for (const s of v.sites) {
+      if (s.kind === "mill" && s.once && s.built > s.cells.length * 0.8) this.sails(b, s, t);
+      if (s.beds && s.once && s.built > s.cells.length * 0.8 && Math.random() < dt * (night || v.winter > 0.4 ? 3 : 0.7)) { const c = turnBack(s); this.smoke(c[0], s.y + 13, c[1], 1, 0.9, [0.5, 0.48, 0.55], 1.8); }
+      if (!s.done && s.fails < 6) {
+        /* what is still to come, as a ghost of itself */
+        const n = s.cells.length, stride = Math.max(1, Math.floor((n - s.next) / 420)); for (let k = s.next, q = 0; k < n && q < 420; k += stride, q++) { const m = s.mats[k]; if (m === M.EMPTY || m === M.DIRT) continue; const i = s.cells[k]; if (w.m[i] === m) continue; const p = v.xyz(i); if (((p[0] + p[1] + p[2]) & 1) && stride === 1) continue; b.box(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, 0.3, 0.3, 0.3, 0.4, 0.72, 1.0, 0.55); }
+      }
+    }
+    if (v.vent && v.vent.warn > 0 && Math.random() < 0.6) this.smoke(v.vent.x, v.vent.y, v.vent.z, 1, 2, [0.2, 0.17, 0.2], 5);
+    /* small life: fireflies after dark, butterflies by day, blown leaves, snow */
+    if (Math.random() < dt * (night && v.winter < 0.3 ? 9 : 0)) { const x = rnd(4, W - 4), z = rnd(4, D - 4), g = w.ground(x | 0, z | 0); this.puff(x, g + rnd(2, 6), z, rnd(-0.6, 0.6), rnd(-0.2, 0.3), rnd(-0.6, 0.6), rnd(3, 6), 0.26, [0.8, 1, 0.35], 3.4, 0); }
+    if (!night && v.winter < 0.2 && Math.random() < dt * 1.4) { const x = rnd(4, W - 4), z = rnd(4, D - 4), g = w.ground(x | 0, z | 0); if (w.get(x | 0, g, z | 0) === M.TURF) this.puff(x, g + 2, z, rnd(-1.2, 1.2), rnd(0.1, 0.5), rnd(-1.2, 1.2), rnd(4, 7), 0.42, pick([rgb("#ffd23f"), rgb("#ffffff"), rgb("#7fb4ff"), rgb("#ff8fb0")]), 0.1, 0); }
+    if (v.autumn > 0.2 && v.winter < 0.5 && w.trees.length && Math.random() < dt * 9 * v.autumn) { const q = pick(w.trees); if (q.kind !== 1) this.puff(q.x + rnd(-3, 3), q.y + rnd(7, 11), q.z + rnd(-3, 3), rnd(0.4, 1.8), rnd(-1.6, -0.7), rnd(-0.4, 0.8), rnd(3, 5), 0.38, pick([rgb("#d9642a"), rgb("#e8a03a"), rgb("#b8402a")]), 0, 0); }
+    if (v.winter > 0.4 && Math.random() < dt * 90 * v.winter) this.puff(rnd(0, W), rnd(44, 60), rnd(0, D), rnd(-0.8, 0.4), rnd(-5, -3), rnd(-0.4, 0.6), 8, 0.3, WHITE, 0.15, 0);
+    if (w.trees.length && Math.random() < dt * 1.6 && v.winter < 0.2) { const q = pick(w.trees); if (q.kind === 2) this.puff(q.x + rnd(-3, 3), q.y + 8, q.z + rnd(-3, 3), rnd(0.2, 1.2), -1, rnd(-0.4, 0.6), 5, 0.3, rgb("#ffb0cc"), 0.1, 0); }
+    /* puffs */
+    for (let k = this.p.length - 1; k >= 0; k--) {
+      const p = this.p[k]; p.t += dt;
+      if (p.t > p.life) { this.p[k] = this.p[this.p.length - 1]; this.p.pop(); continue; }
+      p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.g > 2) { p.vx *= 1 - dt * 0.8; p.vz *= 1 - dt * 0.8; if (p.y > 0 && p.y < H && w.get(p.x | 0, p.y | 0, p.z | 0) && !p.glow) { p.vy *= -0.3; p.y += 0.2; } }
+      const q = p.t / p.life, s = Math.max(0.02, (p.s + p.grow * p.t) * (p.a < 1 ? 1 : 1 - q * q)), a = p.a < 1 ? p.a * (1 - q) : 1 + p.glow * (1 - q * 0.6);
+      bits.box(p.x, p.y, p.z, s, s, s, p.c[0], p.c[1], p.c[2], a);
+    }
+  }
+  /* what a cue from the valley looks like */
+  cue(c: { t: string; x: number; y: number; z: number; n?: number; s?: string }, light: LightBox) {
+    const { x, y, z } = c, n = c.n ?? 1;
+    switch (c.t) {
+      case "place": this.burst(x, y, z, 4, 2.4, 0.5, 0.35, rgb(DEF[n]?.cols[1] ?? "#c0a080")); break;
+      case "chop": this.burst(x, y, z, 6, 4, 0.6, 0.32, [rgb("#d9a066"), rgb("#b57a45")]); break;
+      case "timber": this.burst(x, y, z, 70, 7, 1.6, 0.8, n === 1 ? [rgb("#2f7a56"), rgb("#388961")] : n === 2 ? [rgb("#ffa8c8"), rgb("#ffc0d8")] : [rgb("#5aa845"), rgb("#6cb84e")], 0, 6); this.smoke(x, y - 5, z, 10, 2, [0.5, 0.44, 0.38], 1); break;
+      case "pick": this.burst(x, y, z, 6, 4, 0.5, 0.35, rgb(DEF[n]?.cols[0] ?? "#8a8299")); this.burst(x, y, z, 2, 5, 0.25, 0.2, HOT, 2); break;
+      case "thud": this.smoke(x, y + 0.4, z, Math.min(12, 3 + n * 5), 1.2, [0.55, 0.47, 0.38], 0.8); break;
+      case "splash": this.burst(x, y + 0.6, z, Math.min(40, 6 + n * 9), 4 + n * 1.5, 0.8, 0.42, [[0.35, 0.7, 0.95], [0.75, 0.92, 1]], 0.25); break;
+      case "steam": this.smoke(x, y, z, 6, 1.3, [0.86, 0.9, 0.96], 4); break;
+      case "boing": this.burst(x, y, z, 14, 6, 0.6, 0.35, rgb("#62f092"), 0.8); break;
+      case "idea": this.burst(x, y, z, 26, 5, 1, 0.34, rgb("#ffe27a"), 2.4, 4); break;
+      case "feathers": this.burst(x, y + 1, z, 30, 4, 2, 0.4, WHITE, 0, 1.4); break;
+      case "fanfare": for (let k = 0; k < 70 * n; k++) this.puff(x + rnd(-5, 5), y + rnd(-2, 3), z + rnd(-5, 5), rnd(-4, 4), rnd(4, 11), rnd(-4, 4), rnd(1.4, 2.6), 0.42, pick([rgb("#ff6f91"), rgb("#ffd23f"), rgb("#62d0ff"), rgb("#7ee07a")]), 0.5, 8); break;
+      case "bigboom": this.burst(x, y, z, 90, 22, 1.4, 1.2, HOT, 2.6, 16); this.smoke(x, y + 2, z, 40, 6, [0.22, 0.2, 0.24], 7); light.add(clamp(x, 0, W - 1), clamp(y, 0, H - 1), clamp(z, 0, D - 1), 40, 24, 9); break;
+      case "nuke": for (let k = 0; k < 380; k++) { const a = Math.random() * TAU, r = rnd(0, 12); this.puff(x + Math.cos(a) * r, y + rnd(0, 6), z + Math.sin(a) * r, Math.cos(a) * rnd(1, 7), rnd(8, 34), Math.sin(a) * rnd(1, 7), rnd(2, 5), rnd(3, 7), pick(HOT), 2.8, 2, 0.6); } this.smoke(x, y + 14, z, 160, 20, [0.26, 0.22, 0.24], 11); light.add(clamp(x, 0, W - 1), clamp(y + 6, 0, H - 1), clamp(z, 0, D - 1), 200, 130, 60); break;
+      case "firework": {
+        const hue = n, f = (o: number) => [Math.max(0.05, Math.cos((hue + o) * TAU) * 0.5 + 0.5), Math.max(0.05, Math.cos((hue + o + 0.33) * TAU) * 0.5 + 0.5), Math.max(0.05, Math.cos((hue + o + 0.66) * TAU) * 0.5 + 0.5)], c1 = f(0), c2 = f(0.18), kind = irnd(3);
+        for (let k = 0; k < 190; k++) { const u = Math.random() * 2 - 1, a = Math.random() * TAU, r = Math.sqrt(1 - u * u), q = kind === 0 ? rnd(15, 18) : kind === 1 ? (k % 2 ? 17 : 9) : rnd(5, 19); this.puff(x, y, z, Math.cos(a) * r * q, u * q, Math.sin(a) * r * q, rnd(1.4, 2.5), rnd(0.45, 0.8), k % 2 ? c1 : c2, 4, 4.5); }
+        light.add(clamp(x, 0, W - 1), clamp(y, 0, H - 1), clamp(z, 0, D - 1), c1[0] * 30, c1[1] * 30, c1[2] * 30); break;
+      }
+      case "store": this.burst(x, y + 3, z, 6, 3, 0.6, 0.3, rgb("#ffe27a"), 1); break;
+      case "reap": this.burst(x, y, z, 5, 3, 0.7, 0.3, rgb("#f6cf52")); break;
+      case "pluck": this.burst(x, y, z, 5, 3, 0.6, 0.3, rgb("#f0435a")); break;
+      case "star": this.burst(x, y, z, 40, 8, 1.4, 0.45, rgb("#ffe27a"), 3, 5); break;
+      case "yelp": case "peck": case "munch": this.burst(x, y + 2, z, 3, 2, 0.4, 0.2, rgb("#ffe9c4")); break;
+    }
+  }
+  /* and what the world's own events look like */
+  event(e: { t: string; x: number; y: number; z: number; n: number; mat: number }, light: LightBox) {
+    const { x, y, z } = e;
+    switch (e.t) {
+      case "boom": this.burst(x, y, z, Math.min(110, 20 + e.n * 8), 7 + e.n * 1.5, 0.9, 0.4 + e.n * 0.07, HOT, 2.6, 12); this.smoke(x, y + 1, z, Math.min(36, 6 + e.n * 3), e.n * 0.7, [0.24, 0.22, 0.27], 5); light.add(x, clamp(y, 0, H - 1), z, 14 + e.n * 3, 8 + e.n * 1.6, 3 + e.n * 0.5); break;
+      case "steam": case "obsidian": case "sizzle": if (Math.random() < 0.5) this.smoke(x, y + 0.6, z, 2, 1.1, [0.86, 0.9, 0.96], 4); break;
+      case "douse": if (Math.random() < 0.6) this.smoke(x, y, z, 2, 1, [0.7, 0.72, 0.78], 3); break;
+      case "ignite": this.burst(x, y, z, 3, 4, 0.5, 0.25, HOT, 2.4, -2); break;
+      case "burntdown": if (Math.random() < 0.3) this.smoke(x, y, z, 2, 1.2, [0.16, 0.15, 0.18], 3.4); break;
+      case "bloom": case "moss": this.burst(x, y + 0.5, z, 6, 2.4, 0.8, 0.26, e.t === "moss" ? rgb("#62f092") : [rgb("#ff9ab8"), rgb("#ffd23f")], 0.5, 3); break;
+      case "tree": this.burst(x, y + 1, z, 16, 4, 1, 0.34, [rgb("#8ccc55"), rgb("#ffe27a")], 0.7, 4); break;
+      case "glass": if (Math.random() < 0.4) this.burst(x, y + 0.5, z, 2, 2, 0.5, 0.22, rgb("#d6ffff"), 1.4); break;
+      case "acid": if (Math.random() < 0.5) this.smoke(x, y + 0.4, z, 1, 0.8, [0.5, 0.75, 0.2], 2); break;
+      case "pop": this.burst(x, y + 1, z, 16, 10, 0.8, 0.35, [rgb("#bff4ff"), rgb("#4fe0a0")], 0.8, 14); break;
+      case "thermite": this.burst(x, y + 0.5, z, 3, 12, 0.6, 0.24, [rgb("#ffffff"), rgb("#ffe9a0")], 4, 16); break;
+      case "gasflash": this.burst(x, y, z, 2, 5, 0.4, 0.7, HOT, 2.6, -3); break;
+      case "puff": this.puff(x, y, z, rnd(-1, 1), rnd(-0.5, 1), rnd(-1, 1), rnd(1.2, 3), 0.75, rgb(DEF[e.mat]?.cols[0] ?? "#88aa66"), 0, 3.5); break;
+      case "splash": if (Math.random() < 0.35) this.burst(x, y + 1, z, 3, 3.5, 0.5, 0.26, e.mat === M.WATER ? [0.6, 0.85, 1] : rgb(DEF[e.mat].cols[0]), 0.2); break;
+      case "foam": this.burst(x, y + 0.5, z, 5, 2, 1.2, 0.4, WHITE, 0.2, 1); break;
+      case "melt": if (Math.random() < 0.3) this.burst(x, y + 0.5, z, 2, 1.6, 0.5, 0.2, [0.7, 0.9, 1], 0.3); break;
+      case "zap": this.burst(x, y, z, 34, 14, 0.7, 0.34, [rgb("#ffffff"), rgb("#bcd4ff")], 4, 14); break;
+    }
+  }
+  body(b: Body) { return b; }
+}
+function turnBack(s: Site): [number, number] { const w = s.rot & 1 ? s.d : s.w, d = s.rot & 1 ? s.w : s.d, x = 1.5, z = 1.5; const [a, b] = s.rot === 0 ? [x, z] : s.rot === 1 ? [z, w - x] : s.rot === 2 ? [w - x, d - z] : [d - z, x]; return [s.x + a, s.z + b]; }

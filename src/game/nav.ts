@@ -1,0 +1,99 @@
+/* finding the way: A* over the places a pair of feet can be. a body is one voxel wide and five tall; it steps up two,
+   drops three, wades, and swims if it must. */
+import { World, at, xOf, yOf, zOf, N, SX, YS, W, D, H } from "../sim/world.ts";
+import { FLOOR, HURTS, LIQUID, M } from "../sim/mats.ts";
+
+export const TALL = 5;
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DY = [0, 1, -1, 2, -2, -3, -4, -5, -6, -7, -8];
+
+export interface PathOpts { max?: number; dry?: boolean; near?: number; partial?: boolean; }
+
+export class Nav {
+  w: World;
+  private g = new Float32Array(N); private from = new Int32Array(N); private seen = new Int32Array(N); private shut = new Int32Array(N);
+  private run = 0; private heap: number[] = []; private f = new Float32Array(N);
+  constructor(w: World) { this.w = w; }
+
+  /* 0: no. 1: dry floor. 2: wading. 3: swimming */
+  stand(x: number, y: number, z: number): number {
+    if (x < 1 || z < 1 || x >= W - 1 || z >= D - 1 || y < 1 || y >= H - TALL) return 0;
+    const m = this.w.m, i = at(x, y, z);
+    for (let k = 0; k < TALL; k++) if (FLOOR[m[i + k * YS]]) return 0;
+    if (HURTS[m[i]] || HURTS[m[i + YS]] || HURTS[m[i - YS]]) return 0;
+    if (FLOOR[m[i - YS]]) {
+      let d = 0; while (d < 3 && LIQUID[m[i + d * YS]]) d++;
+      return d >= 3 ? 0 : d ? 2 : 1;
+    }
+    if (LIQUID[m[i]] && LIQUID[m[i + YS]] && !LIQUID[m[i + 2 * YS]]) return 3;
+    return 0;
+  }
+  /* the nearest place to stand to (x, y, z), looking up and down its column */
+  foot(x: number, y: number, z: number, up = 3, down = 8) {
+    x |= 0; z |= 0; y = Math.round(y);
+    for (let k = 0; k <= Math.max(up, down); k++) {
+      if (k <= down && this.stand(x, y - k, z)) return y - k;
+      if (k && k <= up && this.stand(x, y + k, z)) return y + k;
+    }
+    return -1;
+  }
+  /* on top of whatever is highest here */
+  surface(x: number, z: number) { const g = this.w.ground(x, z); return g < 0 ? -1 : this.foot(x, g + 1, z, 2, 3); }
+
+  private push(i: number) {
+    const h = this.heap, f = this.f; let k = h.length; h.push(i);
+    while (k > 0) { const p = (k - 1) >> 1; if (f[h[p]] <= f[i]) break; h[k] = h[p]; k = p; }
+    h[k] = i;
+  }
+  private pop() {
+    const h = this.heap, f = this.f, top = h[0], last = h.pop()!;
+    const n = h.length;
+    if (n) { let k = 0; for (;;) { let c = 2 * k + 1; if (c >= n) break; if (c + 1 < n && f[h[c + 1]] < f[h[c]]) c++; if (f[h[c]] >= f[last]) break; h[k] = h[c]; k = c; } h[k] = last; }
+    return top;
+  }
+
+  path(sx: number, sy: number, sz: number, tx: number, ty: number, tz: number, o: PathOpts = {}): Int32Array | null {
+    sx |= 0; sz |= 0; tx |= 0; tz |= 0; sy = Math.round(sy); ty = Math.round(ty);
+    if (!this.stand(sx, sy, sz)) { const q = this.foot(sx, sy, sz, 3, 3); if (q < 0) return null; sy = q; }
+    const near = o.near ?? 0, max = o.max ?? 7000, m = this.w.m;
+    const run = ++this.run, { g, from, seen, shut, f } = this;
+    this.heap.length = 0;
+    const hh = (x: number, y: number, z: number) => { const a = Math.abs(x - tx), b = Math.abs(z - tz); return Math.max(a, b) + Math.min(a, b) * 0.41 + Math.abs(y - ty) * 0.4; };
+    const s = at(sx, sy, sz); g[s] = 0; f[s] = hh(sx, sy, sz); seen[s] = run; from[s] = -1; this.push(s);
+    let best = s, bestH = f[s], n = 0;
+    while (this.heap.length && n++ < max) {
+      const i = this.pop();
+      if (shut[i] === run) continue;
+      shut[i] = run;
+      const x = xOf(i), y = yOf(i), z = zOf(i), h = hh(x, y, z);
+      if (h < bestH) { bestH = h; best = i; }
+      if (Math.abs(x - tx) <= near && Math.abs(z - tz) <= near && Math.abs(y - ty) <= 2 + near) { best = i; bestH = 0; break; }
+      for (let k = 0; k < 8; k++) {
+        const nx = x + DX[k], nz = z + DZ[k];
+        if (k > 3 && (FLOOR[m[at(nx, y + 2, z)]] || FLOOR[m[at(x, y + 2, nz)]])) continue;
+        for (let q = 0; q < 11; q++) {
+          const dy = DY[q], st = this.stand(nx, y + dy, nz);
+          if (!st) continue;
+          if (st > 1 && o.dry) break;
+          if (dy > 0 && FLOOR[m[i + (TALL - 1 + dy) * YS]]) break;
+          const j = at(nx, y + dy, nz);
+          if (shut[j] === run) break;
+          let c = k > 3 ? 1.41 : 1;
+          if (dy === 1) c += 0.5; else if (dy === 2) c += 2.2; else if (dy < -3) { c += 6 - dy * 2; if (FLOOR[m[at(nx, y, nz)]] || FLOOR[m[at(nx, y + 2, nz)]]) break; } else if (dy < -1) c += 1.2;
+          if (st === 2) c += 1.4; else if (st === 3) c += 3.5;
+          const b = m[j - YS];
+          if (b === M.PATH || b === M.PLANK) c *= 0.7; else if (b === M.SOIL) c += 2.5;
+          if (FLOOR[m[j + 2 * YS + 1]] || FLOOR[m[j + 2 * YS - 1]] || FLOOR[m[j + 2 * YS + SX]] || FLOOR[m[j + 2 * YS - SX]]) c += 0.35;
+          if (HURTS[m[j + 1]] || HURTS[m[j - 1]] || HURTS[m[j + SX]] || HURTS[m[j - SX]] || HURTS[m[j + 2]] || HURTS[m[j - 2]] || HURTS[m[j + 2 * SX]] || HURTS[m[j - 2 * SX]]) c += 9;
+          const ng = g[i] + c;
+          if (seen[j] === run && g[j] <= ng) break;
+          seen[j] = run; g[j] = ng; from[j] = i; f[j] = ng + hh(nx, y + dy, nz) * 1.02; this.push(j);
+          break;
+        }
+      }
+    }
+    if (bestH > 0 && !o.partial) return null;
+    const out: number[] = [];
+    for (let i = best; i >= 0; i = from[i]) out.push(i);
+    return Int32Array.from(out.reverse());
+  }
+}
