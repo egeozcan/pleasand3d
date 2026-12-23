@@ -43,7 +43,7 @@ const HATS: [number, string[]][] = [[0, ["#7a4a22", "#2f5a2a", "#a8322a", "#2a4a
 
 export class Valley {
   w = new World(); nav: Nav; land: Land; seed: number;
-  tick = 0; clock = 0.655 * DAY; year = TPS * 20;
+  tick = 0; clock = 0.34 * DAY; year = TPS * 20;
   folk: Folk[] = []; ducks: Duck[] = []; goat: Goat; sites: Site[] = []; graves: Grave[] = []; ghosts: Ghost[] = [];
   clouds: Cloud[] = []; meteors: Meteor[] = []; rockets: Rocket[] = [];
   stock = { wood: 14, stone: 0, food: 6, gold: 0 };
@@ -65,7 +65,9 @@ export class Valley {
   private settle() {
     const [vx, vz] = this.land.village, w = this.w;
     /* the dry pond, east of the green */
-    const px = vx + 19, pz = vz + 9, py = w.ground(px, pz);
+    const px = vx + 19, pz = vz + 9;
+    for (const t of [...w.trees]) if (Math.hypot(t.x - px, t.z - pz) < 13) { for (const i of t.cells) w.clear(i); w.trees.splice(w.trees.indexOf(t), 1); }
+    const py = w.ground(px, pz);
     this.pond = [px, py, pz, 6];
     for (let z = -7; z <= 7; z++) for (let x = -8; x <= 8; x++) {
       const d = Math.hypot(x / 1.15, z) + Math.sin(x * 1.3 + z) * 0.35, g = w.ground(px + x, pz + z); if (d > 6.6) continue;
@@ -107,7 +109,7 @@ export class Valley {
   /* ---- people and beasts ---- */
   addFolk(x: number, z: number, y?: number): Folk {
     const used = new Set(this.folk.map(f => f.name)), free = NAMES.filter(n => !used.has(n)), hat = pick(HATS);
-    const gy = y ?? Math.max(1, this.nav.surface(x, z));
+    const gy = y ?? Math.max(1, this.nav.surface(Math.floor(x), Math.floor(z)));
     const f: Folk = {
       ...newBody(this.ids++, Math.floor(x) + 0.5, gy, Math.floor(z) + 0.5, 5), name: free.length ? pick(free) : "TIM THE " + (this.ids % 9 + 2) + "TH",
       hat: hat[0], hatCol: pick(hat[1]), shirt: pick(SHIRTS), pants: pick(PANTS), skin: pick(SKINS), scarf: false,

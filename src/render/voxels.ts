@@ -17,6 +17,8 @@ in vec4 a0; in vec4 a1;
 uniform mat4 modelMatrix;
 uniform mat4 uVP;
 uniform sampler2D uPal;
+uniform vec3 uEye;
+flat out vec4 vLand;
 out vec3 vP; out vec2 vUV; flat out vec3 vN; flat out vec4 vAO; flat out vec3 vCol; flat out float vMat; flat out float vSky; flat out float vX; flat out vec3 vCell; flat out vec3 vGlow;
 void main(){
   float x = mod(a0.x,16.), y = floor(a0.x/16.), z = mod(a0.y,16.), f = floor(a0.y/16.);
@@ -29,6 +31,10 @@ void main(){
   else if (f<3.5) { n=vec3(0,-1,0); p=vec3(c.x,0,c.y); }
   else if (f<4.5) { n=vec3(0,0,1); p=vec3(c.x,c.y,1); }
   else { n=vec3(0,0,-1); p=vec3(c.x,c.y,0); }
+#ifndef DEPTH
+  /* its back is turned: no need to work out the rest */
+  if (shape<.5 && a0.z != ${M.GLASS}. && dot(n, uEye-cell-p)<0. && uEye.y < 9000.) { gl_Position=vec4(2.,2.,2.,1.); return; }
+#endif
   float wd = a1.w/200.;
   if (shape>.5 && shape<1.5) {          /* a stalk: narrow, and it sways */
     p.xz = (p.xz-.5)*wd + .5 + (vec2(hash3(cell+3.),hash3(cell+7.))-.5)*(1.-wd)*.6*step(wd,.7);
@@ -40,22 +46,39 @@ void main(){
     p = (p-vec3(.5,0,.5))*vec3(s,.75+.6*abs(sin(t*.7)),s)+vec3(.5+.16*sin(t*1.3),0.,.5+.16*cos(t*1.1));
   }
   vP = cell+p; vUV=c; vN=n; vCell=cell;
+#ifndef DEPTH
   vAO = vec4(mod(a1.x,4.), mod(floor(a1.x/4.),4.), mod(floor(a1.x/16.),4.), floor(a1.x/64.))/3.;
   vMat=a0.z; vSky=a1.z/255.; vX=a1.w;
   float sh = a0.w;
   vec4 pal = texelFetch(uPal, ivec2(int(mod(sh,4.)), int(a0.z)), 0);
   vCol = pal.rgb*(.93+.14*fract(sh*.137));
   vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;
+  /* the big slow patches in the colour of the ground, the bands in the rock, and how soon snow settles here */
+  float m_ = a0.z; vLand = vec4(0.);
+  if (abs(m_-${M.TURF}.)<.5||abs(m_-${M.TUFT}.)<.5) vLand.x = vnoise(cell.xz*.09)*.6+vnoise(cell.xz*.31)*.4;
+  else if (abs(m_-${M.STONE}.)<.5||abs(m_-${M.BEDROCK}.)<.5||abs(m_-${M.DIRT}.)<.5) {
+    float band = cell.y + (vnoise(cell.xz*.07)*7.) + vnoise(vec2(cell.x+cell.z,cell.y)*.2)*1.6;
+    vLand.y = band*.19; vLand.z = band*.071;
+  }
+  if (uSnow>0. && vSky>.5) vLand.w = hash3(cell+.5)*.75+vnoise(cell.xz*.4)*.25;
+#endif
   gl_Position = uVP*vec4(vP,1.);
 }`;
 
 const FRAG = /* glsl */ `
 ${COMMON}
+flat in vec4 vLand;
 in vec3 vP; in vec2 vUV; flat in vec3 vN; flat in vec4 vAO; flat in vec3 vCol; flat in float vMat; flat in float vSky; flat in float vX; flat in vec3 vCell; flat in vec3 vGlow;
 uniform vec3 uEye;
 out vec4 o;
 #define IS(m) (abs(vMat-m)<.5)
 void main(){
+  /* leaves that hang between the eye and what it is looking at get out of the way */
+  if (IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.)) {
+    vec3 a = uFocus-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
+    float hide = smoothstep(.34,.2,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
+    if (hide > .02) { vec2 q = mod(gl_FragCoord.xy,4.); float d = (mod(q.x*2.+q.y*3.+floor(q.y*.5),8.)+.5)/8.; if (hide*.93 > d) discard; }
+  }
   float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
   ao = 1.-(1.-ao)*.74;
   vec3 c = vCol;
@@ -65,7 +88,7 @@ void main(){
   float px = (hash3(vec3(floor(g), dot(vCell,vec3(1.,57.,113.))+vN.x*3.+vN.y*5.))-.5)*smoothstep(1.1,.35,w);
   c *= 1.+px*.16;
   /* the big slow patches in the colour of the ground, and the bands in the rock */
-  float land = vnoise(vCell.xz*.09)*.6+vnoise(vCell.xz*.31)*.4;
+  float land = vLand.x;
   if (IS(${M.TURF}.)||IS(${M.TUFT}.)) {
     c = mix(c, c*vec3(1.28,1.06,.62), smoothstep(.45,.8,land)*.7);
     c = mix(c, c*vec3(.72,.94,.92), smoothstep(.5,.2,land)*.6);
@@ -76,10 +99,9 @@ void main(){
     c = mix(c, au*(.6+c.g*1.3), uAutumn);
     c = mix(c, c*vec3(.55,.42,.4), max(0.,uSnow-.4)*.8);
   } else if (IS(${M.STONE}.)||IS(${M.BEDROCK}.)||IS(${M.DIRT}.)) {
-    float band = vCell.y + (vnoise(vCell.xz*.07)*7.) + vnoise(vec2(vCell.x+vCell.z,vCell.y)*.2)*1.6;
-    float b = fract(band*.19);
+    float b = fract(vLand.y);
     c *= .86 + .3*smoothstep(.0,.12,b)*smoothstep(1.,.45,b);
-    c = mix(c, c*vec3(1.16,.98,.9), step(.62,fract(band*.071))*.7);
+    c = mix(c, c*vec3(1.16,.98,.9), step(.62,fract(vLand.z))*.7);
     if (top && !IS(${M.DIRT}.)) c *= 1.13;
   } else if (IS(${M.ORE}.)) { c = mix(vec3(.17,.13,.2), c*1.1, step(.42,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.)))))); }
   else if (IS(${M.GOLD}.)) { float gl = step(.93,hash3(vec3(floor(g),floor(uTime*2.+hash3(vCell)*20.)))); c = c*1.08+gl*.9; }
@@ -91,7 +113,7 @@ void main(){
   } else if (IS(${M.SAND}.)) { c = mix(c, c*vec3(.82,.72,.68), step(vCell.y,${18}.5)*.55); }
   /* winter lies on whatever can see the sky */
   if (vSky>.5 && uSnow>.0 && (top||vUV.y>.72)) {
-    float n = hash3(vCell+.5)*.75+vnoise(vCell.xz*.4)*.25;
+    float n = vLand.w;
     float k = step(n, uSnow*1.25)*(top?1.:step(1.-.3*uSnow+px*.3,vUV.y));
     if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, vec3(.86,.91,1.)*(.97+px*.1), k*.96);
   }
@@ -155,7 +177,7 @@ void main(){
       vec2 p = (floor(vP.xz*4.)+.5)/4.;
       float a = vnoise(p*.55+vec2(uTime*.55,uTime*.32)), b = vnoise(p*1.3-vec2(uTime*.4,-uTime*.62));
       float a2 = vnoise(p*.55+vec2(uTime*.55,uTime*.32)+vec2(.35,0.)), b2 = vnoise(p*1.3-vec2(uTime*.4,-uTime*.62)+vec2(0.,.35));
-      n = normalize(vec3((a2-a)*.42+(b-.5)*.07, 1., (b2-b)*.30+(a-.5)*.07));
+      n = normalize(vec3((a2-a)*.15+(b-.5)*.025, 1., (b2-b)*.10+(a-.5)*.025));
     }
   }
   float fres = pow(1.-max(0.,dot(-V,n)),4.);
@@ -174,7 +196,7 @@ void main(){
     vec3 body = mix(shallow, deep, smoothstep(0.,9.,thick));
     c = mix(behind*mix(vec3(1.),vec3(.55,.86,.93),min(1.,thick*.3)), body, k*.93);
     vec3 r = reflect(V,n); r.y = abs(r.y);
-    vec3 sk = clouds(skyBase(r), r);
+    vec3 sk = skyBase(r); sk = mix(sk, clouds(sk, r), .22);
     if (uNight>.1){ float mo=max(0.,dot(r,uMoon)); sk += vec3(1.,.85,.5)*uNight*(pow(mo,90.)*1.6); }
     if (top && uMirror>.5) { vec4 m = mirror(vP+vec3(0,.05,0), r); sk = mix(sk, m.rgb, m.a); }
     c = mix(c, sk, top ? .10+.85*fres : .05+.3*fres);
@@ -277,7 +299,7 @@ export class Voxels {
       uniforms: { ...shared, uPal: { value: tex }, ...extra }, side: THREE.DoubleSide,
     });
     this.matSolid = mk(VERT, FRAG);
-    this.matDepth = mk(VERT, FRAG_DEPTH);
+    this.matDepth = mk("#define DEPTH\n" + VERT, FRAG_DEPTH);
     this.matClear = mk(VERT_CLEAR, FRAG_CLEAR);
     for (let k = 0; k < NCH; k++) {
       const o = new THREE.Vector3((k % CX) * C, ((k / (CX * CZ)) | 0) * C, (((k / CX) | 0) % CZ) * C);

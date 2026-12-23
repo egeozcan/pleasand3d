@@ -1,0 +1,327 @@
+/* the hand, and the eye above it: turning and moving the view, finding what is under the pointer, and using the tools. */
+import * as THREE from "three";
+import { at, D, H, W, YS, SX } from "../sim/world.ts";
+import { BURN, DEF, FLOOR, KIND, KINDS, LIQUID, M, SOFT, TOUGH } from "../sim/mats.ts";
+import type { Duck, Folk, Goat, Valley } from "../game/valley.ts";
+import type { Body } from "../game/body.ts";
+import type { ToolId, Wishes } from "../game/wishes.ts";
+import type { Boxes } from "../render/boxes.ts";
+import { rgb } from "../render/boxes.ts";
+import type { Actors } from "../render/actors.ts";
+import { clamp, irnd, lerp, rnd, TAU } from "../sim/util.ts";
+import { TOOL } from "./tools.ts";
+import { play } from "./audio.ts";
+
+export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
+type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
+const V = () => new THREE.Vector3();
+
+export class Hand {
+  v!: Valley; wishes!: Wishes; cam: THREE.PerspectiveCamera; el: HTMLElement; actors: Actors;
+  tool: ToolId = "hand"; size = 2;
+  /* the eye: where it looks, from where, and where both are going */
+  f = new THREE.Vector3(72, 24, 72); yaw = 0.5; pitch = 0.62; dist = 96; tf = new THREE.Vector3(72, 24, 72); tyaw = 0.5; tpitch = 0.62; tdist = 96; follow = 0;
+  mx = -1; my = -1; inside = false; hit: Hit | null = null; prey: Prey | null = null; held: Prey | null = null; scoop: number[] = []; scoopAt = V();
+  down = false; private turning = false; private panning = false; private ptr = new Map<number, { x: number; y: number }>(); private pinch: { d: number; a: number; x: number; y: number } | null = null; private touchWait: ReturnType<typeof setTimeout> | 0 = 0;
+  keys = new Set<string>(); private grabP = V(); private vel = V(); private lift = 5; private lastP = V(); private still = 0; private strokeY = 0; private strokeFrom: [number, number, number] | null = null; private last: [number, number, number] | null = null; private cool = 0; private pressT = 0;
+  used = new Set<string>(); on = false; reach = 0; private ox = 0; private oy = 0; touch = false; downAt = 0; tapped: Folk | null = null; private lastTap = 0; private poked = 0; private back = 0; private fling: { x: number; y: number; t: number }[] = [];
+  onTool: () => void = () => {};
+  constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
+    this.cam = cam; this.el = el; this.actors = actors;
+    el.addEventListener("pointerdown", e => this.pd(e)); addEventListener("pointermove", e => this.pm(e)); addEventListener("pointerup", e => this.pu(e)); addEventListener("pointercancel", e => this.pu(e));
+    el.addEventListener("wheel", e => { e.preventDefault(); const k = e.deltaMode ? 18 : 1, d = clamp(e.deltaY * k, -160, 160); if (this.held) this.lift = clamp(this.lift - d * 0.05, 3, 70); else if (e.shiftKey || e.altKey) this.setSize(this.size - Math.sign(d || e.deltaX)); else this.zoom(Math.exp(d * 0.0014)); }, { passive: false });
+    el.addEventListener("contextmenu", e => e.preventDefault()); el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !this.down) this.inside = false; });
+    addEventListener("keydown", e => { if ((e.target as HTMLElement).tagName !== "INPUT") this.keys.add(e.code); }); addEventListener("keyup", e => this.keys.delete(e.code)); addEventListener("blur", () => { this.keys.clear(); this.release(true); });
+  }
+  setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
+  zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 17, 215); this.wishes.looked += Math.abs(Math.log(this.tdist / d)) * 0.5; }
+  turn(dx: number, dy: number) { this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, 0.09, 1.45); this.wishes.looked += (Math.abs(dx) + Math.abs(dy)) * 0.45; }
+  pan(dx: number, dy: number) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tf.x += -dx * c - dy * s; this.tf.z += dx * s - dy * c; this.follow = 0;
+    this.tf.x = clamp(this.tf.x, -6, W + 6); this.tf.z = clamp(this.tf.z, -6, D + 6); this.wishes.looked += (Math.abs(dx) + Math.abs(dy)) * 0.006;
+  }
+  jump(x: number, y: number, z: number, dist?: number) { this.follow = 0; this.tf.set(clamp(x, 0, W), clamp(y, 6, 60), clamp(z, 0, D)); this.tdist = dist ?? Math.min(this.tdist, 74); }
+
+  private pd(e: PointerEvent) {
+    if (!this.on) return;
+    this.touch = e.pointerType === "touch"; this.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { this.el.setPointerCapture(e.pointerId); } catch { /* it has gone already */ }
+    this.mx = e.clientX; this.my = e.clientY; this.inside = true; this.ox = e.clientX; this.oy = e.clientY;
+    if (this.touch) {
+      if (this.ptr.size === 2) { if (this.touchWait) clearTimeout(this.touchWait); this.touchWait = 0; if (!this.held) { this.release(true); this.pinch = this.span(); } return; }
+      if (this.ptr.size > 2) return;
+      /* a moment, in case a second finger is on its way */
+      this.touchWait = setTimeout(() => { this.touchWait = 0; if (this.ptr.size === 1) this.press(); }, 70);
+      return;
+    }
+    if (e.button === 2 || e.button === 1) { if (e.shiftKey) this.panning = true; else this.turning = true; return; }
+    if (e.button === 0) this.press();
+  }
+  private span() { const [a, b] = [...this.ptr.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+  private pm(e: PointerEvent) {
+    if (e.pointerType !== "touch" && e.target instanceof Element && !this.down && !this.turning && !this.panning) this.inside = e.target === this.el;
+    const dx = e.clientX - this.ox, dy = e.clientY - this.oy, p = this.ptr.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; } else if (e.pointerType === "touch") return;
+    if (this.pinch && this.ptr.size >= 2) {
+      const q = this.span(); this.zoom(this.pinch.d / Math.max(20, q.d)); let a = q.a - this.pinch.a; a = Math.atan2(Math.sin(a), Math.cos(a)); this.tyaw += a * 1.1; this.turn((q.x - this.pinch.x) * 0.005, (q.y - this.pinch.y) * 0.005); this.pinch = q; return;
+    }
+    if (this.touch && this.ptr.size > 1 && p !== [...this.ptr.values()][0]) return;
+    this.mx = e.clientX; this.my = e.clientY; this.ox = e.clientX; this.oy = e.clientY;
+    if (this.turning) this.turn(dx * 0.0052, dy * 0.0052);
+    else if (this.panning) this.pan(dx * this.dist * 0.0011, dy * this.dist * 0.0014);
+    if (this.held || this.scoop.length) { this.fling.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (this.fling.length > 40) this.fling.shift(); }
+  }
+  private pu(e: PointerEvent) {
+    this.upT = e.timeStamp;
+    this.ptr.delete(e.pointerId);
+    if (this.pinch) { if (this.ptr.size < 2) this.pinch = null; if (this.ptr.size) { const p = [...this.ptr.values()][0]; this.ox = p.x; this.oy = p.y; } return; }
+    if (this.touchWait) { clearTimeout(this.touchWait); this.touchWait = 0; this.press(); setTimeout(() => this.release(), 60); return; }
+    if (e.pointerType === "touch" && this.ptr.size) return;
+    if (e.button === 2 || e.button === 1) { this.turning = this.panning = false; return; }
+    this.release();
+  }
+
+  /* ---- finding things ---- */
+  ray(mx = this.mx, my = this.my) {
+    const r = this.el.getBoundingClientRect(), n = new THREE.Vector3(((mx - r.left) / r.width) * 2 - 1, -((my - r.top) / r.height) * 2 + 1, 0.5).unproject(this.cam), o = this.cam.getWorldPosition(V());
+    return { o, d: n.sub(o).normalize() };
+  }
+  /* leaves drawn as see-through (voxels.ts) are not in the way of the hand either */
+  private parted(x: number, y: number, z: number) {
+    const e = this.cam.position, ax = this.f.x - e.x, ay = this.f.y - e.y, az = this.f.z - e.z, L = Math.hypot(ax, ay, az), px = x + 0.5 - e.x, py = y + 0.5 - e.y, pz = z + 0.5 - e.z, t = (px * ax + py * ay + pz * az) / (L * L);
+    return L < 110 && t < 0.86 && Math.hypot(px - ax * t, py - ay * t, pz - az * t) / Math.max(1, L * t * 0.75 + 3) < 0.27;
+  }
+  cast(o: THREE.Vector3, d: THREE.Vector3, wet = true, max = 520): Hit | null {
+    let t = 0; const lo = [0, 0, 0], hi = [W, H, D], O = [o.x, o.y, o.z], q = [d.x, d.y, d.z]; let end = max, side = -1;
+    for (let k = 0; k < 3; k++) { if (Math.abs(q[k]) < 1e-7) { if (O[k] < lo[k] || O[k] > hi[k]) return null; continue; } let a = (lo[k] - O[k]) / q[k], b = (hi[k] - O[k]) / q[k]; if (a > b) [a, b] = [b, a]; if (a > t) { t = a; side = k; } if (b < end) end = b; }
+    if (t > end) return null; t += 1e-4;
+    let x = clamp(Math.floor(o.x + d.x * t), 0, W - 1), y = clamp(Math.floor(o.y + d.y * t), 0, H - 1), z = clamp(Math.floor(o.z + d.z * t), 0, D - 1);
+    const sx = Math.sign(d.x), sy = Math.sign(d.y), sz = Math.sign(d.z), inv = [1 / Math.abs(d.x || 1e-9), 1 / Math.abs(d.y || 1e-9), 1 / Math.abs(d.z || 1e-9)];
+    const f = (p: number, c: number, s: number, i: number) => (s > 0 ? c + 1 - p : p - c) * i; let tx = t + f(o.x + d.x * t, x, sx, inv[0]), ty = t + f(o.y + d.y * t, y, sy, inv[1]), tz = t + f(o.z + d.z * t, z, sz, inv[2]);
+    let px = x, py = y, pz = z, nx = 0, ny = side === 1 || side < 0 ? 1 : 0, nz = 0; if (side === 0) nx = -sx; if (side === 2) nz = -sz;
+    for (let k = 0; k < 620; k++) {
+      const m = this.v.w.get(x, y, z);
+      if (m && m !== M.FIRE && m !== M.GAS && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
+      px = x; py = y; pz = z; nx = ny = nz = 0;
+      if (tx < ty && tx < tz) { x += sx; t = tx; tx += inv[0]; nx = -sx; } else if (ty < tz) { y += sy; t = ty; ty += inv[1]; ny = -sy; } else { z += sz; t = tz; tz += inv[2]; nz = -sz; }
+      if (t > end || x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return null;
+    }
+    return null;
+  }
+  private pick(o: THREE.Vector3, d: THREE.Vector3, far: number): Prey | null {
+    let best = 1, out: Prey | null = null; const p = V();
+    const test = (b: Body, kind: Prey["kind"], h: number, w: number) => {
+      p.set(b.x, b.y + h, b.z).sub(o); const t = p.dot(d); if (t < 2 || t > far + 5) return;
+      const lim = Math.max(w, t * 0.017), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
+    };
+    for (const f of this.v.folk) if (!f.dead && !(f.inside && f.anim === "sleep")) test(f, "folk", 2.5, 1.5);
+    for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 1.8, 2);
+    return out;
+  }
+
+  /* ---- pressing, holding, letting go ---- */
+  private press() {
+    if (!this.on) return; this.aim();
+    this.down = true; this.downAt = performance.now(); this.still = 0; this.last = null; this.strokeFrom = null; this.cool = 0; this.pressT = 0; this.fling = [];
+    const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
+    if (this.tool === "hand") {
+      if (this.prey) { this.grab(this.prey); return; }
+      if (this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
+      this.panning = true; return;
+    }
+    if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; }
+  }
+  private loose(m: number) { return (KINDS[m] === KIND.POWDER || (LIQUID[m] && m !== M.LAVA && m !== M.ACID)) && m !== M.THERMITE; }
+  private thick() { return this.size < 3 ? 1 : 2; }
+  private grab(p: Prey) {
+    const b = p.b; this.held = p; b.mode = "held"; b.vx = b.vy = b.vz = 0; b.spin = 0; b.roll = 0; b.chute = 0; this.follow = 0; this.lift = 5.5; this.vel.set(0, 0, 0); this.grabP.set(b.x, b.y, b.z); this.lastP.copy(this.grabP);
+    if (p.kind === "folk") { const f = b as Folk; this.v.drop(f); f.stun = 0; f.mode = "held"; this.v.say(f, "grab", true); this.sfx("scream", b, 330 + (f.id * 37) % 160); } else this.sfx(p.kind === "goat" ? "bleat" : "quack", b, 2);
+    this.used.add("grab"); play("whoosh");
+  }
+  private scoopUp() {
+    const h = this.hit!, w = this.v.w, r = 1.6 + this.size * 0.45, m0 = h.m; this.scoop = [];
+    for (let y = -3; y <= 3; y++) for (let z = -4; z <= 4; z++) for (let x = -4; x <= 4; x++) if (Math.hypot(x, y, z) <= r && this.scoop.length < 160) { const X = h.x + x, Y = h.y + y, Z = h.z + z; if (!w.inside(X, Y, Z)) continue; const m = w.get(X, Y, Z); if (this.loose(m) && (LIQUID[m] === LIQUID[m0])) { this.scoop.push(m); w.clear(at(X, Y, Z)); } }
+    this.scoopAt.set(h.x, h.y + 4, h.z); this.lift = 6; play(LIQUID[m0] ? "splash" : "dig", 0.5); this.vel.set(0, 0, 0); this.grabP.copy(this.scoopAt); this.lastP.copy(this.scoopAt);
+  }
+  /* how fast it was going when it was let go: read off the pointer itself, so that a slow picture throws as far as a quick one */
+  private flick() {
+    const l = this.fling, z = l[l.length - 1]; this.vel.set(0, 0, 0); const F = Math.max(1, this.frameMs / 25); if (!z || this.upT - z.t > 90 * F) return;
+    /* (below forty pictures a second the pointer only seems slow) */
+    const a = l.find(q => z.t - q.t < 130 * F)!, ms = Math.max(28, (z.t - a.t) / F); if (a === z) return;
+    const D = this.grabP.distanceTo(this.cam.position), k = (2 * Math.tan((this.cam.fov * Math.PI) / 360) * D) / this.el.clientHeight, vx = ((z.x - a.x) / ms) * 33 * k * 0.62, vy = ((a.y - z.y) / ms) * 33 * k * 0.62;
+    /* across the picture is across the valley; up the picture is away, and up */
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), away = vy * (0.35 + 0.75 * Math.sin(this.pitch)); this.vel.set(vx * c - away * s, vy * 0.55 * Math.cos(this.pitch), -vx * s - away * c);
+  }
+  private upT = 0; frameMs = 16;
+  release(quiet = false) {
+    if (this.held) {
+      const { b, kind } = this.held; this.held = null; if (!quiet) this.flick(); const v = this.vel, sp = quiet ? 0 : Math.hypot(v.x, v.y, v.z), k = sp < 0.12 ? 0 : Math.min(1, 2 / sp);
+      const vx = v.x * k, vz = v.z * k, h = Math.hypot(vx, vz);
+      this.v.toss(b, vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7), vz); b.thrown = true;
+      if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
+      if (kind === "duck") (b as Duck).flap = 60;
+    }
+    if (this.scoop.length) {
+      if (!quiet) this.flick(); const v = this.vel, s = Math.min(1, 1.6 / Math.max(0.01, v.length())), h = Math.hypot(v.x, v.z) * s, n = this.scoop.length, r = Math.cbrt(n) * 0.6;
+      for (const m of this.scoop) this.v.w.throwBit(this.scoopAt.x + rnd(-r, r), clamp(this.scoopAt.y + rnd(-r, r), 1, 100), this.scoopAt.z + rnd(-r, r), v.x * s + rnd(-0.05, 0.05), h * 0.5 + rnd(-0.05, 0.1), v.z * s + rnd(-0.05, 0.05), m);
+      this.scoop = []; play("whoosh");
+    }
+    if (this.down && !quiet && this.tool === "hand" && performance.now() - this.downAt < 260) {
+      const t = performance.now(); if (this.prey?.kind === "folk") { if (t - this.lastTap < 450) this.follow = this.prey.b.id; else this.tapped = this.prey.b as Folk; } this.lastTap = t;
+    }
+    this.down = false; this.panning = false; this.last = null; this.strokeFrom = null; if (this.touch) { this.inside = false; this.reach = 0; }
+  }
+  sfx(k: string, b: { x: number; y: number; z: number }, n = 1) { const p = V().set(b.x, b.y, b.z).project(this.cam), d = Math.hypot(b.x - this.cam.position.x, b.y - this.cam.position.y, b.z - this.cam.position.z); play(k, n, p.z < 1 ? p.x * 0.7 : 0, clamp(1.35 - d / 190, 0.12, 1)); }
+
+  aim() {
+    if (!this.inside) { this.hit = null; this.prey = null; return; }
+    const { o, d } = this.ray(); this.hit = this.cast(o, d, this.tool !== "dig");
+    this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : 400));
+  }
+  /* once a turn of the world */
+  turnOf() {
+    const w = this.v.w;
+    if (this.keys.has("Space") && (this.held || this.scoop.length)) this.lift = Math.min(70, this.lift + 0.75);
+    if ((this.keys.has("KeyC") || this.keys.has("ControlLeft")) && this.held) this.lift = Math.max(2, this.lift - 0.75);
+    if (this.cool > 0) this.cool--;
+    /* bodies: carried over the ground under the pointer */
+    if (this.held || this.scoop.length) {
+      const { o, d } = this.ray(), h = this.cast(o, d, true); let g: number, t: THREE.Vector3;
+      if (h) { t = V().set(h.px + 0.5, 0, h.pz + 0.5); g = Math.max(h.py, 0); /* where the ray passes the height it is carried at: so that it hangs under the pointer, not beyond it */ const Y = g + this.lift, q = (Y - o.y) / d.y; if (d.y < -0.05 && q > 0) { t = o.clone().addScaledVector(d, q); } else t = o.clone().addScaledVector(d, this.dist); t.y = Y; }
+      else { t = o.clone().addScaledVector(d, Math.min(this.dist, 150)); g = 0; }
+      t.x = clamp(t.x, 1.6, W - 1.6); t.z = clamp(t.z, 1.6, D - 1.6); t.y = clamp(t.y, 2, 88);
+      for (let k = 0; k < 24 && t.y < H - 2 && FLOOR[w.get(t.x | 0, t.y | 0, t.z | 0)]; k++) t.y++;
+      const p = this.grabP; this.lastP.copy(p); p.lerp(t, 0.34);
+      const step = p.clone().sub(this.lastP); this.vel.lerp(step, 0.42);
+      if (this.held) {
+        const b = this.held.b; b.ox = b.x; b.oy = b.y; b.oz = b.z; b.x = p.x; b.y = p.y - b.tall * 0.55; b.z = p.z; b.roll += (clamp(this.vel.x * 0.9 + this.vel.z * 0.4, -0.9, 0.9) - b.roll) * 0.2; b.yaw = this.yaw + 0.3 * Math.sin(this.v.tick * 0.06);
+        if (this.held.kind === "folk") { const f = b as Folk; if (f.dead) { this.held = null; return; } const G = w.ground(clamp(b.x | 0, 0, W - 1), clamp(b.z | 0, 0, D - 1), clamp(b.y | 0, 0, H - 1)); this.v.note("lifted", b.x, b.y, b.z, b.y - G, f); if (this.v.tick % 90 === 0) this.v.say(f, "grab", true); }
+      } else this.scoopAt.copy(p);
+      return;
+    }
+    if (!this.down || !this.hit) return;
+    const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool);
+    if (T.how === "pour") this.pour(h, T.mat!, T.rate ?? 1);
+    else if (T.how === "dig") this.dig(h);
+    else if (T.how === "paint") this.paint(h, T.mat!);
+    else if (T.how === "skin") this.skin(h, T.mat!);
+    else if (T.how === "match") this.light(h);
+    else if (T.how === "click" && this.cool <= 0) { this.click(h); this.cool = T.every ?? 12; if (this.tool !== "firework" && this.tool !== "lightning" && this.tool !== "duck") this.cool = Math.max(this.cool, 20); }
+  }
+  get radius() { return 0.8 + this.size * 0.95; }
+  private stroke(h: Hit, f: (x: number, y: number, z: number) => void) {
+    const a = this.last ?? [h.x, h.y, h.z], n = Math.min(40, Math.max(1, Math.ceil(Math.hypot(h.x - a[0], h.y - a[1], h.z - a[2]) / Math.max(1, this.radius * 0.6))));
+    for (let k = 1; k <= n; k++) f(Math.round(lerp(a[0], h.x, k / n)), Math.round(lerp(a[1], h.y, k / n)), Math.round(lerp(a[2], h.z, k / n)));
+    this.last = [h.x, h.y, h.z];
+  }
+  private pour(h: Hit, m: number, rate: number) {
+    const w = this.v.w, r = this.radius, n0 = rate * (0.9 + r * r * 0.75) * 0.8, n = Math.floor(n0) + (Math.random() < n0 % 1 ? 1 : 0), gas = m === M.GAS;
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * TAU, q = Math.sqrt(Math.random()) * r, x = clamp(h.px + 0.5 + Math.cos(a) * q, 0.5, W - 0.5), z = clamp(h.pz + 0.5 + Math.sin(a) * q, 0.5, D - 0.5);
+      if (gas) { w.set(x | 0, clamp(h.py + 1 + irnd(3), 0, H - 2), z | 0, m, 0); continue; }
+      let y = h.py + 13 + rnd(0, 2.4); for (let c = h.py + 1; c < y && c < H; c++) if (FLOOR[w.get(x | 0, c, z | 0)] && c > h.py + 3) { y = c - 0.5; break; }
+      w.throwBit(x, y, z, rnd(-0.02, 0.02), -0.55, rnd(-0.02, 0.02), m);
+    }
+    if (this.pressT % 4 === 0) this.sfx(LIQUID[m] ? "pourwet" : "pour", { x: h.x, y: h.y, z: h.z });
+    if (m === M.WATER) this.v.hand = { x: h.x, y: h.y, z: h.z, on: true };
+  }
+  private dig(h: Hit) {
+    if (this.pressT % 2 === 0 && this.last && Math.hypot(h.x - this.last[0], h.z - this.last[2]) < 1 && this.pressT % 6) return;
+    const w = this.v.w, r = this.radius + 0.35; let n = 0, ting = false, rock = 0;
+    this.stroke(h, (cx, cy, cz) => {
+      const R = Math.ceil(r); for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
+        if (x * x + y * y + z * z > r * r) continue; const X = cx + x, Y = cy + y, Z = cz + z; if (!w.inside(X, Y, Z) || Y < 1) continue;
+        const m = w.get(X, Y, Z); if (!m || LIQUID[m] || m === M.BEDROCK || KINDS[m] === KIND.GAS) continue; if (m === M.GOLD) { ting = true; continue; }
+        w.clear(at(X, Y, Z)); n++; if (m === M.STONE || m === M.ORE || m === M.BRICK) rock++;
+        const c = Math.random(); if ((m === M.STONE || m === M.ORE) && c < 0.07) w.throwBit(X + 0.5, Y + 0.5, Z + 0.5, rnd(-0.14, 0.14), rnd(0.2, 0.42), rnd(-0.14, 0.14), M.RUBBLE); else if (c < 0.12) this.actors.puff(X + 0.5, Y + 0.6, Z + 0.5, rnd(-3, 3), rnd(3, 8), rnd(-3, 3), rnd(0.4, 0.8), 0.55, rgb(DEF[m].cols[irnd(3) % DEF[m].cols.length]), 0, 22);
+      }
+    });
+    if (n) this.v.note("dug", h.x, h.y, h.z, n);
+    if (n) this.sfx(rock > n / 2 ? "pick" : "dig", { x: h.x, y: h.y, z: h.z }); else if (ting && this.pressT % 8 === 1) this.sfx("ting", { x: h.x, y: h.y, z: h.z });
+  }
+  /* boards and stones go down level with where the stroke began, so a drag across the water is a bridge */
+  private paint(h: Hit, m: number) {
+    const w = this.v.w, { o, d } = this.ray(); if (!this.strokeFrom) return; let x = h.px, z = h.pz;
+    const t = (this.strokeY + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0) { x = Math.floor(o.x + d.x * t); z = Math.floor(o.z + d.z * t); } const [fx, , fz] = this.strokeFrom, far = Math.hypot(x - fx, z - fz); if (far > 80) return;
+    x = clamp(x, 0, W - 1); z = clamp(z, 0, D - 1);
+    const moved = this.last && Math.hypot(x - this.last[0], z - this.last[2]) > 0.9; if (moved) this.still = 0; else this.still++;
+    if (this.still > 16 && this.still % 4 === 0 && this.strokeY < H - 2) this.strokeY++;
+    const r = this.size * 0.7 + 0.2, R = Math.ceil(r), th = this.thick(); let n = 0;
+    this.stroke({ ...h, x, y: this.strokeY, z }, (cx, cy, cz) => {
+      for (let q = -R; q <= R; q++) for (let p = -R; p <= R; p++) for (let y = 0; y < th; y++) {
+        if (Math.max(Math.abs(p), Math.abs(q)) > r) continue; const X = cx + p, Y = cy - y, Z = cz + q; if (!w.inside(X, Y, Z)) continue; const c = w.get(X, Y, Z);
+        if (c === m || (FLOOR[c] && c !== M.SNOW)) continue; if (this.v.folk.some(f => f.mode === "ground" && Math.abs(f.x - X - 0.5) < 0.9 && Math.abs(f.z - Z - 0.5) < 0.9 && Y >= f.y - 0.5 && Y < f.y + 5)) continue;
+        w.put(at(X, Y, Z), m); n++; if (Math.random() < 0.1) this.actors.puff(X + 0.5, Y + 1, Z + 0.5, rnd(-1.5, 1.5), rnd(1, 3), rnd(-1.5, 1.5), 0.4, 0.3, rgb(DEF[m].cols[2] ?? DEF[m].cols[0]), 0, 9);
+      }
+    });
+    if (n) this.sfx("build", { x, y: this.strokeY, z });
+  }
+  private skin(h: Hit, m: number) {
+    const w = this.v.w, r = this.radius + 0.4; let n = 0;
+    this.stroke(h, (cx, cy, cz) => { const R = Math.ceil(r); for (let q = -R; q <= R; q++) for (let p = -R; p <= R; p++) { if (p * p + q * q > r * r || !w.inside(cx + p, 0, cz + q)) continue; for (let y = Math.min(H - 2, cy + 3); y > cy - 4 && y > 0; y--) { const c = w.get(cx + p, y, cz + q); if (!FLOOR[c]) continue; if (!FLOOR[w.get(cx + p, y + 1, cz + q)] && c !== m && c !== M.GOLD && c !== M.LAMP && KINDS[c] === KIND.SOLID || c === M.SAND || c === M.RUBBLE || c === M.SNOW) { w.set(cx + p, y, cz + q, m); n++; } break; } } });
+    if (n) this.sfx("place", { x: h.x, y: h.y, z: h.z });
+  }
+  private light(h: Hit) {
+    if (this.pressT % 3 !== 1) return; const w = this.v.w, r = Math.min(3, 1 + this.size * 0.4); let hot = false;
+    for (let y = -2; y <= 2; y++) for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) { if (Math.hypot(x, y, z) > r || !w.inside(h.x + x, h.y + y, h.z + z)) continue; const i = at(h.x + x, h.y + y, h.z + z), m = w.m[i]; if (BURN[m] > 0.08 && (BURN[m] > 0.4 || Math.random() < 0.5)) { w.ignite(i); hot = true; } else if (m === M.THERMITE) { w.put(i, M.BURNTHERMITE); hot = true; } else if (m === M.SNOW || m === M.ICE) w.put(i, M.WATER); }
+    if (!w.get(h.px, h.py, h.pz)) w.set(h.px, h.py, h.pz, M.FIRE, 12); for (const f of this.v.folk) if (f.mode === "ground" && !f.burning && Math.hypot(f.x - h.px - 0.5, f.y + 2 - h.py, f.z - h.pz - 0.5) < 1.6) f.burning = 90;
+    if (this.pressT < 4 || hot && this.pressT % 12 === 1) this.sfx("ignite", { x: h.x, y: h.y, z: h.z }); for (let k = 0; k < 3; k++) this.actors.puff(h.px + rnd(0, 1), h.py + 0.4, h.pz + rnd(0, 1), rnd(-1, 1), rnd(2, 5), rnd(-1, 1), 0.5, 0.3, rgb("#ffb040"), 2.6, 0);
+  }
+  private click(h: Hit) {
+    const v = this.v, w = v.w, x = h.px, z = h.pz, y = h.py, P = { x, y, z };
+    switch (this.tool) {
+      case "firework": v.rocket(h.x + 0.5, h.z + 0.5); break; case "rain": v.cloud(h.x, h.z, "rain"); this.sfx("whoosh", P); break; case "snow": v.cloud(h.x, h.z, "snow"); this.sfx("whoosh", P); break; case "lightning": v.bolt(h.x, h.z); break;
+      case "meteor": v.meteor(h.x, h.z); break; case "nuke": v.nuke(h.x, h.z); break; case "duck": { const d = v.addDuck(x + 0.5, z + 0.5, Math.min(90, y + 9)); d.flap = 60; this.sfx("quack", P); break; }
+      case "peasant": { if (v.folk.length > 38) { play("no"); break; } const f = v.addFolk(x, z, Math.min(94, y + 34)); f.chute = 1; v.say(f, "spawn", true); this.sfx("chute", P); break; }
+      case "berry": { const g = w.ground(x, z, Math.min(H - 1, y + 1)); if (g < 1 || LIQUID[w.get(x, g + 1, z)]) { play("no"); break; } v.newBush(x, g + 1, z); this.sfx("bloom", P); break; }
+      case "lamp": { if (LIQUID[h.m] || FLOOR[w.get(x, y + 3, z)]) { play("no"); break; } for (let k = 0; k < 4; k++) w.set(x, y + k, z, M.WOOD); w.set(x, y + 4, z, M.LAMP); w.set(x, y + 5, z, M.TILE); this.sfx("place", P); break; }
+      case "spring": case "drain": case "cloner": { const m = this.tool === "spring" ? M.FAUCET : this.tool === "drain" ? M.DRAIN : M.CLONER; for (let q = 0; q < 2; q++) for (let p = 0; p < 2; p++) for (let k = 0; k < 2; k++) if (w.inside(x + p, y + k, z + q) && !FLOOR[w.get(x + p, y + k, z + q)]) w.set(x + p, y + k, z + q, m); this.sfx("place", P); break; }
+    }
+  }
+
+  /* ---- every frame ---- */
+  look(dt: number) {
+    if (this.on) {
+      const k = this.keys, sp = this.dist * dt * 0.75; let mx = 0, my = 0;
+      if (k.has("KeyW") || k.has("ArrowUp")) my += 1; if (k.has("KeyS") || k.has("ArrowDown")) my -= 1; if (k.has("KeyA") || k.has("ArrowLeft")) mx += 1; if (k.has("KeyD") || k.has("ArrowRight")) mx -= 1;
+      if (mx || my) this.pan(mx * sp, my * sp); if (k.has("KeyQ")) this.turn(dt * 1.7, 0); if (k.has("KeyE")) this.turn(-dt * 1.7, 0); if (k.has("KeyR")) this.turn(0, dt); if (k.has("KeyF")) this.turn(0, -dt);
+      if (k.has("Equal") || k.has("NumpadAdd")) this.zoom(1 - dt * 1.2); if (k.has("Minus") || k.has("NumpadSubtract")) this.zoom(1 + dt * 1.2);
+    }
+    if (this.follow) { const f = this.v.folk.find(q => q.id === this.follow); if (f) this.tf.set(f.x, f.y + 3, f.z); else this.follow = 0; }
+    else if (this.on && !this.poked) { const x = clamp(this.tf.x | 0, 0, W - 1), z = clamp(this.tf.z | 0, 0, D - 1); this.tf.y += (clamp(this.v.w.ground(x, z), 12, 58) + 2 - this.tf.y) * Math.min(1, dt * 2.4); }
+    const e = 1 - Math.exp(-dt * 11); this.f.lerp(this.tf, e); this.yaw += (this.tyaw - this.yaw) * e; this.pitch += (this.tpitch - this.pitch) * e; this.dist += (this.tdist - this.dist) * e;
+    this.back += ((this.held || this.scoop.length ? Math.max(0, this.lift - 6) * 1.25 : 0) - this.back) * Math.min(1, dt * 3);
+    const s = this.v.shake, t = this.v.tick * 0.9, cp = Math.cos(this.pitch), c = this.cam.position, dist = this.dist + this.back;
+    c.set(this.f.x + Math.sin(this.yaw) * cp * dist, this.f.y + Math.sin(this.pitch) * dist, this.f.z + Math.cos(this.yaw) * cp * dist);
+    /* never inside a hill */
+    const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
+    if (s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
+    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); this.cam.updateMatrixWorld();
+  }
+  /* the ring on the ground, the plumb line, what is in the hand */
+  draw(b: Boxes, bits: Boxes, t: number, al: number) {
+    for (let k = 0; k < this.scoop.length; k++) { const c = rgb(DEF[this.scoop[k]].cols[k % DEF[this.scoop[k]].cols.length]), r = Math.cbrt(this.scoop.length) * 0.62, a = k * 2.4, y = 1 - (2 * (k + 0.5)) / this.scoop.length, q = Math.sqrt(1 - y * y) * r * Math.cbrt((k % 7 + 1) / 7); bits.box(this.scoopAt.x + Math.cos(a) * q, this.scoopAt.y + y * r, this.scoopAt.z + Math.sin(a) * q, 0.9, 0.9, 0.9, c[0], c[1], c[2]); }
+    if (!this.on) return;
+    const w = this.v.w, line = (x: number, y0: number, z: number, y1: number, g = 0.9) => { for (let y = Math.ceil(y1); y < y0; y += 1.4) b.box(x, y, z, 0.16, 0.7, 0.16, 1, 0.9, 0.55, 1 + g); };
+    const shadow = (B: { x: number; y: number; z: number }, r: number) => { const g = w.ground(clamp(B.x | 0, 0, W - 1), clamp(B.z | 0, 0, D - 1), clamp(B.y | 0, 0, H - 1)); this.ring(b, B.x, Math.max(g + 1, 0), B.z, r, t, [1, 0.85, 0.35]); line(B.x, B.y - 0.3, B.z, g + 1.2); };
+    if (this.held) { shadow(this.held.b, 2.1); return; } if (this.scoop.length) { shadow(this.scoopAt, 1.8); return; }
+    void al;
+    if (this.prey && this.tool === "hand") { const p = this.prey.b, h = this.prey.kind === "folk" ? 0 : 0; this.ring(b, p.x, p.y + 0.25 + h, p.z, this.prey.kind === "goat" ? 2.3 : 1.6, t, [1, 0.95, 0.6]); return; }
+    const h = this.hit; if (!h || (this.touch && !this.down)) return; const T = TOOL[this.tool]; if (T.how === "hand") { if (this.loose(h.m)) this.ring(b, h.px + 0.5, h.py + 0.1, h.pz + 0.5, 1.4 + this.size * 0.3, t, [1, 1, 1], h); return; }
+    if (T.how === "paint") {
+      const r = Math.floor(this.size * 0.7 + 0.2), Y = this.down ? this.strokeY : LIQUID[h.m] ? h.y : h.py, c = rgb(DEF[T.mat!].cols[0]); let X = h.px, Z = h.pz; if (this.down && this.last) { X = this.last[0]; Z = this.last[2]; }
+      for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) if (Math.abs(p) === r || Math.abs(q) === r) b.box(X + p + 0.5, Y + 0.5, Z + q + 0.5, 0.86, 0.86, 0.86, c[0] * 1.4, c[1] * 1.4, c[2] * 1.4, 0.62); return;
+    }
+    const col: [number, number, number] = T.how === "dig" ? [1, 0.55, 0.3] : T.how === "match" ? [1, 0.6, 0.15] : T.mat ? ([...rgb(DEF[T.mat].cols[0])].map(q => q * 1.2 + 0.12) as [number, number, number]) : [1, 0.95, 0.7], r = T.how === "click" ? (T.id === "rain" || T.id === "snow" ? 9 : T.id === "meteor" ? 6 : T.id === "nuke" ? 20 : 1.5) : T.how === "match" ? 1.2 : this.radius + 0.4;
+    this.ring(b, h.px + 0.5, h.py + 0.1, h.pz + 0.5, r, t, col, T.how === "click" && r > 5 ? undefined : h);
+    if (T.how === "pour" && !this.down) line(h.px + 0.5, Math.min(H + 6, h.py + 12), h.pz + 0.5, h.py + 1.4, 0.4);
+  }
+  private ring(b: Boxes, x: number, y: number, z: number, r: number, t: number, c: [number, number, number], h?: Hit) {
+    const n = Math.max(10, Math.round(r * 7)), w = this.v.w, up = !h || h.ny !== 0;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU + t * 0.5, ca = Math.cos(a) * r, sa = Math.sin(a) * r; if (k % 3 === 2) continue; let X = x, Y = y, Z = z;
+      if (up) { X += ca; Z += sa; const cx = Math.floor(X), cz = Math.floor(Z); if (cx >= 0 && cz >= 0 && cx < W && cz < D) { let g = clamp(Math.floor(y) + 6, 0, H - 1); while (g > 0 && (SOFT[w.m[at(cx, g, cz)]] || (!FLOOR[w.m[at(cx, g, cz)]] && !LIQUID[w.m[at(cx, g, cz)]]))) g--; Y = Math.abs(g + 1 - y) < 9 ? g + 1.12 : y; } }
+      else if (h!.nx) { Z += ca; Y += sa; } else { X += ca; Y += sa; }
+      b.box(X, Y, Z, 0.34, 0.24, 0.34, c[0], c[1], c[2], 1.9);
+    }
+  }
+}
+void TOUGH; void SX; void YS; export type { Goat };

@@ -62,7 +62,7 @@ const D: Record<number, MatDef> = {
   [M.POPSEED]: { name: "popseed", kind: KIND.POWDER, density: 5, cols: ["#4fe0a0", "#3ccf92", "#74f0b8", "#2fb880"], run: 0.8, tough: 0 },
   [M.SEED]: { name: "seed", kind: KIND.POWDER, density: 3.5, cols: ["#d9b77c", "#b88e52", "#c8a267", "#a47c44"], run: 0.35, burn: 0.3, life: 12, tough: 0, thin: 0.6 },
   [M.STEM]: { name: "stem", kind: KIND.SOLID, density: 9, cols: ["#4f9c3c", "#58a843"], burn: 0.5, life: 14, soft: true, thin: 0.24, tough: 0 },
-  [M.FLOWER]: { name: "flower", kind: KIND.SOLID, density: 9, cols: ["#ff6f91", "#ffd23f", "#c77dff", "#ffffff"], burn: 0.5, life: 14, soft: true, thin: 0.74, tough: 0 },
+  [M.FLOWER]: { name: "flower", kind: KIND.SOLID, density: 9, cols: ["#ff6f91", "#ffd23f", "#c77dff", "#ffffff"], burn: 0.5, life: 14, soft: true, thin: 0.56, tough: 0 },
   [M.TUFT]: { name: "grass", kind: KIND.SOLID, density: 9, cols: ["#8ccc55", "#7abd4b", "#9ad862", "#6fae43"], burn: 0.6, life: 10, soft: true, thin: 0.36, tough: 0 },
   [M.SPRINGMOSS]: { name: "springmoss", kind: KIND.SOLID, density: 9, cols: ["#45e07a", "#36cf6c", "#62f092", "#2bb85e"], burn: 0.2, life: 40, left: M.ASH, tough: 0, glow: [0.02, 0.1, 0.04] },
   [M.COAL]: { name: "coal", kind: KIND.SOLID, density: 9, cols: ["#2a2632", "#1f1c27", "#35303e", "#17141d"], burn: 0.04, life: 900, left: M.ASH, tough: 0.4 },

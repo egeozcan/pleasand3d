@@ -128,7 +128,7 @@ export class Actors {
   }
   private cloud(b: Boxes, x: number, y: number, z: number, r: number, dark: number, t: number, id: number) {
     const g = 0.95 - dark * 0.55, n = r > 15 ? 46 : 20;
-    for (let k = 0; k < n; k++) { const a = k * 2.4 + id, d = Math.sqrt(k / n) * r, s = (r > 15 ? 7 : 4.6) * (1.15 - 0.6 * (k / n)); b.box(x + Math.cos(a) * d, y + Math.sin(k * 3.7 + t * 0.4) * 0.5 + (1 - k / n) * 2, z + Math.sin(a) * d * 0.75, s, s * 0.62, s, g, g, g * 1.06, 0.86); }
+    for (let k = 0; k < n; k++) { const a = k * 2.4 + id, d = Math.sqrt(k / n) * r, s = (r > 15 ? 7 : 4.6) * (1.15 - 0.6 * (k / n)); b.box(x + Math.cos(a) * d, y + Math.sin(k * 3.7 + t * 0.4) * 0.5 + (1 - k / n) * 2, z + Math.sin(a) * d * 0.75, s, s * 0.62, s, g, g, g * 1.06, 1.06); }
   }
 
   /* a frame of everything */
@@ -163,8 +163,12 @@ export class Actors {
       if (s.kind === "mill" && s.once && s.built > s.cells.length * 0.8) this.sails(b, s, t);
       if (s.beds && s.once && s.built > s.cells.length * 0.8 && Math.random() < dt * (night || v.winter > 0.4 ? 3 : 0.7)) { const c = turnBack(s); this.smoke(c[0], s.y + 13, c[1], 1, 0.9, [0.5, 0.48, 0.55], 1.8); }
       if (!s.done && s.fails < 6) {
-        /* what is still to come, as a ghost of itself */
-        const n = s.cells.length, stride = Math.max(1, Math.floor((n - s.next) / 420)); for (let k = s.next, q = 0; k < n && q < 420; k += stride, q++) { const m = s.mats[k]; if (m === M.EMPTY || m === M.DIRT) continue; const i = s.cells[k]; if (w.m[i] === m) continue; const p = v.xyz(i); if (((p[0] + p[1] + p[2]) & 1) && stride === 1) continue; b.box(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, 0.3, 0.3, 0.3, 0.4, 0.72, 1.0, 0.55); }
+        /* marked out with stakes and string, and the next few voxels shown where they will go */
+        if (!s.once && s.kind !== "jetty") {
+          const X1 = s.x + s.w, Z1 = s.z + s.d, Y = s.y + 1; for (const [a, c] of [[s.x, s.z], [X1, s.z], [s.x, Z1], [X1, Z1]]) { b.box(a, Y + 0.9, c, 0.34, 2.2, 0.34, ...(WOODC as unknown as [number, number, number])); b.box(a, Y + 2.2, c, 0.5, 0.4, 0.5, 0.88, 0.24, 0.2); }
+          b.box((s.x + X1) / 2, Y + 1.5, s.z, s.w, 0.1, 0.1, 1, 0.95, 0.8, 1.2); b.box((s.x + X1) / 2, Y + 1.5, Z1, s.w, 0.1, 0.1, 1, 0.95, 0.8, 1.2); b.box(s.x, Y + 1.5, (s.z + Z1) / 2, 0.1, 0.1, s.d, 1, 0.95, 0.8, 1.2); b.box(X1, Y + 1.5, (s.z + Z1) / 2, 0.1, 0.1, s.d, 1, 0.95, 0.8, 1.2);
+        }
+        const pulse = 0.34 + Math.sin(t * 4) * 0.07; for (let k = s.next, q = 0; k < s.cells.length && q < 26; k++) { const m = s.mats[k], i = s.cells[k]; if (m === M.EMPTY || m === M.DIRT || w.m[i] === m) continue; q++; const p = v.xyz(i); b.box(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, pulse, pulse, pulse, 0.45, 0.8, 1.0, 1.7); }
       }
     }
     if (v.vent && v.vent.warn > 0 && Math.random() < 0.6) this.smoke(v.vent.x, v.vent.y, v.vent.z, 1, 2, [0.2, 0.17, 0.2], 5);
@@ -179,7 +183,7 @@ export class Actors {
       const p = this.p[k]; p.t += dt;
       if (p.t > p.life) { this.p[k] = this.p[this.p.length - 1]; this.p.pop(); continue; }
       p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.g > 2) { p.vx *= 1 - dt * 0.8; p.vz *= 1 - dt * 0.8; if (p.y > 0 && p.y < H && w.get(p.x | 0, p.y | 0, p.z | 0) && !p.glow) { p.vy *= -0.3; p.y += 0.2; } }
-      const q = p.t / p.life, s = Math.max(0.02, (p.s + p.grow * p.t) * (p.a < 1 ? 1 : 1 - q * q)), a = p.a < 1 ? p.a * (1 - q) : 1 + p.glow * (1 - q * 0.6);
+      const q = p.t / p.life, s = Math.max(0.02, (p.s + p.grow * p.t) * (p.a < 1 ? Math.min(1, q * 8 + 0.3) * (1 - q ** 3) : 1 - q * q)), a = p.a < 1 ? 1 + p.glow * (1 - q) : 1 + p.glow * (1 - q * 0.6);
       bits.box(p.x, p.y, p.z, s, s, s, p.c[0], p.c[1], p.c[2], a);
     }
   }

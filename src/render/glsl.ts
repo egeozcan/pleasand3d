@@ -10,6 +10,7 @@ uniform sampler3D uLight;
 uniform sampler2D uShadow;
 uniform mat4 uShadowMat;
 uniform float uShadowOn;
+uniform vec3 uFocus;
 const vec3 BOX = vec3(${W}.0, ${H}.0, ${D}.0);
 float hash1(float n){ return fract(sin(n)*43758.5453); }
 float hash3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
@@ -24,6 +25,7 @@ float shadowAt(vec3 p, vec3 n){
   vec3 c = s.xyz*.5+.5;
   if (c.x<0.||c.y<0.||c.x>1.||c.y>1.||c.z>1.) return 1.;
   vec2 px = 1./vec2(textureSize(uShadow,0));
+  if (uShadowOn < .9) return step(c.z-.0009, texture(uShadow, c.xy).r);
   float a = 0.;
   for (int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) a += step(c.z-.0009, texture(uShadow, c.xy+vec2(x,y)*px*1.25).r);
   return a/9.;
@@ -36,7 +38,8 @@ vec4 glowAt(vec3 p, vec3 n){
 vec3 skyLight(vec3 n){
   float u = n.y*.5+.5;
   vec3 low = mix(uSkyLow, uMist, .5)*.55;
-  return mix(low, mix(uSkyMid,uSkyTop,.55), u) ;
+  vec3 c = mix(low, mix(uSkyMid,uSkyTop,.55), u);
+  return mix(c, vec3(dot(c,vec3(.35,.45,.2))), .28);
 }
 vec3 lit(vec3 albedo, vec3 p, vec3 n, float ao, float wrap){
   vec4 g = glowAt(p, n);
@@ -44,7 +47,7 @@ vec3 lit(vec3 albedo, vec3 p, vec3 n, float ao, float wrap){
   float sky = mix(1., clamp(g.a*1.15+.08,0.,1.), edge);
   float d = clamp((dot(n,uSun)+wrap)/(1.+wrap),0.,1.);
   float sh = d>0. ? shadowAt(p,n) : 0.;
-  vec3 l = uSunCol*d*sh*.62 + skyLight(n)*sky*mix(ao,1.,.08)*(.62+.5*uNight) + vec3(.012,.011,.024);
+  vec3 l = uSunCol*d*sh*.62 + skyLight(n)*sky*mix(ao,1.,.08)*(.76+.42*uNight) + vec3(.012,.011,.024);
   l += g.rgb*(.35+.65*ao)*1.25*edge;
   l += vec3(1.,.96,.85)*uFlash*exp(-distance(p,uFlashPos)*.02)*uFlashOn*(.4+.6*ao);
   return albedo*l;

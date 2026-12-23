@@ -1,1 +1,42 @@
-# pleasand3d
+# PLEASAND 3D
+
+A falling sand game with peasants in it, now with a behind. The 3D sequel to [Pleasand](https://github.com/egeozcan/pleasand).
+
+You are the hand in the sky above a small valley made of 1.3 million voxels, and all of them can pour, pile up, burn, melt, freeze, dissolve or explode. A few peasants live there. They have names, wishes, opinions about sand, and very little sense.
+
+- **Pour and build.** Sand, water, honey, oil, lava, acid, gunpowder, springmoss, wood, stone and more. Thirty-five tools, unlocked with stars.
+- **Look after them.** They chop, build houses, farm, fish, get cold in winter and have ideas once something puts one in their heads.
+- **Grant wishes.** Fill the pond, find the goat, get somebody to the island (a bridge is polite, throwing is quicker).
+- **Weather trouble.** Lava from the hill, thunderstorms, falling stars and hard frosts.
+- **Work up to THE GOLDEN DUCK.** Or play in the sandbox with every tool and no wishes.
+
+## Playing
+
+| | |
+|---|---|
+| left button | use the tool; with the hand, grab and throw, or drag the ground to move |
+| right button | turn the view |
+| wheel | zoom, or lift what you are carrying |
+| WASD, Q E, R F | move, turn, tilt |
+| SPACE | lift what you are carrying |
+| 1 to 0, [ ] | tools, brush size |
+| TAB, B, P, M | next wish, the book, pause, sound |
+| touch | one finger uses the tool, two turn and pinch |
+
+The valley saves itself in the browser. It needs WebGL 2. The picture adjusts itself to the machine; `?q=low`, `?q=medium` or `?q=high` fixes it.
+
+## Building it
+
+```sh
+npm ci
+npm run dev     # a local server
+npm test        # the sand, the village and the wishes, without a screen
+npm run build   # type-checks, then writes dist/
+```
+
+Every push to `main` is tested, built and deployed to GitHub Pages by `.github/workflows/pages.yml`.
+
+- `src/sim`: the voxels: materials, the falling sand, the valley's shape
+- `src/game`: the village: walking, jobs, plans, ideas, wishes, troubles
+- `src/render`: the picture, written on three.js with its own shaders
+- `src/ui`: the hand, the tools, the interface and the sound

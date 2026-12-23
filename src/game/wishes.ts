@@ -78,12 +78,11 @@ export class Wishes {
     const v = this.v, [vx, vz] = v.land.village;
     const on = (k: string): Wish["check"] => (n, w) => { if (n && n.k === k) w.have++; };
     const self = (id: string) => this.open.find(w => w.id === id);
-    let pond0 = -1;
     const L: Maker[] = [
       { id: "look", ready: () => true, make: () => ({ who: "FIRST THINGS FIRST", folk: -1, title: "Look around", text: "This is your valley. Drag with the right mouse button (or two fingers) to turn it, and scroll (or pinch) to get closer.", hint: "WASD and Q, E work as well.", need: 100, where: () => null, check: () => { const w = self("look"); if (w) w.have = Math.min(100, this.looked * 100); } }) },
       { id: "fire", ready: () => this.granted.includes("look"), make: () => ({ title: "Light the campfire", text: "“Anybody got a light?” Take the MATCH and touch the logs in the middle of the village.", hint: "Pick the match from the bar at the bottom, then click the logs.", need: 1, tool: "match", where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 5, h.z + 3.5]; }, check: () => { const w = self("fire"); if (w && v.hearth().lit) w.have = 1; } }) },
       { id: "lift", ready: () => this.granted.includes("fire"), make: () => { const f = this.who()!; return { who: f?.name, folk: f?.id, title: "The view from up there", text: `“I'd like to see my house from the sky.” Pick ${f?.name ?? "somebody"} up with the HAND, and lift.`, hint: "Hold the mouse button down on them, move the mouse up, and let go when you like. They bounce.", need: 1, tool: "hand" as ToolId, check: n => { if (n && n.k === "lifted" && n.f?.id === self("lift")?.folk && n.n > 9) self("lift")!.have = 1; } }; } },
-      { id: "pond", ready: () => this.granted.includes("fire"), make: () => ({ who: "THREE DUCKS", folk: -1, title: "The pond is dry", text: "“Quack.” (They would like it filled.) Pour WATER into the hollow beside the village.", hint: "Hold the button down over the hollow. A bigger brush pours faster.", need: 70, tool: "water", where: () => [v.pond[0], v.pond[1] + 5, v.pond[2]], check: () => { const w = self("pond"); if (!w || v.tick % 10) return; const n = this.wetIn(v.pond[0], v.pond[1], v.pond[2], 7); if (pond0 < 0) pond0 = n; w.have = clamp(n - pond0, 0, 70); } }) },
+      { id: "pond", ready: () => this.granted.includes("fire"), make: () => ({ who: "THREE DUCKS", folk: -1, title: "The pond is dry", text: "“Quack.” (They would like it filled.) Pour WATER into the hollow beside the village.", hint: "Hold the button down over the hollow. A bigger brush pours faster.", need: 70, tool: "water", where: () => [v.pond[0], v.pond[1] + 5, v.pond[2]], check: () => { const w = self("pond"); if (!w || v.tick % 10) return; const n = this.wetIn(v.pond[0], v.pond[1], v.pond[2], 7); if (this.pond0 < 0) this.pond0 = n; w.have = clamp(n - this.pond0, 0, 70); } }) },
       { id: "trees", ready: () => this.granted.includes("pond"), make: () => ({ title: "Somewhere to sit", text: "“It could do with some shade.” Scatter SEEDS on open ground, then water them. Grow three trees.", hint: "Seeds need a little gap from other trees, and just a splash of water.", need: 3, stars: 2, tool: "seed", check: on("tree") }) },
       { id: "island", ready: () => this.granted.includes("lift"), make: () => { const f = this.who()!; if (f) f.islander = true; const [ix, iz] = v.land.island; return { who: f?.name, folk: f?.id, title: "The island", text: `${f?.name ?? "Somebody"} has always wanted a picnic on the island in the lake, but can't stand wet socks. Get them across.`, hint: "Build a WOOD bridge, heap up sand, or just throw them. There is no wrong way.", need: 1, stars: 2, tool: "wood" as ToolId, where: () => { const y = v.w.ground(ix, iz); return [ix + 0.5, y + 12, iz + 0.5]; }, check: () => { const w = self("island"); if (!w || v.tick % 12) return; let q = v.folk.find(p => p.id === w.folk); if (!q) { q = this.who(); if (q) { w.folk = q.id; w.who = q.name; q.islander = true; } return; } q.islander = true; const d = Math.hypot(q.x - ix, q.z - iz); if (d < 8 && q.mode === "ground" && q.y > LAKE_Y) { w.have = 1; q.joy = 100; } else if (v.tick % 90 === 0 && q.mode === "ground" && !q.stun) this.across(q, ix, iz); } }; } },
       { id: "goat", ready: () => this.granted.includes("trees") || this.granted.includes("island"), make: () => { const f = this.who()!; return { who: f?.name, folk: f?.id, title: "Anyone seen my goat?", text: "“I miss my goat.” It is up on the tall rock at the back of the valley. Nobody knows how. Bring it home.", hint: "Pick the goat up with the HAND and carry it (or lob it) to the campfire.", need: 1, stars: 2, tool: "hand" as ToolId, where: () => [v.goat.x, v.goat.y + 6, v.goat.z], check: () => { const w = self("goat"); if (w && v.goat.home) w.have = 1; } }; } },
@@ -112,7 +111,15 @@ export class Wishes {
     void vx; void vz;
     return L;
   }
-  private gold0 = 0;
+  private gold0 = 0; private pond0 = -1;
+  /* the wishes hold on to all sorts of things, so what is kept is only which they were, and how far along */
+  keep() { return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0,
+    open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
+  restore(d: ReturnType<Wishes["keep"]>) {
+    const { open, ...rest } = d; Object.assign(this, rest); this.open = [];
+    for (const o of open) { const m = this.makers.find(q => q.id === o.id); if (!m) continue; const f = this.v.folk.find(q => q.id === o.folk) ?? (o.folk === -1 ? undefined : this.who()); if (o.id === "goat" && this.v.goat.home) continue; this.add({ ...m.make(), who: o.who, text: o.text, have: o.have, folk: o.folk }, o.id, f); const w = this.open[this.open.length - 1]; w.born = o.born; if (f && o.folk !== -1) { w.folk = f.id; w.who = f.name; } }
+    this.bag.length = 0;
+  }
   private wetIn(x: number, y: number, z: number, r: number) { let n = 0; for (let dy = -6; dy <= 2; dy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { const c = this.v.w.get(x + dx, y + dy, z + dz); if (c === M.WATER || c === M.ICE) n++; } return n; }
   goldOpen() { const m = this.v.w.m; let n = 0; for (let y = 1; y < 58; y++) for (let z = 1; z < D - 1; z++) { let i = at(1, y, z); for (let x = 1; x < W - 1; x++, i++) if (m[i] === M.GOLD && (m[i + 1] === 0 || m[i - 1] === 0 || m[i + W + 2] === 0 || m[i - W - 2] === 0 || m[i + (W + 2) * (D + 2)] === 0)) n++; } return n; }
   /* off to the island, if there is a dry way */
@@ -125,7 +132,7 @@ export class Wishes {
   step() {
     const v = this.v;
     if (!this.gold0 || (v.tick < 300 && v.tick % 30 === 0)) this.gold0 = this.goldOpen();
-    if (v.tick % 60 === 0 && v.tick > 300 && !this.found.has("gold") && this.goldOpen() > this.gold0 + 2) v.note("goldseen");
+    if (v.tick % 60 === 0 && v.tick > 300 && !this.found.has("gold") && (v.seenOf.dug || v.seenOf.boom || v.seenOf.meteor || v.seenOf.stone) && this.goldOpen() > this.gold0 + 2) v.note("goldseen");
     for (const n of v.notes) {
       for (const w of this.open) if (!w.done) w.check(n, w);
       for (const d of DISCOVERIES) if (d.on === n.k && !this.found.has(d.id) && (!d.min || n.n >= d.min) && !(d.id === "steam" && v.tick < 300) && !(d.id === "tree" && v.tick < 5)) {
@@ -144,14 +151,14 @@ export class Wishes {
         const f = v.folk.find(q => q.id === w.folk); if (f && f.mode === "ground" && f.job !== "sleep") { v.drop(f); f.job = "cheer"; f.joy = 100; v.say(f, "ooh", true); if (w.id !== "island") f.islander = false; }
       } else if (w.over?.()) { this.open.splice(k, 1); this.bag.push({ k: "newwish", s: "" }); }
     }
-    if (--this.cool <= 0 && this.open.filter(w => !w.trouble && !w.done).length < 3 && v.folk.length) {
+    if (!this.sandbox && --this.cool <= 0 && this.open.filter(w => !w.trouble && !w.done).length < 3 && v.folk.length) {
       const scripted = this.makers.find(m => !this.granted.includes(m.id) && !this.open.some(w => w.id === m.id) && !/2$/.test(m.id) && m.ready());
       const rest = this.makers.filter(m => /2$/.test(m.id) && !this.open.some(w => w.id === m.id) && this.granted.slice(-2).every(g => g !== m.id) && m.ready());
       const m = scripted ?? (this.open.length < 2 && rest.length ? pick(rest) : null);
       if (m) { const q = m.make(), f = q.folk === -1 ? undefined : v.folk.find(p => p.id === q.folk) ?? this.who(); this.add(q.folk === -1 ? { ...q } : { ...q, who: f?.name, folk: f?.id }, m.id, f); }
       this.cool = TPS * (this.stars < 4 ? 1 : 5);
     }
-    this.trouble();
+    if (!this.sandbox) this.trouble();
     let l = 0; for (const [n] of Wishes.LEVELS) if (v.folk.length >= n) l++;
     if (l > this.level) { this.level = l; if (l > 2) { this.bag.push({ k: "level", s: this.rank }); this.star(1); } }
     if (v.ideas.has("rockets") && v.hour > 0.8 && v.hour < 0.86 && v.tick % 200 === 0 && v.folk.length) { const [x, z] = v.land.village; v.rocket(x + rnd(-12, 12), z + rnd(-14, 4)); }

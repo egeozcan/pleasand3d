@@ -1,19 +1,99 @@
 import * as THREE from "three";
-import { World } from "./sim/world.ts"; import { generate } from "./sim/gen.ts"; import { Engine } from "./render/engine.ts";
-const q = new URLSearchParams(location.search);
-const c = document.createElement("canvas"); document.body.append(c); c.style.cssText = "position:fixed;inset:0;width:100%;height:100%"; document.body.style.margin = "0";
-const e = new Engine(c), w = new World(); generate(w, +(q.get("seed") ?? 7));
-(window as any).G = { e, w, hour: +(q.get("h") ?? 0.72), yaw: +(q.get("yaw") ?? 0.45), pitch: +(q.get("pitch") ?? 0.34), dist: +(q.get("dist") ?? 190), n: 0 , tx: +(q.get("tx") ?? 72), tz: +(q.get("tz") ?? 74), ty: +(q.get("ty") ?? 22), snow:+(q.get("snow")??0), aut:+(q.get("aut")??0)};
-const G = (window as any).G; e.setQuality((q.get("q") as any) ?? "high");
-e.light.scanAll(w);
-function frame(t: number) {
-  requestAnimationFrame(frame); G.n++;
-  w.step(); w.events.length = 0;
-  e.boxes.begin(); e.bits.begin();
-  for (let k = 0; k < w.nb; k++) e.bits.box(w.bx[k], w.by[k], w.bz[k], .8, .8, .8, .8, .6, .3);
-  const f = new THREE.Vector3(G.tx, G.ty, G.tz);
-  e.cam.position.set(f.x + Math.sin(G.yaw) * Math.cos(G.pitch) * G.dist, f.y + Math.sin(G.pitch) * G.dist, f.z + Math.cos(G.yaw) * Math.cos(G.pitch) * G.dist); e.cam.lookAt(f);
-  e.resize(innerWidth, innerHeight, devicePixelRatio); e.u.uSnow.value = G.snow; e.u.uAutumn.value = G.aut;
-  e.remesh(w, f, 100); e.render(t / 1000, G.hour, 0, 0);
+import { Engine, type Quality } from "./render/engine.ts";
+import { Actors } from "./render/actors.ts";
+import { TPS, Valley } from "./game/valley.ts";
+import { Wishes } from "./game/wishes.ts";
+import { Hand } from "./ui/hand.ts";
+import { UI, type Settings } from "./ui/ui.ts";
+import { ambience, level, play, sleepAudio, vol, wake } from "./ui/audio.ts";
+import { hasSave, load, save } from "./save.ts";
+import { clamp, smooth } from "./sim/util.ts";
+import { M } from "./sim/mats.ts";
+import { NCH } from "./sim/world.ts";
+
+const q = new URLSearchParams(location.search), canvas = document.querySelector<HTMLCanvasElement>("#view")!, hud = document.querySelector<HTMLElement>("#hud")!;
+const settings: Settings = { sfx: 0.8, music: 0.6, quality: "auto", bubbles: true };
+try { Object.assign(settings, JSON.parse(localStorage.getItem("pleasand3d") ?? "{}")); } catch { /* as it was */ }
+if (q.get("q")) settings.quality = q.get("q")!;
+
+let engine: Engine;
+try { engine = new Engine(canvas); } catch (e) { hud.innerHTML = `<div class="sheet"><div class="card box" style="padding:20px;text-align:center"><h2>This needs WebGL 2</h2><p>Your browser would not give the valley anything to be drawn with. Try another browser, or turn hardware acceleration on.</p></div></div>`; throw e; }
+/* drawn by the processor, or by something with better things to do? then start small */
+const info = engine.gl.getContext().getExtension("WEBGL_debug_renderer_info"), gpu = info ? String(engine.gl.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL)) : "", soft = /swiftshader|llvmpipe|software|basic render/i.test(gpu), small = matchMedia("(pointer: coarse)").matches;
+/* (a raw frame may be this long and still count as time gone by) */
+let auto: Quality = soft ? "low" : small ? "medium" : "high";
+
+const actors = new Actors(), hand = new Hand(engine.cam, canvas, actors);
+let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0;
+
+function use(nv: Valley, nw: Wishes) {
+  v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; v.w.dirty.fill(1);
+  engine.light.scanAll(v.w); for (let k = 0; k < 40; k++) engine.light.spread();
 }
-requestAnimationFrame(frame);
+const host = {
+  v: null as unknown as Valley, wishes: null as unknown as Wishes, hand, settings, speed: 1, hasSave,
+  setSpeed(n: number) { speed = host.speed = n; },
+  applySettings() {
+    vol.sfx = settings.sfx; vol.music = settings.music; level(); const w = settings.quality === "auto" ? auto : (settings.quality as Quality); if (engine.quality !== w || settings.quality !== "auto") engine.scale = 1; if (soft && settings.quality === "auto") engine.scale = 0.62; if (engine.quality !== w) engine.setQuality(w);
+    try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
+  },
+  async start(kind: "new" | "continue" | "sandbox") {
+    wake(); play("tool");
+    if (kind === "continue") { const s = await load(); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
+    use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin();
+  },
+  async quit() { await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
+};
+const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
+function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = clock; lead = 0; ui.show(true); }
+
+{ const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0)); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
+const ui = new UI(host, hud, engine.cam); ui.title(); host.applySettings();
+for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => wake(), { capture: true });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing) save(v, wishes, view()); sleepAudio(); } else wake(); });
+addEventListener("pagehide", () => { if (playing) save(v, wishes, view()); });
+
+const CUE: Record<string, string> = { place: "place", chop: "chop", timber: "timber", pick: "pick", thud: "thud", splash: "splash", steam: "steam", boing: "boing", idea: "idea", feathers: "feathers", fanfare: "fanfare", bigboom: "bigboom", nuke: "nuke", firework: "firework", store: "store", reap: "reap", pluck: "eat", eat: "eat", yelp: "scream", peck: "eat", munch: "eat", quack: "quack", peep: "peep", bleat: "bleat", ghost: "ghost", bell: "bell", alarm: "alarm", whoosh: "whoosh", whistle: "whistle", bolt: "bolt", rumble: "rumble", chute: "chute", hammer: "place" };
+const EV: Record<string, string> = { boom: "boom", steam: "steam", obsidian: "sizzle", bloom: "bloom", moss: "bloom", tree: "tree", pop: "pop", splash: "drip", ignite: "sizzle", gasflash: "boom", thermite: "sizzle", glass: "glass", zap: "bolt" };
+const flashAt = (x: number, y: number, z: number, n: number) => { const u = engine.u; u.uFlash.value = Math.max(u.uFlash.value as number, n); (u.uFlashPos.value as THREE.Vector3).set(x, y, z); };
+
+function turn() {
+  if (playing) hand.turnOf();
+  v.step();
+  for (const e of v.w.events) { actors.event(e, engine.light); const s = EV[e.t]; if (s && (e.t === "boom" || e.t === "tree" || e.t === "zap" || Math.random() < 0.2)) hand.sfx(s, e, e.n); if (e.t === "boom") flashAt(e.x, e.y + 3, e.z, Math.min(5, e.n * 0.45)); }
+  v.w.events.length = 0;
+  for (const c of v.cues) { actors.cue(c, engine.light); const s = CUE[c.t]; if (s && playing) hand.sfx(s, c, c.t === "yelp" ? 420 : c.n); if (c.t === "bolt") flashAt(c.x, c.y + 14, c.z, 5); if (c.t === "bigboom") flashAt(c.x, c.y + 4, c.z, 6); if (c.t === "nuke") { flashAt(c.x, c.y + 20, c.z, 26); lead = 1; } if (c.t === "firework") flashAt(c.x, c.y, c.z, 0.9); }
+  v.cues.length = 0;
+  if (playing) wishes.step(); else { v.notes.length = 0; }
+}
+const bolts: { x: number; y: number; z: number; t: number }[] = [];
+const step0 = Actors.prototype.cue; actors.cue = function (c, l) { if (c.t === "bolt") bolts.push({ x: c.x, y: c.y, z: c.z, t: 0.32 }); step0.call(this, c, l); };
+
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const raw = Math.min(0.4, (now - last) / 1000); last = now; if (raw <= 0) return; const dt = Math.min(0.1, raw); clock += dt; hand.frameMs += (raw * 1000 - hand.frameMs) * 0.2;
+  /* is the picture keeping up? if not, less of it */
+  fps += (1 / raw - fps) * 0.05; if (settings.quality === "auto" && clock > 4 && !document.hidden) { slowFor = fps < 34 ? slowFor + raw : Math.max(0, slowFor - raw * 2); if (slowFor > 2.5) { slowFor = 0; if (engine.scale > 0.8 && engine.quality !== "high") engine.scale = 0.75; else if (engine.quality !== "low") { auto = engine.quality === "high" ? "medium" : "low"; engine.setQuality(auto); engine.scale = 1; } else engine.scale = Math.max(0.45, engine.scale * 0.8); fps = 60; } }
+  if (!playing) hand.tyaw += dt * 0.035;
+  hand.look(dt); if (playing) hand.aim();
+  const busy = playing && ui.sheet ? 0 : playing ? speed : 1; acc += raw * TPS * busy; const t0 = performance.now(); let n = 0; while (acc >= 1) { turn(); acc--; n++; if (performance.now() - t0 > (soft ? 60 : 22) || n > 12) { acc = Math.min(acc, 1); break; } }
+  /* the hand keeps working when the world is stopped */
+  if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
+  const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
+  e.boxes.begin(); e.bits.begin();
+  const L = e.light; L.windows = v.night ? 1 : 0.15; L.scan(w, e.frame % NCH);
+  actors.draw(e.boxes, e.bits, v, al, clock, busy ? dt * Math.min(2, busy) : 0, L, e.cam.position); if (playing) hand.draw(e.boxes, e.bits, clock, al);
+  for (let k = bolts.length - 1; k >= 0; k--) { const b = bolts[k]; b.t -= dt; if (b.t < 0) { bolts.splice(k, 1); continue; } let x = b.x, z = b.z, s = Math.floor(b.x * 7 + b.z * 13 + Math.floor(b.t * 20) * 91); for (let y = b.y; y < 76; y += 2) { s = (s * 16807 + 11) % 2147483647; x += ((s % 100) / 100 - 0.5) * 2.4; z += (((s >> 8) % 100) / 100 - 0.5) * 2.4; e.bits.box(x, y + 1, z, 0.55, 2.3, 0.55, 0.8, 0.88, 1, 7); if (s % 9 === 0) for (let q = 1; q < 6; q++) e.bits.box(x + q * 1.2, y - q * 1.1, z + (s % 2 ? q : -q) * 0.7, 0.3, 1.5, 0.3, 0.7, 0.8, 1, 4); } }
+  const u = e.u; u.uSnow.value = v.winter; (u.uFocus.value as THREE.Vector3).copy(hand.f); u.uAutumn.value = v.autumn; (u.uWet.value as number) += ((w.raining ? 1 : 0) - (u.uWet.value as number)) * dt * 0.4; (u.uFlash.value as number) *= Math.exp(-dt * 7);
+  e.fade = clamp((u.uFlash.value as number) - 9, 0, 9) / 14; e.resize(innerWidth, innerHeight, devicePixelRatio);
+  e.remesh(w, hand.f, e.frame < 3 ? 900 : soft ? 14 : 6); e.render(clock, v.hour, v.gloom, v.winter);
+  ui.frame(dt, al); ui.tick(dt);
+  if (playing && clock - savedAt > 40) { savedAt = clock; save(v, wishes, view()); }
+}
+requestAnimationFrame(t => { last = t; frame(t + 1); });
+setInterval(() => {
+  if (!v) return; const f = hand.f, near = (x: number, z: number, r: number) => clamp(1 - Math.hypot(x - f.x, z - f.z) / r, 0, 1) * clamp(1.4 - hand.dist / 130, 0.1, 1), h = v.hearth();
+  ambience({ night: 1 - smooth(0.2, 0.3, v.hour) + smooth(0.78, 0.86, v.hour), winter: v.winter, rain: v.clouds.some(c => c.kind !== "snow") && v.winter < 0.5 ? 1 : 0, fire: h?.lit ? near(h.x, h.z, 40) : 0, water: near(v.land.lake[0], v.land.lake[1], 50), high: smooth(60, 200, hand.dist), danger: playing && wishes.open.some(o => o.trouble && !o.done) });
+}, 120);
+/* for looking under the lid */
+Object.assign(window, { PLEASAND: { get v() { return v; }, get wishes() { return wishes; }, hand, engine, ui, host, settings, actors, step: (k: number) => { for (let i = 0; i < k; i++) turn(); }, get fps() { return fps; } } });
