@@ -5,10 +5,11 @@ A falling sand game with peasants in it, now with a behind. The 3D sequel to [Pl
 You are the hand in the sky above a small valley made of 1.3 million voxels, and all of them can pour, pile up, burn, melt, freeze, dissolve or explode. A few peasants live there. They have names, wishes, opinions about sand, and very little sense.
 
 - **Pour and build.** Sand, water, honey, oil, lava, acid, gunpowder, springmoss, wood, stone and more. Thirty-five tools, unlocked with stars.
-- **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left (or two of them), and most people go for that first. Click a building to have it mended first, or taken down.
+- **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left (or two of them), and most people go for that first. Click a building to have it mended first, or taken down. Click the number of people for the whole list: who does what, and who has a trade.
 - **Look after them.** They chop, build, farm, fish, get cold in winter and have ideas once something puts one in their heads.
 - **Grant wishes.** Fill the pond, find the goat, get somebody to the island (a bridge is polite, throwing is quicker).
 - **Weather trouble.** Lava from the hill, thunderstorms, falling stars, hard frosts and a very large duck. Save the village and there is a party. Do nothing and houses fall, and somebody leaves by rocket. Every house with a hole in it is counted, by name.
+- **See it coming.** The next trouble is announced, with a list of what would help: a guard, a wall at the striped posts, lanterns, a pile of wood. Two of those in place are worth a star, and so is telling it to come now.
 - **Build something they would never think of.** A bath on stilts, a lighthouse, a road up the tall rock, a roof over the campfire.
 - **Look up.** Balloons drift over now and then with a parcel underneath. Cut it down.
 - **Work up to THE GOLDEN DUCK.** After that, somebody looks up, and wants a rocket.

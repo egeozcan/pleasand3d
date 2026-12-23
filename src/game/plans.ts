@@ -192,7 +192,7 @@ export function duck(): Plan {
   }
   p.fill(c - 2, 15, 11, c + 2, 15, 12, M.TILE); p.fill(c - 1, 16, 11, c + 1, 16, 12, M.TILE);
   for (const x of [c - 2, c + 2]) p.put(x, 17, 10, M.COAL);
-  const q = done(p, 13, 13, 20, [6, 14]); q.wood = 0; return q;
+  const q = done(p, 13, 13, 20, [6, 14]); return q;
 }
 
 /* turn a plan's cell to face one of four ways, about its own corner */

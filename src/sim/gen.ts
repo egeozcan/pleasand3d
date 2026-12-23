@@ -1,15 +1,19 @@
 /* the lie of the land: a mountain with a spring in it, a meadow for the village, a lake with an island, a mesa nobody
-   can climb, dunes, and ore under all of it. */
+   can climb, dunes, and ore under all of it. no two of them alike: the lake may be round or long or full of islets, the
+   mountain may have a friend, or a flat top, or a dent in it, and half the time it is all the other way round. */
 
-import { World, W, D, H, at } from "./world.ts";
+import { World, W, D, H, at, xOf } from "./world.ts";
 import { M } from "./mats.ts";
 import { clamp, fbm2, lerp, mulberry, noise2, noise3, smooth } from "./util.ts";
 
 export const LAKE_Y = 18;
 export interface Land {
   seed: number; village: [number, number]; lake: [number, number]; island: [number, number]; mesa: [number, number];
-  peak: [number, number]; spring: [number, number, number]; cave: [number, number, number]; dunes: [number, number];
+  peak: [number, number]; spring: [number, number, number]; cave: [number, number, number]; dunes: [number, number]; name?: string;
 }
+/* what sort of valley a seed has in it */
+export function sort(seed: number) { const q = mulberry(seed * 7 + 13); q(); return { flip: q() < 0.5, lake: Math.floor(q() * 3), hill: Math.floor(q() * 4), wood: Math.floor(q() * 4), name: q() }; }
+const LAKES = [["Round", "Still", "Duck"], ["Long", "Crooked", "Eel"], ["Scattered", "Hundred Isle", "Stepping Stone"]], HILLS = ["by the hill", "under two hills", "by the flat hill", "by the hollow hill"], WOODS = ["", "in blossom", "among the pines", ""];
 
 export function generate(w: World, seed: number): Land {
   const r = mulberry(seed), j = (n: number) => Math.round((r() - 0.5) * 2 * n), s = seed & 1023;
@@ -17,6 +21,8 @@ export function generate(w: World, seed: number): Land {
     seed, village: [50 + j(2), 86 + j(2)], lake: [103 + j(3), 90 + j(3)], island: [107 + j(3), 91 + j(3)], mesa: [118 + j(3), 30 + j(3)],
     peak: [32 + j(4), 26 + j(3)], spring: [0, 0, 0], cave: [0, 0, 0], dunes: [22, 128],
   };
+  const kind = sort(seed), nm = LAKES[kind.lake]; land.name = `${nm[Math.floor(kind.name * nm.length)]} Water, ${WOODS[kind.wood] || HILLS[kind.hill]}`;
+  const pal: [number, number] = [land.peak[0] + 35, land.peak[1] - 7], islets: [number, number, number][] = kind.lake === 2 ? [[90, 74, 5], [88, 104, 4.4], [122, 100, 5], [119, 78, 4], [101, 112, 4]] : [];
   const hs = new Float32Array(W * D), rock = new Float32Array(W * D), sandy = new Float32Array(W * D);
   const creek: [number, number][] = [[land.peak[0] + 14, land.peak[1] + 13], [62, 50], [71, 58], [77, 71], [86, 80]];
   const creekAt = (x: number, z: number) => {
@@ -37,19 +43,22 @@ export function generate(w: World, seed: number): Land {
     /* the mountain */
     const p = Math.hypot(x - land.peak[0], z - land.peak[1]) + (fbm2(x / 12, z / 12, s + 9) - 0.5) * 16;
     const ridge = 1 - Math.abs(noise2(x / 13, z / 13, s + 4) * 2 - 1);
-    const up = smooth(40, 3, p);
-    let mh = up * 27 + up * ridge * 8;
+    /* (its little brother, if it has one) */
+    const p2 = kind.hill === 1 ? Math.hypot(x - pal[0], z - pal[1]) + (fbm2(x / 10, z / 10, s + 19) - 0.5) * 12 : 99, up = Math.max(smooth(40, 3, p), smooth(24, 2, p2) * 0.74);
+    let mh = up * 27 + up * ridge * 8; if (kind.hill === 2) mh = mh > 21 ? 21 + (mh - 21) * 0.12 : mh; else if (kind.hill === 3) mh = mh * 1.08 - smooth(10, 3, p) * 9;
     mh = lerp(mh, Math.floor(mh / 3.4) * 3.4, 0.55);
     h += mh;
     rock[k] = up > 0.24 ? up + ridge * 0.15 : 0;
     /* the lake */
-    const l = Math.hypot((x - land.lake[0]) / 31, (z - land.lake[1]) / 27) + (fbm2(x / 15, z / 15, s + 21) - 0.5) * 0.35;
+    const l = Math.hypot((x - land.lake[0] - (kind.lake === 1 ? Math.sin(z / 13 + s) * 5 : 0)) / (kind.lake === 1 ? 25 : 31), (z - land.lake[1]) / (kind.lake === 1 ? 42 : 27)) + (fbm2(x / 15, z / 15, s + 21) - 0.5) * 0.35;
     h = lerp(h, 9.5 + n2 * 2, smooth(1.12, 0.55, l));
     sandy[k] = smooth(1.42, 1.05, l) * (h < 22 ? 1 : 0.4);
     /* its island */
     const isl = Math.hypot(x - land.island[0], z - land.island[1]) + (n2 - 0.5) * 3;
-    h = Math.max(h, lerp(8, 23.4, smooth(11, 4.5, isl)));
-    if (isl < 6) sandy[k] = 0;
+    /* (with a beach all round it, that anybody can walk up) */
+    if (isl < 19) h = Math.max(h, isl < 10 ? lerp(LAKE_Y - 0.4, 22.6, smooth(10, 2.5, isl)) : lerp(LAKE_Y - 0.4, 8, (isl - 10) / 9));
+    if (isl < 11) sandy[k] = 0;
+    for (const [ax, az, R] of islets) { const q = Math.hypot(x - ax, z - az) + (n2 - 0.5) * 3; if (q < R + 9) { h = Math.max(h, q < R ? lerp(LAKE_Y - 0.2, 20.6, smooth(R, 1, q)) : lerp(LAKE_Y - 0.2, 9, (q - R) / 9)); if (q < R + 1) sandy[k] = 0; } }
     /* the mesa: straight up, flat on top */
     const me = Math.hypot(x - land.mesa[0], (z - land.mesa[1]) * 1.1) + (noise2(x / 5, z / 5, s + 77) - 0.5) * 3.2;
     if (me < 12) { h = Math.max(h, lerp(h, 40 + (n2 - 0.5), smooth(10, 7.4, me))); if (me < 10.4) rock[k] = me < 6.6 ? -1 : 1; }
@@ -140,9 +149,10 @@ export function generate(w: World, seed: number): Land {
     spots.push([x, z]);
     w.plantTree(x, y + 1, z, kind, true, 0.85 + r() * 0.35);
   };
-  tryTree(land.island[0], land.island[1], 2, 6);
-  for (let k = 0; k < 260 && spots.length < 34; k++) { const x = r() * W, z = r() * 70; tryTree(x, z, noise2(x / 20, z / 20, s + 90) > 0.36 ? 1 : 0, 7.5); }
-  for (let k = 0; k < 200 && spots.length < 50; k++) { const x = r() * W, z = 50 + r() * 94; tryTree(x, z, r() < 0.22 ? 2 : 0, 10); }
+  tryTree(land.island[0], land.island[1], kind.wood === 1 ? 0 : kind.wood === 2 ? 1 : 2, 6); for (const [x, z] of islets) tryTree(x, z, kind.wood === 2 ? 1 : 2, 5);
+  const pines = [0.36, 0.62, 0.1, 0.36][kind.wood], pink = [0.22, 0.8, 0.06, 0.22][kind.wood];
+  for (let k = 0; k < 260 && spots.length < 34; k++) { const x = r() * W, z = r() * 70, q = noise2(x / 20, z / 20, s + 90) > pines; tryTree(x, z, q ? 1 : kind.wood === 1 ? 2 : 0, 7.5); }
+  for (let k = 0; k < 200 && spots.length < 50; k++) { const x = r() * W, z = 50 + r() * 94, q = r(); tryTree(x, z, q < pink ? 2 : kind.wood === 2 ? (q < 0.7 ? 1 : 0) : 0, 10); }
   /* grass, flowers, reeds, a few berries */
   for (let k = 0; k < 5200; k++) {
     const x = (r() * W) | 0, z = (r() * D) | 0, y = w.ground(x, z), c = w.get(x, y, z);
@@ -159,10 +169,18 @@ export function generate(w: World, seed: number): Land {
     const a = r() * 6.28, d = 21 + r() * 15, x = (land.village[0] + Math.cos(a) * d) | 0, z = (land.village[1] + Math.sin(a) * d) | 0, y = w.ground(x, z);
     if (w.get(x, y, z) === M.TURF && w.get(x, y + 1, z) !== M.WATER && w.get(x, y + 1, z) !== M.WOOD) { bush(w, x, y + 1, z); n++; }
   }
+  if (kind.flip) mirror(w, land);
   w.dirty.fill(1); w.wake.fill(1); w.events.length = 0;
   return land;
 }
 
+/* the same again, seen in a looking-glass */
+function mirror(w: World, land: Land) {
+  const swap = (p: number[]) => { p[0] = W - 1 - p[0]; };
+  for (const A of [w.m, w.a, w.s]) for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) { const i = at(0, y, z); A.subarray(i, i + W).reverse(); }
+  for (const t of w.trees) { t.x = W - 1 - t.x; t.cells = t.cells.map(i => { const x = xOf(i); return i - x + (W - 1 - x); }); }
+  for (const p of [land.village, land.lake, land.island, land.mesa, land.peak, land.spring, land.cave, land.dunes]) swap(p);
+}
 export function bush(w: World, x: number, y: number, z: number) {
   for (let dy = 0; dy < 3; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
     if (Math.hypot(dx, dy * 1.1, dz) > 2.1 || w.get(x + dx, y + dy, z + dz) === M.WATER) continue;

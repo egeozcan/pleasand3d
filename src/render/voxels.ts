@@ -54,7 +54,9 @@ void main(){
   float pk = abs(a0.z-${M.FLOWER}.)<.5 ? floor(min(3.99, hash2(floor(cell.xz/11.+vnoise(cell.xz*.13)*1.4))*4.)) : mod(sh,4.);
   vec4 pal = texelFetch(uPal, ivec2(int(pk), int(a0.z)), 0);
   /* the ground is there to be stood on, not looked at: earth, grass and sand keep closer to one colour, so that whoever stands on them can be seen */
-  float calm = a0.z==${M.SAND}. ? .72 : a0.z==${M.TURF}. ? .5 : a0.z==${M.DIRT}. ? .4 : 0.;
+  float calm = a0.z==${M.SAND}. ? .72 : a0.z==${M.TURF}. ? .5 : a0.z==${M.DIRT}. ? .4 : a0.z==${M.SNOW}. ? .8 : a0.z==${M.RUBBLE}. ? .72 : a0.z==${M.ASH}. ? .8 : 0.;
+  /* and from far away nobody sees a single stone: the further off, the more everything keeps to its own colour */
+  if (a0.z!=${M.FLOWER}.) calm = max(calm, smoothstep(55.,190.,distance(cell,uEye))*.8);
   if (calm>0.) { vec3 av = vec3(0.); for (int k=0;k<4;k++) av += texelFetch(uPal, ivec2(k, int(a0.z)), 0).rgb*.25; pal.rgb = mix(pal.rgb, av, calm); }
   vCol = pal.rgb*(1.+(fract(sh*.137)-.5)*.14*(1.-calm));
   vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;
@@ -74,7 +76,7 @@ const FRAG = /* glsl */ `
 ${COMMON}
 flat in vec4 vLand;
 in vec3 vP; in vec2 vUV; flat in vec3 vN; flat in vec4 vAO; flat in vec3 vCol; flat in float vMat; flat in float vSky; flat in float vX; flat in vec3 vCell; flat in vec3 vGlow;
-uniform vec3 uEye; uniform vec4 uPeek;
+uniform vec3 uEye; uniform vec4 uPeek; uniform float uNear;
 out vec4 o;
 #define IS(m) (abs(vMat-m)<.5)
 void main(){
@@ -85,9 +87,15 @@ void main(){
     if (r < .285*max(1.,L*t*.75+3.)*smoothstep(.92,.8,t)*smoothstep(125.,105.,L)) discard;
   }
   /* a roof that hides what somebody is wishing about has a window in it */
-  if (uPeek.w > .01 && (IS(${M.THATCH}.)||(IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.))||IS(${M.PLANK}.)||IS(${M.WOOD}.)||IS(${M.BRICK}.)||(IS(${M.PLASTER}.)||IS(${M.OCHRE}.)||IS(${M.BLUSH}.))||IS(${M.WINDOW}.)||IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.))) {
+  bool wall = (IS(${M.THATCH}.)||(IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.))||IS(${M.PLANK}.)||IS(${M.WOOD}.)||IS(${M.BRICK}.)||(IS(${M.PLASTER}.)||IS(${M.OCHRE}.)||IS(${M.BLUSH}.))||IS(${M.WINDOW}.)||IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.));
+  if (uPeek.w > .01 && wall) {
     vec3 a = uPeek.xyz-uEye; float L = length(a), t = dot(mid,a)/(L*L);
     if (t < 1.-5./L && length(mid-a*t) < (1.6+3.7*t)*uPeek.w) discard;
+  }
+  /* and so does a tower that has got in the way of everything */
+  if (uNear > .01 && wall) {
+    vec3 a = uFocus-uEye; float L = length(a), t = dot(mid,a)/(L*L);
+    if (t < .6 && length(mid-a*t) < .55*max(1.,L*t+6.)*uNear) discard;
   }
   /* and whatever is right up against the eye is not worth looking at */
   if (dot(mid,mid) < 121.) discard;

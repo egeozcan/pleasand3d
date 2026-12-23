@@ -6,7 +6,7 @@ import { FLOOR, HURTS, LIQUID, M } from "../sim/mats.ts";
 export const TALL = 5;
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DY = [0, 1, -1, 2, -2, -3, -4, -5, -6, -7, -8];
 
-export interface PathOpts { max?: number; dry?: boolean; near?: number; partial?: boolean; }
+export interface PathOpts { max?: number; dry?: boolean; near?: number; partial?: boolean; /* wet toes are all right, wet knees are not */ toes?: boolean; }
 
 export class Nav {
   w: World;
@@ -73,7 +73,7 @@ export class Nav {
         for (let q = 0; q < 11; q++) {
           const dy = DY[q], st = this.stand(nx, y + dy, nz);
           if (!st) continue;
-          if (st > 1 && o.dry) break;
+          if (st > 1 && o.dry && !(o.toes && st === 2 && !LIQUID[m[at(nx, y + dy + 1, nz)]])) break;
           if (dy > 0 && FLOOR[m[i + (TALL - 1 + dy) * YS]]) break;
           const j = at(nx, y + dy, nz);
           if (shut[j] === run) break;

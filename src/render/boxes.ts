@@ -32,8 +32,10 @@ void main(){
     o = vec4(vCol.rgb*(e>.5?1.4:.6)*(-a),1.); return;
   }
   if (a < 1.) { vec2 g = mod(floor(gl_FragCoord.xy),4.); float d = fract(dot(g,vec2(.5,.25))+dot(floor(g*.5),vec2(.125,.0625))+.03); if (d>a) discard; }
+  /* (the neighbours step aside when the eye goes through them) */
+  float next = length(max(abs(vP.xz-BOX.xz*.5)-BOX.xz*.5,0.)); if (next > 5.) { vec2 g = mod(floor(gl_FragCoord.xy),4.); float d = fract(dot(g,vec2(.5,.25))+dot(floor(g*.5),vec2(.125,.0625))+.03); if (d > smoothstep(34.,80.,distance(vP,uEye))) discard; }
   /* (it snows on the neighbours, too) */
-  vec3 k_ = vCol.rgb; if (uSnow > 0. && vN.y > .5 && length(max(abs(vP.xz-BOX.xz*.5)-BOX.xz*.5,0.)) > 5.) k_ = mix(k_, vec3(.56,.64,.82), uSnow*.85);
+  vec3 k_ = vCol.rgb; if (uSnow > 0. && vN.y > .5 && next > 5.) k_ = mix(k_, vec3(.56,.64,.82), uSnow*.85);
   vec3 c = lit(k_, vP, vN, .8+.2*smoothstep(-.5,.5,vL.y), .12) + vCol.rgb*max(0.,a-1.);
   o = vec4(haze(c,vP,uEye),1.);
 }`;

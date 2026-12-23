@@ -40,7 +40,7 @@ const host = {
   async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry") {
     wake(); play("tool"); if (kind === "retry") { const s = await load("before"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } kind = "new"; }
     if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
-    use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin();
+    use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
   },
   async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
 };
@@ -89,12 +89,12 @@ function frame(now: number) {
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
   e.boxes.begin(); e.bits.begin(); e.veil.begin(); actors.veil = e.veil; actors.look = hand.f;
-  { const p = playing ? wishes.open.find(o => o.trouble && !o.done && !o.verdict && o.posts) : null; actors.posts = p ? p.posts!() : []; }
+  { const p = playing ? wishes.open.find(o => o.trouble && !o.done && !o.verdict && o.posts) ?? wishes.open.find(o => o.id === "island" && !o.done && o.posts) : null; actors.posts = p ? p.posts!() : playing && ui.ahead >= 0 ? wishes.line(ui.ahead)?.gaps ?? [] : []; }
   actors.glint = playing && wishes.open.some(o => o.id === "gold" && !o.done) ? wishes.glint : null;
   const L = e.light; L.windows = v.night ? 1 : 0.15; L.scan(w, e.frame % NCH);
   actors.draw(e.boxes, e.bits, v, al, clock, busy ? dt * Math.min(2, busy) : 0, L, e.cam.position); if (playing) hand.draw(e.boxes, e.bits, clock, al);
   for (let k = bolts.length - 1; k >= 0; k--) { const b = bolts[k]; b.t -= dt; if (b.t < 0) { bolts.splice(k, 1); continue; } let x = b.x, z = b.z, s = Math.floor(b.x * 7 + b.z * 13 + Math.floor(b.t * 20) * 91); for (let y = b.y; y < 76; y += 2) { s = (s * 16807 + 11) % 2147483647; x += ((s % 100) / 100 - 0.5) * 2.4; z += (((s >> 8) % 100) / 100 - 0.5) * 2.4; e.bits.box(x, y + 1, z, 0.55, 2.3, 0.55, 0.8, 0.88, 1, 7); if (s % 9 === 0) for (let q = 1; q < 6; q++) e.bits.box(x + q * 1.2, y - q * 1.1, z + (s % 2 ? q : -q) * 0.7, 0.3, 1.5, 0.3, 0.7, 0.8, 1, 4); } }
-  const u = e.u; u.uSnow.value = v.winter; (u.uFocus.value as THREE.Vector3).copy(hand.f); { const R = u.uRay.value as THREE.Vector3, q = hand.inside || hand.down ? hand.hit : null; if (q) R.set(q.x + 0.5, q.y + 0.5, q.z + 0.5).sub(e.cam.position).normalize(); else R.set(0, 0, 0); } (u.uPeek.value as THREE.Vector4).copy(hand.peek); u.uAutumn.value = v.autumn; (u.uWet.value as number) += ((w.raining ? 1 : 0) - (u.uWet.value as number)) * dt * 0.4; (u.uFlash.value as number) *= Math.exp(-dt * 7);
+  const u = e.u; u.uSnow.value = v.winter; (u.uFocus.value as THREE.Vector3).copy(hand.f); { const R = u.uRay.value as THREE.Vector3, q = hand.inside || hand.down ? hand.hit : null; if (q) R.set(q.x + 0.5, q.y + 0.5, q.z + 0.5).sub(e.cam.position).normalize(); else R.set(0, 0, 0); } (u.uPeek.value as THREE.Vector4).copy(hand.peek); u.uNear.value = playing ? hand.near : 0; u.uAutumn.value = v.autumn; (u.uWet.value as number) += ((w.raining ? 1 : 0) - (u.uWet.value as number)) * dt * 0.4; (u.uFlash.value as number) *= Math.exp(-dt * 7);
   e.fade = clamp((u.uFlash.value as number) - 9, 0, 9) / 14; e.resize(innerWidth, innerHeight, devicePixelRatio);
   lids(clock); e.remesh(w, hand.f, e.frame < 3 ? 900 : soft ? 14 : 6); e.render(clock, v.hour, v.gloom, v.winter);
   ui.frame(dt, al); ui.tick(dt);

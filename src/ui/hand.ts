@@ -46,8 +46,10 @@ export class Hand {
     addEventListener("keydown", e => { if ((e.target as HTMLElement).tagName !== "INPUT") this.keys.add(e.code); }); addEventListener("keyup", e => this.keys.delete(e.code)); addEventListener("blur", () => { this.keys.clear(); this.release(true); });
   }
   setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
-  zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 17, 215); const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q; }
-  turn(dx: number, dy: number) { this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, 0.09, 1.45); const q = Math.abs(dx) + Math.abs(dy); this.wishes.looked += q * 0.7; this.wishes.turned += q; }
+  zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 17, 215); this.tpitch = Math.max(this.tpitch, this.low()); const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q; }
+  /* close by, the eye may lie in the grass. from far off it stays up, or all it would see is the edge of the world */
+  private low() { return 0.09 + 0.42 * clamp((this.tdist - 60) / 110, 0, 1); }
+  turn(dx: number, dy: number) { this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, this.low(), 1.45); const q = Math.abs(dx) + Math.abs(dy); this.wishes.looked += q * 0.7; this.wishes.turned += q; }
   pan(dx: number, dy: number) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tf.x += -dx * c - dy * s; this.tf.z += dx * s - dy * c; this.follow = 0; this.flight = null; this.sky = 0;
     this.tf.x = clamp(this.tf.x, -6, W + 6); this.tf.z = clamp(this.tf.z, -6, D + 6); this.wishes.looked += (Math.abs(dx) + Math.abs(dy)) * 0.006;
@@ -121,6 +123,13 @@ export class Hand {
     p.w = clamp(p.w + (this.hidden ? dt * 4 : -dt * 3), 0, 1);
   }
   private hidden = false;
+  /* something large, right in front of the eye: how far it has got out of the way */
+  near = 0; private inWay = false;
+  private looming(dt: number) {
+    if (this.peekT > 0.14) { const e = this.cam.position, f = this.f, L = Math.hypot(f.x - e.x, f.y + 3 - e.y, f.z - e.z); let n = 0; for (let t = 6; t < L * 0.56; t += 0.9) { const k = t / L, X = Math.floor(e.x + (f.x - e.x) * k), Y = Math.floor(e.y + (f.y + 3 - e.y) * k), Z = Math.floor(e.z + (f.z - e.z) * k); if (!this.v.w.inside(X, Y, Z)) continue; const m = this.v.w.get(X, Y, Z); if (this.wall(m) && m !== M.LEAF && m !== M.PINE && m !== M.BLOSSOM) n++; } this.inWay = n > 0; }
+    this.near = clamp(this.near + (this.inWay && this.on ? dt * 3 : -dt * 1.5), 0, 1);
+  }
+  private loomed(x: number, y: number, z: number) { const e = this.cam.position, f = this.f, ax = f.x - e.x, ay = f.y - e.y, az = f.z - e.z, L = Math.hypot(ax, ay, az), px = x + 0.5 - e.x, py = y + 0.5 - e.y, pz = z + 0.5 - e.z, t = (px * ax + py * ay + pz * az) / (L * L); return t < 0.6 && Math.hypot(px - ax * t, py - ay * t, pz - az * t) < 0.55 * Math.max(1, L * t + 6) * this.near; }
   /* the campfire is what the match is for, when somebody has asked: near enough will do, and nobody's roof goes up by mistake */
   private logs(o: THREE.Vector3, d: THREE.Vector3): Hit | null {
     const h = this.v.hearth(), w = this.v.w; if (h.lit || !this.wishes.open.some(q => !q.done && (q.id === "fire" || q.id.startsWith("winter")))) return null;
@@ -143,7 +152,7 @@ export class Hand {
     let px = x, py = y, pz = z, nx = 0, ny = side === 1 || side < 0 ? 1 : 0, nz = 0; if (side === 0) nx = -sx; if (side === 2) nz = -sz;
     for (let k = 0; k < 620; k++) {
       const m = this.v.w.get(x, y, z);
-      if (m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
+      if (m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z)) && !(this.near > 0.5 && this.wall(m) && this.loomed(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
       px = x; py = y; pz = z; nx = ny = nz = 0;
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += inv[0]; nx = -sx; } else if (ty < tz) { y += sy; t = ty; ty += inv[1]; ny = -sy; } else { z += sz; t = tz; tz += inv[2]; nz = -sz; }
       if (t > end || x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return null;
@@ -165,7 +174,7 @@ export class Hand {
   /* ---- pressing, holding, letting go ---- */
   private press() {
     if (!this.on || this.orbit) return; this.aim();
-    this.down = true; this.downAt = performance.now(); this.last = null; this.strokeFrom = null; this.rest = null; this.cool = 0; this.pressT = 0; this.fling = []; this.px = this.mx; this.py = this.my; this.pressSite = this.tool === "hand" && !this.placing ? this.over_ : null; this.stroke_ = [];
+    this.down = true; this.downAt = performance.now(); this.last = null; this.strokeFrom = null; this.rest = null; this.strayed = false; this.cool = 0; this.pressT = 0; this.fling = []; this.px = this.mx; this.py = this.my; this.pressSite = this.tool === "hand" && !this.placing ? this.over_ : null; this.stroke_ = [];
     if (this.placing) { this.strokeFrom = null; if (!this.touch) this.put(); return; }
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
@@ -273,7 +282,10 @@ export class Hand {
   private asked = "";
   /* the building under the pointer, if it is one that can be talked about */
   over_: Site | null = null; onSite: (s: Site) => void = () => {};
-  private siteAt(h: Hit | null) { if (!h) return null; for (const s of this.v.sites) if (s.kind !== "hearth" && h.x >= s.x - 1 && h.x <= s.x + s.w && h.z >= s.z - 1 && h.z <= s.z + s.d && h.y >= s.y && h.y <= s.y + s.h + 3 && (h.y > s.y || !s.once || s.kind === "farm" || s.kind === "jetty")) return s; return null; }
+  private siteAt(h: Hit | null, o?: THREE.Vector3, d?: THREE.Vector3) {
+    /* one that is still only stakes and string: anywhere inside the string will do */
+    if (o && d && Math.abs(d.y) > 0.02) for (const s of this.v.sites) { if (s.once || s.kind === "hearth") continue; for (const Y of [s.y + 1, s.y + 4]) { const t = (Y - o.y) / d.y, x = o.x + d.x * t, z = o.z + d.z * t; if (t > 0 && t < (h?.t ?? 400) + 12 && x > s.x - 1.5 && x < s.x + s.w + 1.5 && z > s.z - 1.5 && z < s.z + s.d + 1.5) return s; } }
+    if (!h) return null; for (const s of this.v.sites) if (s.kind !== "hearth" && h.x >= s.x - 1 && h.x <= s.x + s.w && h.z >= s.z - 1 && h.z <= s.z + s.d && h.y >= s.y && h.y <= s.y + s.h + 3 && (h.y > s.y || !s.once || s.kind === "farm" || s.kind === "jetty")) return s; return null; }
   aim() {
     this.over_ = null;
     if (!this.inside) { this.hit = null; this.prey = null; return; }
@@ -286,7 +298,7 @@ export class Hand {
     /* (a storm hangs over everybody's heads: take hold of that first) */
     if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s && (s.kind === "storm" || this.wanted < 0 || (this.prey.b as Folk).id !== this.wanted)) this.prey = null; }
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
-    if (this.tool === "hand" && !this.prey && !this.overCloud && !this.scoop.length) this.over_ = this.siteAt(this.hit);
+    if (this.tool === "hand" && !this.prey && !this.overCloud && !this.scoop.length) this.over_ = this.siteAt(this.hit, o, d);
   }
   private guess0(b: Body) { this.held = { b, kind: "goat" }; const was = performance.now(); if (this.upT > was - 400) this.guess(); if (this.arc) this.arc.id = b.id; this.held = null; }
   /* once a turn of the world */
@@ -400,16 +412,17 @@ export class Hand {
     if (st > 0) { s.stone += st; this.wishes.bag.push({ k: "gain", s: "stone", n: st, x: d.x, y: d.y, z: d.z }); this.v.note("stone", d.x, d.y, d.z, st); } if (wd > 0) { s.wood += wd; this.wishes.bag.push({ k: "gain", s: "wood", n: wd, x: d.x, y: d.y + 2, z: d.z }); }
   }
   /* boards and stones go down level with where the stroke began, so a drag across the water is a bridge */
+  private strayed = false;
   private paint(h: Hit, m: number) {
     const w = this.v.w, { o, d } = this.ray(); if (!this.strokeFrom) return; const [fx, base, fz] = this.strokeFrom, now = performance.now(), L = this.last, A = this.rest;
     let x: number, z: number;
     /* a pointer that has not stirred stays over the same spot, however high the stack under it has grown */
-    if (L && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 7 && Math.abs(this.yaw - A.yaw) < 0.02) { x = L[0]; z = L[2]; for (let q = 0; q < 2 && now - A.t > 700 && this.strokeY < H - 2; q++) { this.lay(x, this.strokeY, z, h, m); this.strokeY++; A.t += 250; } }
+    if (L && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 7 && Math.abs(this.yaw - A.yaw) < 0.02) { x = L[0]; z = L[2]; for (let q = 0; q < 2 && !this.strayed && now - A.t > 700 && this.strokeY < H - 2; q++) { this.lay(x, this.strokeY, z, h, m); this.strokeY++; A.t += 250; } }
     else {
       /* on the move again: back down to the level the stroke began on, so that a bridge is a bridge */
       this.strokeY = base; this.rest = { mx: this.mx, my: this.my, t: now, yaw: this.yaw }; x = h.px; z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0) { x = Math.floor(o.x + d.x * t); z = Math.floor(o.z + d.z * t); } if (Math.hypot(x - fx, z - fz) > 80) return;
       if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) { if (Math.abs(x - fx) > Math.abs(z - fz)) z = fz; else x = fx; }
-      x = clamp(x, 0, W - 1); z = clamp(z, 0, D - 1);
+      x = clamp(x, 0, W - 1); z = clamp(z, 0, D - 1); /* (a drag is a drag, however slow: only a hand that never went anywhere builds upwards) */ if (Math.hypot(x - fx, z - fz) >= 2) this.strayed = true;
     }
     this.lay(x, this.strokeY, z, h, m);
   }
@@ -472,7 +485,7 @@ export class Hand {
     /* never inside a hill */
     const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
     if (s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
-    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt);
+    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
   }
   /* the ring on the ground, the plumb line, what is in the hand */
   draw(b: Boxes, bits: Boxes, t: number, al: number) {
@@ -496,7 +509,7 @@ export class Hand {
     if (this.over_ && !this.down) { const s = this.over_; for (const [a, c] of [[s.x - 0.6, s.z - 0.6], [s.x + s.w + 0.6, s.z - 0.6], [s.x - 0.6, s.z + s.d + 0.6], [s.x + s.w + 0.6, s.z + s.d + 0.6]]) { const g = Math.max(s.y, w.ground(clamp(a | 0, 0, W - 1), clamp(c | 0, 0, D - 1), clamp(s.y + 4, 1, H - 1))) + 1; b.box(a, g + 0.7, c, 0.36, 1.5, 0.36, 1, 0.86, 0.3, 1.8); } }
     const h = this.hit; if (!h || (this.touch && !this.down)) return; const T = TOOL[this.tool]; if (T.how === "hand") { if (this.loose(h.m)) this.ring(b, h.px + 0.5, h.py + 0.1, h.pz + 0.5, 1.4 + this.size * 0.3, t, [1, 1, 1], h); return; }
     if (T.how === "paint") {
-      const r = Math.floor(this.size * 0.7 + 0.2), Y = this.down && this.strokeFrom ? this.strokeY + (this.rest && performance.now() - this.rest.t > 120 ? 1 : 0) : LIQUID[h.m] ? h.y : h.py, c = rgb(DEF[T.mat!].cols[0]); let X = h.px, Z = h.pz; if (this.down && this.last) { X = this.last[0]; Z = this.last[2]; }
+      const r = Math.floor(this.size * 0.7 + 0.2), Y = this.down && this.strokeFrom ? this.strokeY + (this.rest && !this.strayed && performance.now() - this.rest.t > 120 ? 1 : 0) : LIQUID[h.m] ? h.y : h.py, c = rgb(DEF[T.mat!].cols[0]); let X = h.px, Z = h.pz; if (this.down && this.last) { X = this.last[0]; Z = this.last[2]; }
       for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) if (Math.abs(p) === r || Math.abs(q) === r) b.box(X + p + 0.5, Y + 0.5, Z + q + 0.5, 0.86, 0.86, 0.86, c[0] * 1.4, c[1] * 1.4, c[2] * 1.4, 0.62);
       /* how high is it? a plumb line at each corner, and a ring where they touch */
       let g = Math.min(H - 1, Y - 2); while (g > 0 && ((!FLOOR[w.get(X, g, Z)] && !LIQUID[w.get(X, g, Z)]) || w.get(X, g, Z) === T.mat)) g--; this.height = Math.max(0, Y - g - 1); this.over = LIQUID[w.get(X, g, Z)] ? "water" : "ground";

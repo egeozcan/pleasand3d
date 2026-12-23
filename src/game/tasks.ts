@@ -82,7 +82,8 @@ export function think(v: Valley, f: Folk): Task {
   /* work, most pressing first, but not all on the same thing */
   const pop = v.folk.length, busy = (k: string) => v.folk.filter(q => q.job === k).length;
   const sites = v.sites.filter(s => !s.done && s.fails < 6 && s.workers < (s.urgent ? 7 : s.ruin ? 4 : 3) && can(v, s));
-  const need = { wood: 6, stone: 0, gold: 0 };
+  /* (and in autumn somebody remembers what winter was like) */
+  const need = { wood: v.season === "autumn" || v.season === "winter" ? 26 : 6, stone: 0, gold: 0 };
   for (const s of v.sites) if (!s.done) { const k = 1 - s.built / s.cells.length; need.wood += Math.ceil(s.wood * k); need.stone += Math.ceil(s.stone * k); need.gold += Math.ceil(s.gold * k); }
   const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && w.warmth > -0.2 && farmWork(v, s) > 5);
   const jobs: [number, () => Task, Trade?][] = [], own = (t: Trade) => trade === t;
