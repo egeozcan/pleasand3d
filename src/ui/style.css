@@ -40,7 +40,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #dock { pointer-events: none; } #dock > * { pointer-events: auto; }
 #tip { pointer-events: none !important; padding: 6px 13px; text-align: center; max-width: 660px; } #tip b { color: var(--gold); font-weight: 400; font-size: 1.16em; } #tip span { color: #a9d8ff; }
 #bar { display: flex; align-items: stretch; max-width: 100%; }
-#tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 6px; max-width: min(1010px, 100vw - 180px); }
+#tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 6px; max-width: min(1010px, 100vw - 100px); } #tools.many { max-width: min(940px, 100vw - 100px); gap: 3px; } #tools.many .tool { width: 43px; height: 43px; } #tools.many .tool .px { width: 32px; height: 32px; }
 .tool { width: 50px; height: 50px; background: #241a3a; border: 2px solid #3a2d5c; display: grid; place-items: center; position: relative; transition: transform .08s; }
 .tool .px { width: 36px; height: 36px; } .tool:hover { border-color: var(--hi); transform: translateY(-3px); background: #30244c; } .tool.on { border-color: var(--gold); background: #4d3a1a; box-shadow: 0 0 0 2px var(--gold), 0 0 22px rgba(255, 210, 63, .35); }
 .tool .key { position: absolute; left: 3px; top: 0; font-size: .72em; color: var(--dim); text-shadow: 0 1px 0 #000; } .tool.want::after { content: ""; position: absolute; inset: -6px; border: 3px solid #a9d8ff; animation: pulse 1s infinite; pointer-events: none; }
@@ -75,7 +75,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @media (max-width: 760px), (max-height: 520px) {
   :root { --fs: 16px; } #top { left: 6px; right: 6px; top: 6px; gap: 5px; flex-wrap: wrap; } #town { padding: 4px 7px; } #town .name { display: none; } #when { padding: 4px 7px; } #when .dial { width: 104px; } #speed button, .sq { width: 38px; height: 38px; }
   #wishes { left: 6px; top: 96px; width: min(236px, 62vw); gap: 6px; } .wish { padding: 6px 8px; } #news { top: 100px; right: 6px; width: 34vw; } #news div:not(:last-child) { display: none; }
-  #dock { bottom: 6px; left: 0; right: 0; } #bar { max-width: calc(100% - 12px); } #tools { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; max-width: none; touch-action: pan-x; scrollbar-width: none; } .tool { width: 48px; height: 48px; flex: none; } #tip { font-size: .92em; max-width: calc(100% - 20px); } #toasts { top: auto; bottom: 176px; width: 92vw; } .toast { padding: 6px 12px; } .toast .px { width: 32px; height: 32px; } .toast ~ .toast { display: none; } .wish.small ~ .wish.small { display: none; } #stars .bar { width: 100px; }
+  #tools.many { max-width: none; } #dock { bottom: 6px; left: 0; right: 0; } #bar { max-width: calc(100% - 12px); } #tools { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; max-width: none; touch-action: pan-x; scrollbar-width: none; } .tool { width: 48px; height: 48px; flex: none; } #tip { font-size: .92em; max-width: calc(100% - 20px); } #toasts { top: auto; bottom: 176px; width: 92vw; } .toast { padding: 6px 12px; } .toast .px { width: 32px; height: 32px; } .toast ~ .toast { display: none; } .wish.small ~ .wish.small { display: none; } #stars .bar { width: 100px; }
 }
 @media (max-height: 520px) { #wishes { top: 56px; } .wish p.hint { display: none; } #top { flex-wrap: nowrap; } #stars { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01s !important; } }

@@ -33,6 +33,13 @@ export class Actors {
   burst(x: number, y: number, z: number, n: number, v: number, life: number, s: number, c: ArrayLike<number> | ArrayLike<number>[], glow = 0, g = 14) {
     for (let k = 0; k < n; k++) { const a = Math.random() * TAU, u = Math.random() * 2 - 1, r = Math.sqrt(1 - u * u), q = v * (0.4 + Math.random() * 0.6); this.puff(x, y, z, Math.cos(a) * r * q, Math.abs(u) * q, Math.sin(a) * r * q, life * (0.6 + Math.random() * 0.6), s * (0.6 + Math.random() * 0.7), Array.isArray(c) && typeof c[0] !== "number" ? pick(c as ArrayLike<number>[]) : (c as ArrayLike<number>), glow, g); }
   }
+  /* a rolling cloud of many small lumps, hot at the heart, spreading and then rising */
+  billow(x: number, y: number, z: number, n: number, R: number, s: number, dark: number, up: number) {
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * TAU, u = Math.random() * 1.5 - 0.5, r = Math.sqrt(Math.max(0, 1 - u * u)), q = Math.cbrt(Math.random()) * R, sh = dark * rnd(0.75, 1.5), hot = Math.random() < 0.3 * (1 - q / R) + 0.06;
+      this.puff(x + Math.cos(a) * r * q, y + u * q, z + Math.sin(a) * r * q, Math.cos(a) * r * q * 0.55, Math.max(0, u) * q * 0.4 + up * rnd(0.5, 1.3), Math.sin(a) * r * q * 0.55, rnd(0.9, 2.5), s * rnd(0.45, 1.15), hot ? pick(HOT) : [sh, sh * 0.94, sh * 1.08], hot ? 1.8 : 0, -0.3, s * 0.32, 0.7);
+    }
+  }
   smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(1, 2.4), s * rnd(0.5, 1), c, 0, -0.4, 0.9, 0.7); }
 
   folk(b: Boxes, v: Valley, f: Folk, al: number, t: number, near: boolean) {
@@ -203,7 +210,7 @@ export class Actors {
       case "feathers": this.burst(x, y + 1, z, 30, 4, 2, 0.4, WHITE, 0, 1.4); break;
       case "fanfare": for (let k = 0; k < 70 * n; k++) this.puff(x + rnd(-5, 5), y + rnd(-2, 3), z + rnd(-5, 5), rnd(-4, 4), rnd(4, 11), rnd(-4, 4), rnd(1.4, 2.6), 0.42, pick([rgb("#ff6f91"), rgb("#ffd23f"), rgb("#62d0ff"), rgb("#7ee07a")]), 0.5, 8); break;
       case "bigboom": this.burst(x, y, z, 90, 22, 1.4, 1.2, HOT, 2.6, 16); this.smoke(x, y + 2, z, 40, 6, [0.22, 0.2, 0.24], 7); light.add(clamp(x, 0, W - 1), clamp(y, 0, H - 1), clamp(z, 0, D - 1), 40, 24, 9); break;
-      case "nuke": for (let k = 0; k < 380; k++) { const a = Math.random() * TAU, r = rnd(0, 12); this.puff(x + Math.cos(a) * r, y + rnd(0, 6), z + Math.sin(a) * r, Math.cos(a) * rnd(1, 7), rnd(8, 34), Math.sin(a) * rnd(1, 7), rnd(2, 5), rnd(3, 7), pick(HOT), 2.8, 2, 0.6); } this.smoke(x, y + 14, z, 160, 20, [0.26, 0.22, 0.24], 11); light.add(clamp(x, 0, W - 1), clamp(y + 6, 0, H - 1), clamp(z, 0, D - 1), 200, 130, 60); break;
+      case "nuke": for (let k = 0; k < 380; k++) { const a = Math.random() * TAU, r = rnd(0, 12); this.puff(x + Math.cos(a) * r, y + rnd(0, 6), z + Math.sin(a) * r, Math.cos(a) * rnd(1, 7), rnd(8, 34), Math.sin(a) * rnd(1, 7), rnd(1.2, 3), rnd(1.4, 3.4), pick(HOT), 2.4, 2, 0.4); } this.billow(x, y + 5, z, 260, 15, 3, 0.3, 5); this.billow(x, y + 17, z, 380, 19, 3.8, 0.34, 11); light.add(clamp(x, 0, W - 1), clamp(y + 6, 0, H - 1), clamp(z, 0, D - 1), 200, 130, 60); break;
       case "firework": {
         const hue = n, f = (o: number) => [Math.max(0.05, Math.cos((hue + o) * TAU) * 0.5 + 0.5), Math.max(0.05, Math.cos((hue + o + 0.33) * TAU) * 0.5 + 0.5), Math.max(0.05, Math.cos((hue + o + 0.66) * TAU) * 0.5 + 0.5)], c1 = f(0), c2 = f(0.18), kind = irnd(3);
         for (let k = 0; k < 190; k++) { const u = Math.random() * 2 - 1, a = Math.random() * TAU, r = Math.sqrt(1 - u * u), q = kind === 0 ? rnd(15, 18) : kind === 1 ? (k % 2 ? 17 : 9) : rnd(5, 19); this.puff(x, y, z, Math.cos(a) * r * q, u * q, Math.sin(a) * r * q, rnd(1.4, 2.5), rnd(0.45, 0.8), k % 2 ? c1 : c2, 4, 4.5); }
@@ -220,7 +227,7 @@ export class Actors {
   event(e: { t: string; x: number; y: number; z: number; n: number; mat: number }, light: LightBox) {
     const { x, y, z } = e;
     switch (e.t) {
-      case "boom": this.burst(x, y, z, Math.min(110, 20 + e.n * 8), 7 + e.n * 1.5, 0.9, 0.4 + e.n * 0.07, HOT, 2.6, 12); this.smoke(x, y + 1, z, Math.min(36, 6 + e.n * 3), e.n * 0.7, [0.24, 0.22, 0.27], 5); light.add(x, clamp(y, 0, H - 1), z, 14 + e.n * 3, 8 + e.n * 1.6, 3 + e.n * 0.5); break;
+      case "boom": this.burst(x, y, z, Math.min(110, 20 + e.n * 8), 7 + e.n * 1.5, 0.9, 0.4 + e.n * 0.07, HOT, 2.6, 12); this.billow(x, y + 1, z, Math.min(230, 14 + e.n * 14), 1.5 + e.n * 0.62, Math.min(2.6, 1 + e.n * 0.1), 0.3, 3.2); light.add(x, clamp(y, 0, H - 1), z, 14 + e.n * 3, 8 + e.n * 1.6, 3 + e.n * 0.5); break;
       case "steam": case "obsidian": case "sizzle": if (Math.random() < 0.5) this.smoke(x, y + 0.6, z, 2, 1.1, [0.86, 0.9, 0.96], 4); break;
       case "douse": if (Math.random() < 0.6) this.smoke(x, y, z, 2, 1, [0.7, 0.72, 0.78], 3); break;
       case "ignite": this.burst(x, y, z, 3, 4, 0.5, 0.25, HOT, 2.4, -2); break;

@@ -212,7 +212,12 @@ export class Hand {
     for (let k = 1; k <= n; k++) f(Math.round(lerp(a[0], h.x, k / n)), Math.round(lerp(a[1], h.y, k / n)), Math.round(lerp(a[2], h.z, k / n)));
     this.last = [h.x, h.y, h.z];
   }
+  private anchor: { mx: number; my: number; x: number; y: number; z: number; yaw: number } | null = null;
   private pour(h: Hit, m: number, rate: number) {
+    /* a hand held still pours on one spot, and does not follow the front of its own heap */
+    const A = this.anchor;
+    if (this.pressT > 1 && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 5 && Math.abs(this.yaw - A.yaw) < 0.02) h = { ...h, px: A.x, pz: A.z, py: Math.max(A.y, this.v.w.ground(A.x, A.z, H - 1) + 1), x: A.x, z: A.z };
+    else this.anchor = { mx: this.mx, my: this.my, x: h.px, y: h.py, z: h.pz, yaw: this.yaw };
     const w = this.v.w, r = this.radius, n0 = rate * (0.9 + r * r * 0.75) * 0.8, n = Math.floor(n0) + (Math.random() < n0 % 1 ? 1 : 0), gas = m === M.GAS;
     for (let k = 0; k < n; k++) {
       const a = Math.random() * TAU, q = Math.sqrt(Math.random()) * r, x = clamp(h.px + 0.5 + Math.cos(a) * q, 0.5, W - 0.5), z = clamp(h.pz + 0.5 + Math.sin(a) * q, 0.5, D - 0.5);
