@@ -118,6 +118,11 @@ const isStone = (m: number) => m === M.BRICK || tiled(m);
 function nextMat(v: Valley, s: Site) { while (s.next < s.cells.length && v.right(s, s.next)) s.next++; return s.next < s.cells.length ? s.mats[s.next] : -1; }
 
 /* ---- pastimes, and the trades that look like them ---- */
+/* a nice hot bath */
+function* soak(v: Valley, f: Folk, b: Site): Task {
+  f.job = "soak"; f.doing = "off to the baths"; const x = b.x + 4 + irnd(Math.max(1, b.w - 8)), z = b.z + 4 + irnd(Math.max(1, b.d - 8)), y = v.nav.surface(x, z); if (y < 0 || !(yield* go(v, f, x, y, z, 1, { max: 6000 }))) { yield 20; return; }
+  f.doing = "in the bath"; f.anim = "sit"; v.say(f, "bath"); for (let k = 0; k < 8; k++) { yield 30; v.cue("steam", f.x, f.y + 2, f.z); f.joy = Math.min(100, f.joy + 5); f.cold = Math.max(0, f.cold - 20); } if (v.sad && Math.random() < 0.5) v.sad = Math.max(0, v.sad - 0.4);
+}
 /* the big hand built it, nobody knows what for, and it is a lovely spot */
 function* outing(v: Valley, f: Folk, F: { x: number; z: number; w: number; d: number; name: string; picnics: number }): Task {
   f.job = "outing"; f.doing = `off to ${F.name}`; const a = Math.random() * 6.28, r = Math.max(F.w, F.d) / 2 + 3, x = clamp(Math.round(F.x + F.w / 2 + Math.cos(a) * r), 3, W - 4), z = clamp(Math.round(F.z + F.d / 2 + Math.sin(a) * r), 3, D - 4), y = v.nav.surface(x, z);
@@ -152,6 +157,7 @@ function* broom(v: Valley, f: Folk): Task {
 }
 
 function* wander(v: Valley, f: Folk): Task {
+  { const b = Math.random() < 0.22 && v.sites.find(s => s.kind === "baths" && s.once); if (b) { yield* soak(v, f, b); return; } }
   const F = Math.random() < 0.5 ? picnicSpot(v) : null; if (F) { yield* outing(v, f, F); return; }
   f.job = "wander"; f.doing = "out for a stroll";
   const [vx, vz] = v.land.village, far = Math.random() < 0.18 ? 44 : 20;

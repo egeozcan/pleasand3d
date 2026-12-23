@@ -13,7 +13,8 @@ import * as plans from "./plans.ts";
 const PER = plans.PER;
 const ROUGH = new Set<number>([M.STONE, M.ORE, M.DIRT, M.TURF, M.RUBBLE, M.COAL, M.SAND, M.ASH]);
 import { IDEAS, type IdeaId } from "./ideas.ts";
-import type { Folly, Lane, Spook } from "./extras.ts";
+import type { Ball, Folly, Lane, Ship, Spook } from "./extras.ts";
+import { stepShip } from "./extras.ts";
 import { QUIRKS, TITLES, type PerkId } from "./perks.ts";
 
 export const TPS = 30;
@@ -83,7 +84,9 @@ export class Valley {
   /* where houses have been lost to the hill: nobody builds there again unless they are told to */
   flow: [number, number] | null = null;
   /* a fire in the grass; whoever comes up out of the lake at night; and what the hand has built that has a name */
-  blaze: Lane[] = []; spooks: Spook[] = []; follies: Folly[] = []; private grit = 0;
+  blaze: Lane[] = []; spooks: Spook[] = []; balls: Ball[] = []; ship: Ship | null = null; trips = 0; follies: Folly[] = [];
+  /* what is eaten and what is brought in, over about a day */
+  larder = { eaten: 0, made: 0, was: -1 }; private boat = 0; private grit = 0;
   room = 26; gusty = false; lately: string[] = [];
   /* which way the player is looking, so that what falls out of the sky falls where it can be seen */
   ahead: [number, number, number] | null = null;
@@ -175,7 +178,7 @@ export class Valley {
     this.cradle = TPS * (170 + irnd(80)); for (const q of P) { q.joy = 100; q.mem = `has a little one, ${f.name[0] + f.name.slice(1).toLowerCase()}`; if (q.mode === "ground" && !q.inside) { this.drop(q); q.job = "cheer"; } } this.tell(`${P[0].name} and ${P[1].name} have a baby: ${f.name}!`, "good"); this.cue("fanfare", f.x, f.y + 5, f.z, 1); this.note("born", f.x, f.y, f.z, 1, f);
   }
   /* how many can live here, when all is said and done */
-  get most() { return Math.min(26, this.room) + (this.sites.some(s => s.kind === "hall" && s.once) ? 4 : 0) + (this.perks.has("word") ? 4 : 0); }
+  get most() { return Math.min(26, this.room) + (this.sites.some(s => s.kind === "hall" && s.once) ? 4 : 0) + (this.sites.some(s => s.kind === "light" && s.once) ? 4 : 0) + (this.perks.has("word") ? 4 : 0); }
   drop(f: Folk) { const t = f.task; f.task = null; if (t) t.return(); f.wait = 0; f.job = ""; f.carry = 0; f.inside = false; f.anim = "stand"; }
   kill(f: Folk, how: string) {
     if (f.dead) return;
@@ -231,7 +234,8 @@ export class Valley {
     w.warmth = y < 5 ? 1 : y < 8 ? 1 - (y - 5) * 0.4 : y < 11 ? -1 : -0.2 + (y - 11) * 0.45;
     w.raining = this.clouds.some(c => c.kind !== "snow") ? 1 : 0;
     w.step();
-    for (const e of w.events) this.heard(e);
+    for (const e of w.events) this.heard(e); if (this.ship) stepShip(this);
+    { const l = this.larder, d = l.was < 0 ? 0 : this.stock.food - l.was; if (d > 0) l.made += d; else l.eaten -= d; l.was = this.stock.food; if (this.tick % 900 === 0) { l.made *= 0.9; l.eaten *= 0.9; } }
     this.weather(); this.heal();
     for (let k = this.folk.length - 1; k >= 0; k--) { const f = this.folk[k]; if (f) this.stepFolk(f); }
     for (const d of this.ducks) this.stepDuck(d);
@@ -442,10 +446,12 @@ export class Valley {
   /* a valley gets over things. what was grass goes back to being grass, lava goes cold, and loose stones sink into the ground: slowly, and never through anybody's floor */
   private scar = new Uint8Array(W * D);
   private hurtGround(x: number, z: number, r: number) { for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) { const X = Math.floor(x) + p, Z = Math.floor(z) + q; if (p * p + q * q <= r * r && X > 0 && Z > 0 && X < W && Z < D) this.scar[Z * W + X] = 60; } }
-  private wasY = new Uint8Array(W * D); private wasM = new Uint8Array(W * D);
+  wasY = new Uint8Array(W * D); private wasM = new Uint8Array(W * D);
   private heal() {
+    /* gold, ore and coal are not good at hanging about in the air */
+    for (let k = 0; k < 5; k++) { const w = this.w, x = irnd(W), z = irnd(D); for (let y = 3; y < H - 1; y++) { const i = at(x, y, z), c = w.m[i]; if ((c === M.GOLD || c === M.ORE || c === M.COAL) && !w.m[i - YS] && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([p, q]) => w.inside(x + p, y, z + q) && FLOOR[w.get(x + p, y, z + q)] && w.get(x + p, y, z + q) !== c) && !this.owned(i)) { w.clear(i); w.throwBit(x + 0.5, y, z + 0.5, x < 2 ? 0.2 : x > W - 3 ? -0.2 : 0, 0, z < 2 ? 0.2 : z > D - 3 ? -0.2 : 0, c); } } }
     if (this.vent) this.flowed = this.tick; const w = this.w, hot = this.tick - this.flowed < TPS * 8;
-    for (let k = 0; k < 90; k++) {
+    for (let k = 0; k < 170; k++) {
       const x = 2 + irnd(W - 4), z = 2 + irnd(D - 4), c = z * W + x, g = w.ground(x, z), i = at(x, g, z), m = w.m[i], up = w.m[i + YS];
       /* and what an explosion or a lava flow leaves behind weathers down: lone spikes go, lone holes fill */
       if (this.scar[c]) { this.scar[c]--; if (g < H - 2 && ROUGH.has(m) && !LIQUID[up] && !this.siteAt(x, z, 1)) { const n = [w.ground(x + 1, z), w.ground(x - 1, z), w.ground(x, z + 1), w.ground(x, z - 1)]; if (n.filter(q => q < g).length > 2) { w.clear(i); continue; } if (up === M.EMPTY && n.filter(q => q > g).length > 2) { w.put(i + YS, m); continue; } } }
@@ -781,7 +787,7 @@ export class Valley {
     for (const [i, m] of [...ground, ...plan]) if (!theirs.has(i)) { cells.push(i); mats.push(m); }
     const [da, db] = plans.turn(p, rot, p.door[0], p.door[1]);
     const taken = new Set(this.sites.map(s => s.owner)), owner = kind.includes("house") ? this.folk.find(f => !f.home && !taken.has(f.name)) ?? this.folk.find(f => !taken.has(f.name)) : undefined;
-    const names: Record<string, string> = { farm: "the wheat field", lamp: "a lantern", tower: "the watchtower", mill: "the windmill", jetty: "the jetty", duck: "THE GOLDEN DUCK", hall: "the town hall", market: "the market", hearth: "the campfire" };
+    const names: Record<string, string> = { farm: "the wheat field", lamp: "a lantern", tower: "the watchtower", mill: "the windmill", jetty: "the jetty", duck: "THE GOLDEN DUCK", hall: "the town hall", market: "the market", baths: "the baths", light: "the lighthouse", rocket: "THE ROCKET", hearth: "the campfire" };
     const s: Site = {
       id: this.ids++, kind, name: names[kind] ?? (owner ? owner.name[0] + owner.name.slice(1).toLowerCase() + "'s house" : "a new house"), x, y, z, rot, w: w2, d: d2, h: p.h,
       cells: Int32Array.from(cells), mats: Uint8Array.from(mats), next: 0, built: 0, done: false, once: false, door: [x + da, y + 1, z + db], workers: 0, wood: p.wood, stone: p.stone, gold: p.gold,
@@ -825,7 +831,7 @@ export class Valley {
   }
   finish(s: Site) {
     s.done = true; s.fails = 0; s.ruin = false; s.urgent = undefined; if (s.once) { s.repair = false; this.tell(`${s.name} is as good as new`, "good"); this.note("repaired", s.x, s.y, s.z); return; }
-    s.once = true; this.tell(`${s.name} is finished!`, "good"); this.cue("fanfare", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.kind === "duck" ? 3 : 1); this.note("built", s.x, s.y, s.z, 1, undefined, s.kind);
+    s.once = true; this.tell(`${s.name} is finished!`, "good"); this.cue("fanfare", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.kind === "duck" || s.kind === "rocket" ? 3 : 1); this.note("built", s.x, s.y, s.z, 1, undefined, s.kind);
     for (const f of this.folk) if (Math.hypot(f.x - s.x, f.z - s.z) < 26) f.joy = Math.min(100, f.joy + 10);
   }
   count(k: string) { return this.sites.filter(s => s.kind === k || (k === "house" && s.kind === "stonehouse")).length; }
@@ -841,6 +847,8 @@ export class Valley {
     /* and nobody goes on trying to build on top of a cliff for a year */
     for (const s of [...this.sites]) if (!s.once && s.fails >= 6 && this.tick - s.born > TPS * 60 && s.kind !== "jetty" && !this.reachable(s.x, s.z, s.w, s.d)) this.pull(s, true);
     this.family(); const grown = this.folk.filter(f => !f.kid).length;
+    /* a boat, if there is a light to steer by: it takes some of whatever there is most of, and leaves what there is least of */
+    if ((this.seenOf.nights ?? 0) > this.boat) { this.boat = this.seenOf.nights; if (this.sites.some(s => s.kind === "light" && s.once && s.done)) { const n = this.folk.length, l = ([["food", 1.2 * n], ["wood", 40], ["stone", 40], ["gold", 24]] as const).map(([k, m]) => [k, this.stock[k] / m] as const).sort((a, b) => a[1] - b[1]), [lo, hi] = [l[0], l[3]]; if (hi[1] > lo[1] + 0.5) { const give = Math.min(40, Math.floor(this.stock[hi[0]] * 0.4)), get = Math.max(4, Math.round(give * (lo[0] === "gold" ? 0.4 : 0.8))); this.stock[hi[0]] -= give; this.stock[lo[0]] += get; this.tell(`the boat took ${give} ${hi[0]}, and left ${get} ${lo[0]}`, "good"); this.cue("bell", this.land.village[0], 30, this.land.village[1], 0); this.note("boat", 0, 0, 0, get); } } }
     /* breakfast */
     if (this.perks.has("eggs") && (this.seenOf.nights ?? 0) > this.eggDay) { this.eggDay = this.seenOf.nights; const n = this.ducks.filter(d => !d.dead && !d.kid).length; if (n) { this.stock.food += n; this.tell(`${n} duck eggs for breakfast`, "good"); } }
     if (!this.stock.food && this.folk.some(f => f.hunger > 80) && this.tick - this.moaned > TPS * 70 && this.folk.length > 2) { this.moaned = this.tick; this.tell("the pantry is empty, and they are going hungry", "bad"); this.note("hungry"); }

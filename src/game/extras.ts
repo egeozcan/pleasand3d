@@ -8,6 +8,10 @@ import { clamp, irnd, pick } from "../sim/util.ts";
 /* a fire in the grass comes on in lanes, each with a mind of its own, and each can be put out */
 export interface Lane { x: number; z: number; a: number; t: number; out: number; hit: boolean; }
 export interface Spook { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; tx: number; tz: number; home: number; hp: number; t: number; gone: number; id: number; }
+/* a snowball the size of a cottage, and it knows where the cottages are */
+export interface Ball { x: number; y: number; z: number; ox: number; oy: number; oz: number; r: number; roll: number; yaw: number; hp: number; back: number; home: number; t: number; id: number; }
+/* on its way to the moon, with a few of them in it. what it is made of, one voxel at a time */
+export interface Ship { x: number; y: number; z: number; oy: number; vy: number; t: number; cells: [number, number, number, number][]; crew: Folk[]; trip: number; }
 /* something the hand has built, big enough for people to have opinions about */
 export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "thing"; picnics: number; t: number; }
 
@@ -47,11 +51,49 @@ export function stepSpooks(v: Valley, lit: (x: number, z: number) => boolean) {
     const s = v.spooks[k]; s.ox = s.x; s.oy = s.y; s.oz = s.z; s.t++; if (s.gone) { s.y += 0.16; if (++s.gone > 60) v.spooks.splice(k, 1); continue; }
     if (!s.home || !v.sites.some(q => q.id === s.home)) { const l = v.sites.filter(q => q.beds && q.once && !v.spooks.some(o => o !== s && o.home === q.id)), q = l.length ? pick(l) : pick(v.sites); s.home = q.id; s.tx = q.x + q.w / 2; s.tz = q.z + q.d / 2; }
     const d = Math.hypot(s.tx - s.x, s.tz - s.z), a = Math.atan2(s.tx - s.x, s.tz - s.z) + Math.sin(s.t * 0.03 + s.id) * 0.7; s.yaw = a;
-    let bright = s.t % 5 === 0 && lit(s.x, s.z); if (!bright && s.t % 5 === 0) { const X = s.x | 0, Y = s.y | 0, Z = s.z | 0; for (let y = -6; y <= 3 && !bright; y++) for (let q = -5; q <= 5 && !bright; q++) for (let p = -5; p <= 5; p++) if (w.inside(X + p, Y + y, Z + q)) { const c = w.get(X + p, Y + y, Z + q); if (c === M.LAMP || c === M.FIRE || c === M.LAVA) { /* (the campfire they are used to, and what is indoors is indoors) */ const o = v.siteAt(X + p, Z + q); if (o && o.kind !== "lamp") continue; bright = true; break; } } }
+    let bright = s.t % 5 === 0 && (lit(s.x, s.z) || v.sites.some(q => q.kind === "light" && q.once && Math.hypot(q.x + 5 - s.x, q.z + 5 - s.z) < 24)); if (!bright && s.t % 5 === 0) { const X = s.x | 0, Y = s.y | 0, Z = s.z | 0; for (let y = -6; y <= 3 && !bright; y++) for (let q = -5; q <= 5 && !bright; q++) for (let p = -5; p <= 5; p++) if (w.inside(X + p, Y + y, Z + q)) { const c = w.get(X + p, Y + y, Z + q); if (c === M.LAMP || c === M.FIRE || c === M.LAVA) { /* (the campfire they are used to, and what is indoors is indoors) */ const o = v.siteAt(X + p, Z + q); if (o && o.kind !== "lamp") continue; bright = true; break; } } }
     if (bright) { s.hp -= 9; v.cue("wince", s.x, s.y + 3, s.z); if (s.hp <= 0) { s.gone = 1; v.cue("ghost", s.x, s.y, s.z); v.note("rest", s.x, s.y, s.z); continue; } } const sp = bright ? -0.12 : 0.052;
     if (d > 1.5) { s.x = clamp(s.x + Math.sin(a) * sp, 2, W - 3); s.z = clamp(s.z + Math.cos(a) * sp, 2, D - 3); } const g = Math.max(w.ground(s.x | 0, s.z | 0), w.top(s.x | 0, s.z | 0)) + 1.6 + Math.sin(s.t * 0.06) * 0.7; s.y += clamp(Math.min(g, 58) - s.y, -0.14, 0.2);
     if (d <= 2.5) { /* boo */ const q = v.sites.find(o => o.id === s.home)!; let n = 0; for (const f of v.folk) if (f.inside && f.home === q || Math.hypot(f.x - s.x, f.z - s.z) < 11) { f.inside = false; f.joy = Math.max(0, f.joy - 18); v.scare(f, s.x, s.z); v.say(f, "boo", true); n++; } v.note("boo", s.x, s.y, s.z, n, undefined, q.name); v.cue("ghost", s.x, s.y, s.z); v.tell(`something said BOO in ${q.name}`, "bad"); /* and that is all it came for */ s.gone = 1; }
   }
+}
+
+/* ---- snowballs ---- */
+export function rollBall(v: Valley, k: number) {
+  const [vx, vz] = v.land.village, [px, pz] = v.land.peak, a = Math.atan2(pz - vz, px - vx) + ((k * 0.618) % 1 - 0.5) * 1.7; let R = 46; while (R > 24 && (Math.cos(a) * R + vx < 5 || Math.sin(a) * R + vz < 5 || Math.cos(a) * R + vx > W - 6 || Math.sin(a) * R + vz > D - 6)) R -= 2;
+  const x = vx + Math.cos(a) * R, z = vz + Math.sin(a) * R, y = v.w.ground(x | 0, z | 0) + 3, l = v.sites.filter(s => s.beds && s.once), s = l.length ? pick(l) : v.sites[0]; v.balls.push({ x, y, z, ox: x, oy: y, oz: z, r: 1.6, roll: 0, yaw: 0, hp: 2, back: 0, home: s.id, t: 0, id: v.ids++ }); v.cue("thud", x, y, z, 3); return [x, y, z];
+}
+/* wherever it stops, there is a heap of snow */
+export function burst(v: Valley, b: Ball, how: "wall" | "ditch" | "melt" | "hand" | "house") {
+  v.balls = v.balls.filter(q => q !== b); const w = v.w; if (how === "melt") { v.cue("steam", b.x, b.y, b.z); for (let k = 0; k < 6; k++) w.throwBit(b.x, b.y + 1, b.z, (Math.random() - 0.5) * 0.5, 0.4, (Math.random() - 0.5) * 0.5, M.WATER); } else for (let k = 0; k < b.r * b.r * 7; k++) w.throwBit(b.x + (Math.random() - 0.5) * b.r, b.y + Math.random() * b.r, b.z + (Math.random() - 0.5) * b.r, (Math.random() - 0.5) * 0.9, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.9, M.SNOW);
+  v.cue("snowball", b.x, b.y, b.z, b.r); v.shake = Math.max(v.shake, how === "house" ? 0.8 : 0.35); v.note(how === "house" ? "crushed" : "burst", b.x, b.y, b.z, 1, undefined, how);
+}
+export function stepBalls(v: Valley) {
+  const w = v.w; for (const b of [...v.balls]) {
+    b.ox = b.x; b.oy = b.y; b.oz = b.z; b.t++; let s = v.sites.find(q => q.id === b.home); if (!s) { const l = v.sites.filter(q => q.beds && q.once); if (!l.length) { burst(v, b, "wall"); continue; } s = pick(l); b.home = s.id; }
+    const tx = s.x + s.w / 2, tz = s.z + s.d / 2, dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz) || 1, sp = b.back > 0 ? -0.35 : 0.135 + b.r * 0.012, ux = dx / d, uz = dz / d; if (b.back > 0) b.back--; b.yaw = Math.atan2(ux, uz); b.roll += sp / b.r;
+    const near = d < 34 && b.back <= 0, ax = b.x + ux * (b.r + 0.8), az = b.z + uz * (b.r + 0.8), o = v.siteAt(Math.floor(ax), Math.floor(az)) ?? v.siteAt(Math.floor(ax), Math.floor(az), 2);
+    if (o && o.kind !== "farm" && o.kind !== "hearth" && o.once) { let n = 0; for (let k = 0; k < o.cells.length && n < 120; k++) { const i = o.cells[k], y = yOf(i); if (y <= o.y || w.m[i] !== o.mats[k] || Math.hypot(xOf(i) - ax, y - b.y, zOf(i) - az) > b.r + 2.6) continue; const m = w.m[i]; w.clear(i); if (n++ % 4 === 0) w.throwBit(xOf(i), y + 1, zOf(i), ux * 0.5 + (Math.random() - 0.5) * 0.4, 0.5, uz * 0.5 + (Math.random() - 0.5) * 0.4, m); } for (const f of v.folk) if (Math.hypot(f.x - ax, f.z - az) < 13) { f.inside = false; v.scare(f, b.x, b.z); } burst(v, b, "house"); continue; }
+    const g0 = w.ground(Math.floor(b.x), Math.floor(b.z)), ga = w.ground(clamp(Math.floor(ax), 1, W - 2), clamp(Math.floor(az), 1, D - 2)); if (b.t > 24) { /* (what was always there, it rolls over. what somebody has put up, or dug out, it did not expect) */ const N = (X: number, Z: number) => { let lo = 99; for (const [p, q] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) lo = Math.min(lo, v.wasY[clamp(Math.floor(Z) + q, 0, D - 1) * W + clamp(Math.floor(X) + p, 0, W - 1)]); return lo; }; if (ga > g0 + 2 && ga > v.wasY[clamp(Math.floor(az), 0, D - 1) * W + clamp(Math.floor(ax), 0, W - 1)] + 2) { burst(v, b, "wall"); continue; } if (g0 < N(b.x, b.z) - 3) { burst(v, b, "ditch"); continue; } }
+    b.x = clamp(b.x + ux * sp, 2, W - 3); b.z = clamp(b.z + uz * sp, 2, D - 3); b.r = Math.min(3.4, b.r + 0.0045); const g = Math.max(g0, w.ground(Math.floor(b.x), Math.floor(b.z))) + 0.8 + b.r; b.y += clamp(g - b.y, -0.45, 0.6);
+    if (b.t % 4 === 0) { let hot = 0; const R = Math.ceil(b.r) + 1; for (let k = 0; k < 26 && !hot; k++) { const X = Math.floor(b.x) + irnd(R * 2 + 1) - R, Y = Math.floor(b.y - b.r) + irnd(5) - 1, Z = Math.floor(b.z) + irnd(R * 2 + 1) - R; if (w.inside(X, Y, Z)) { const c = w.get(X, Y, Z); if (c === M.FIRE || c === M.LAVA || c === M.EMBER) hot = 1; } } if (hot) { b.r -= 0.3; if (b.t % 8 === 0) v.cue("steam", b.x, b.y, b.z); if (b.r < 1.2) burst(v, b, "melt"); } }
+    if (b.t % 14 === 0) { v.cue("puffsnow", b.x, b.y - b.r, b.z); for (const t of w.trees) if (!t.dead && Math.hypot(t.x - b.x, t.z - b.z) < b.r + 1) { w.fell(t); v.cue("timber", t.x, t.y + 5, t.z, t.kind); } for (const f of v.folk) if (f.mode === "ground" && !f.inside && Math.hypot(f.x - b.x, f.z - b.z) < b.r + 1.6) v.toss(f, ux * 0.6, 0.8, uz * 0.6); }
+  }
+}
+
+/* ---- to the moon ---- */
+export const AWAY = ["THE MOON", "THE BACK OF THE MOON", "A STAR THAT LOOKED NICE"];
+export function launch(v: Valley, s: { id: number; x: number; y: number; z: number; w: number; d: number; cells: Int32Array; mats: Uint8Array }) {
+  if (v.ship) return; const w = v.w, cells: Ship["cells"] = [], cx = s.x + s.w / 2, cz = s.z + s.d / 2; for (let k = 0; k < s.cells.length; k++) { const i = s.cells[k], y = yOf(i); if (y <= s.y || !w.m[i] || s.mats[k] === M.EMPTY) continue; cells.push([xOf(i) + 0.5 - cx, y + 0.5 - s.y, zOf(i) + 0.5 - cz, w.m[i]]); w.clear(i); }
+  const crew = v.folk.filter(f => !f.kid && !f.dead && f.mode === "ground" && !f.burning).slice(0, Math.max(1, Math.min(4, v.folk.length - 6))); for (const f of crew) { v.drop(f); v.say(f, "moon", true); } v.folk = v.folk.filter(f => !crew.includes(f)); v.ship = { x: cx, y: s.y, z: cz, oy: s.y, vy: 0, t: 0, cells, crew, trip: v.trips }; v.sites = v.sites.filter(q => q.id !== s.id);
+  for (const f of v.folk) if (f.mode === "ground" && !f.inside && !f.burning) { v.drop(f); f.job = "cheer"; f.joy = 100; f.yaw = Math.atan2(cx - f.x, cz - f.z); v.say(f, "ooh", true); } v.cue("bell", cx, s.y, cz, 1);
+}
+export function stepShip(v: Valley) {
+  const s = v.ship!; s.t++; s.oy = s.y; const g = v.w.ground(s.x | 0, s.z | 0); if (s.t < 150) { v.shake = Math.max(v.shake, s.t / 220); if (s.t % 30 === 0) { v.cue("place", s.x, s.y + 2, s.z); v.tell(`${5 - s.t / 30}...`, "good"); } if (s.t > 60 && s.t % 3 === 0) v.cue("exhaust", s.x, g + 1, s.z, 1); return; }
+  if (s.y < 320) { if (s.t === 150) { v.cue("bigboom", s.x, g + 2, s.z, 9); v.tell("AND UP SHE GOES", "good"); } s.vy = Math.min(1.7, s.vy + 0.0075); s.y += s.vy; v.shake = Math.max(v.shake, clamp(1.1 - s.y / 160, 0, 1)); if (s.y < 190) v.cue("exhaust", s.x, s.y + 1, s.z, s.y < g + 26 ? 2 : 0); if (s.y >= 320) { v.note("aloft", s.x, 60, s.z, s.crew.length); } return; }
+  /* they are gone for a bit more than a minute, which is quick */
+  if (s.t < 150 + 30 * 100) return; const [vx, vz] = v.land.village; s.crew.forEach((f, k) => { f.x = f.ox = clamp(vx + (k - 1.5) * 7, 3, W - 4); f.z = f.oz = clamp(vz + 8 + (k & 1) * 5, 3, D - 4); f.y = f.oy = 86 + k * 5; f.home = f.home && v.sites.includes(f.home) ? f.home : null; f.inside = false; f.dead = false; f.task = null; f.burning = 0; v.folk.push(f); v.toss(f, 0, -0.2, 0); f.chute = 1; f.mem = `has been to ${AWAY[Math.min(2, s.trip)].toLowerCase()}`; f.joy = 100; v.say(f, "moon", true); });
+  v.stock.food += 60; v.stock.gold += 30; v.trips++; v.ship = null; v.tell(`they are back from ${AWAY[Math.min(2, v.trips - 1)]}, and they have brought cheese`, "good"); v.note("home", vx, 40, vz, v.trips); v.cue("fanfare", vx, 40, vz, 3);
 }
 
 /* ---- what it is that the hand has built ---- */

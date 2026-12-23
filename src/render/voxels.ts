@@ -139,9 +139,11 @@ void main(){
     float rp = vnoise(vec2(vCell.x*.16+vCell.z*.05, vCell.z*.55+vCell.y*.8)); c = mix(c, c*vec3(1.03,.86,.68), smoothstep(.35,.75,rp)*(top?.55:.35)); c *= vec3(.99,.955,.92);
     c = mix(c, c*vec3(.78,.70,.68), step(vCell.y,${18}.5)*.6); }
   /* winter lies on whatever can see the sky */
-  if (vSky>.5 && uSnow>.0 && (top||vUV.y>.72)) {
+  /* (a roof is snowed over whole, eaves and all: stripes are for deckchairs) */
+  float eave = IS(${M.THATCH}.)||IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.) ? 1.-.9*uSnow : 1.-.45*uSnow;
+  if (vSky>.5 && uSnow>.0 && (top||vUV.y>eave-.15)) {
     float n = vLand.w;
-    float k = step(n, uSnow*1.25)*(top?1.:step(1.-.3*uSnow+px*.3,vUV.y));
+    float k = step(n, uSnow*1.25)*(top?1.:step(eave+px*.3,vUV.y));
     if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.42,.51,.72), vec3(.60,.68,.85), vnoise(floor(vCell.xz)*.21)*.6+vLand.w*.25+px*.15)*(top?1.:.86), k*.96);
   }
   if (uWet>0. && vSky>.5 && top) c *= mix(vec3(1.), vec3(.74,.77,.84), uWet);
@@ -361,8 +363,15 @@ export class Voxels {
     for (let k = 0; k < NCH; k++) if (this.clear[k].n) { const o = this.origins[k]; this.clear[k].mesh.renderOrder = -Math.hypot(o.x + 8 - eye.x, o.y + 8 - eye.y, o.z + 8 - eye.z); }
   }
 
+  /* with the lid off: what is not to be drawn just now, though it is all still there */
+  cut: Set<number> | null = null; private open_: Uint8Array | null = null;
+  private lidOff(w: World) {
+    const V = (this.open_ ??= new Uint8Array(w.m.length)); V.set(w.m); for (const i of this.cut!) V[i] = 0;
+  }
+  stale = true;
   mesh(w: World, c: number) {
-    const m = w.m, s = w.s, bs = this.bufS, bc = this.bufC;
+    if (this.cut && this.stale) { this.stale = false; this.lidOff(w); }
+    const m = this.cut ? this.open_! : w.m, s = w.s, bs = this.bufS, bc = this.bufC;
     const cx = c % CX, cz = ((c / CX) | 0) % CZ, cy = (c / (CX * CZ)) | 0, y0 = cy * C, tops = this.tops;
     let ns = 0, nc = 0;
     for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {

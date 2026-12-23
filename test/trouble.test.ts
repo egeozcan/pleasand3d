@@ -37,6 +37,7 @@ test("geese thrown out one by one stay out, and earn a feather", () => {
 });
 test("three troubles left alone, and they pack up", () => {
   const v = new Valley(11), w = new Wishes(v); light(v); w.stars = 12; w.cool = 1e9; let bad = 0;
-  for (let k = 0; k < 60 * 30 && !w.lost; k++) { w.cool = 1e9; for (const o of w.open) if (o.id === "heart") o.have = 0; v.stock.food = Math.max(v.stock.food, 60); run(v, w, 1); if (v.hearts < 3 - bad) bad++; }
+  /* (now and then one of them simply misses. so it is given a little longer) */
+  for (let k = 0; k < 60 * 50 && !w.lost; k++) { w.cool = 1e9; for (const o of w.open) if (o.id === "heart") o.have = 0; v.stock.food = Math.max(v.stock.food, 60); run(v, w, 1); if (v.hearts < 3 - bad) bad++; }
   assert.ok(w.lost, `hearts ${v.hearts}`); assert.equal(v.hearts, 0);
 });

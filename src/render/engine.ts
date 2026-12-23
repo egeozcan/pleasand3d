@@ -164,7 +164,7 @@ export class Engine {
   }
   /* mesh what has changed, a few milliseconds' worth, nearest the middle of the view first */
   remesh(w: World, focus: THREE.Vector3, ms: number) {
-    const t0 = performance.now(), list: number[] = [];
+    const t0 = performance.now(), list: number[] = []; this.vox.stale = true;
     for (let c = 0; c < NCH; c++) if (w.dirty[c]) list.push(c);
     if (list.length > 6) { const o = this.vox.origins, d = (c: number) => (o[c].x + 8 - focus.x) ** 2 + (o[c].z + 8 - focus.z) ** 2 - w.dirty[c] * 900; list.sort((a, b) => d(a) - d(b)); }
     for (const c of list) {

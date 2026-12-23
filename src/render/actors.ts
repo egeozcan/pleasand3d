@@ -2,6 +2,7 @@
    by the campfire, the windmill's sails, and the ghost of what the hand is about to do. */
 import { Boxes, rgb } from "./boxes.ts";
 import type { LightBox } from "./light.ts";
+import type { Ship } from "../game/extras.ts";
 import type { Duck, Folk, Giant, Goat, Valley, Site } from "../game/valley.ts";
 import type { Body } from "../game/body.ts";
 import { DEF, M, LIQUID, KIND, KINDS } from "../sim/mats.ts";
@@ -187,6 +188,18 @@ export class Actors {
     }
   }
 
+  /* whose roof is off */
+  lids = new Set<number>(); private static shell: number[][] = [];
+  private ball(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; r: number; roll: number; yaw: number; id: number; back: number }, al: number) {
+    const S = Actors.shell; if (!S.length) for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) { const d = Math.hypot(x, y, z); if (d < 4.4 && d > 3.05) S.push([x, y, z, ((x * 7 + y * 13 + z * 29) & 7) / 7]); }
+    const e = frame(lerp(g.ox, g.x, al), lerp(g.oy, g.y, al), lerp(g.oz, g.z, al), g.yaw, 0, 1, 0), k = g.r / 4.3, s = k * 1.04;
+    for (const [x, y, z, h] of S) b.part(e, x * k, y * k, z * k, s, s, s, h < 0.12 ? [0.32, 0.25, 0.2] : [0.66 + h * 0.16, 0.74 + h * 0.13, 0.88 + h * 0.08], 1, g.roll, 0, 0);
+  }
+  private ship(b: Boxes, s: Ship, al: number, t: number, light: LightBox) {
+    if (s.t < 150 || s.y < 320) { const y = lerp(s.oy, s.y, al), j = s.t > 40 && s.t < 190 ? 0.12 : 0; for (const [a, c, d, m] of s.cells) { const q = rgb(DEF[m].cols[(a * 7 + c * 13 + d * 5 & 3) % DEF[m].cols.length]); b.box(s.x + a + rnd(-j, j), y + c, s.z + d + rnd(-j, j), 1, 1, 1, q[0], q[1], q[2], m === M.WINDOW ? 2.2 : 1); }
+      if (s.t > 60) { for (let k = 0; k < 9; k++) { const h = k * 1.5 + rnd(0, 0.6), r = (s.t < 150 ? 0.7 : 1.9) * (1 - k / 11) + rnd(0, 0.3); b.box(s.x, y + 2.4 - h, s.z, r * 2, 1.6, r * 2, 1, 0.85 - k * 0.07, 0.35 - k * 0.03, 3.4); } light.add(clamp(s.x, 0, W - 1), clamp(y, 0, H - 1), clamp(s.z, 0, D - 1), 9, 5, 1.6); } }
+    void t;
+  }
   posts: [number, number, number][] = []; veil: Boxes | null = null;
   private spook(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; t: number; hp: number; gone: number; id: number }, al: number, t: number, light: LightBox) {
     const k = g.gone ? 1 - g.gone / 60 : 1, sc = 1.25 * (0.4 + 0.6 * k), x = lerp(g.ox, g.x, al), y = lerp(g.oy, g.y, al), z = lerp(g.oz, g.z, al), e = frame(x + (g.hp < 60 ? rnd(-0.18, 0.18) : 0), y, z, g.yaw, Math.sin(t * 1.6 + g.id) * 0.12, sc, 1), W0 = [0.3, 0.52, 0.66] as const, gl = 2 + 0.7 * k, P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, u = gl, rx = 0, py = 0, pz = 0) => b.part(e, a, c, q, sx, sy, sz, col, u, rx, py, pz);
@@ -199,10 +212,13 @@ export class Actors {
   /* a frame of everything */
   draw(b: Boxes, bits: Boxes, v: Valley, al: number, t: number, dt: number, light: LightBox, eye: { x: number; y: number; z: number }) {
     const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
-    for (const f of v.folk) { if (f.inside && f.anim === "sleep") continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
+    for (const f of v.folk) { if (f.inside && f.anim === "sleep" && !(f.home && this.lids.has(f.home.id))) continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
     for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
     this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t); b.alive = b.n;
     for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
+    /* hot water: only ever seen, never spilt */
+    for (const s of v.sites) if (s.kind === "baths" && s.once) { const y = s.y + 1.55 + Math.sin(t * 1.3 + s.x) * 0.06; this.veil!.box(s.x + s.w / 2, y, s.z + s.d / 2, s.w - 6, 1.1, s.d - 6, 0.16, 0.62, 0.86, 0.62); if (Math.random() < 0.12) this.smoke(s.x + 3 + rnd(0, s.w - 6), y + 1, s.z + 3 + rnd(0, s.d - 6), 1, 1.2, [0.9, 0.94, 1], 1.6); }
+    for (const g of v.balls) this.ball(b, g, al); if (v.ship) this.ship(b, v.ship, al, t, light);
     for (const g of v.spooks) this.spook(this.veil!, g, al, t, light);
     /* where something is still wanted: a striped post for each */
     for (const [k, p] of this.posts.entries()) { const u = 1.7 + Math.sin(t * 4 + k) * 0.35; for (let y = 0; y < 4; y++) b.box(p[0], p[1] + 0.4 + y * 0.8, p[2], 0.62, 0.8, 0.62, ...((y & 1 ? [1, 0.98, 0.9] : [1, 0.16, 0.14]) as [number, number, number]), u); b.box(p[0], p[1] + 4.1 + Math.sin(t * 4 + k) * 0.2, p[2], 1.1, 0.5, 1.1, 1, 0.75, 0.1, u); }
@@ -280,6 +296,9 @@ export class Actors {
       case "tune": for (const s of [-1, 1]) this.puff(x + s, y, z, s * 0.6, 2.4, rnd(-0.5, 0.5), 1.4, 0.42, rgb(pick(["#ff9ab8", "#6fd3ff", "#ffd23f", "#b6f0a0"])), 1.5, 0, -0.15); break;
       case "wince": this.burst(x, y, z, 5, 5, 0.5, 0.35, rgb("#ffe9a0")); break;
       case "steam": this.smoke(x, y, z, 6, 1.3, [0.86, 0.9, 0.96], 4); break;
+      case "puffsnow": this.smoke(x, y + 0.5, z, 3, 1.8, [0.86, 0.9, 0.98], 1.4); break;
+      case "snowball": this.burst(x, y, z, 60, 9, 1, 0.55, [[0.95, 0.97, 1], [0.8, 0.88, 1]], 0.1, 13); this.smoke(x, y, z, 16, 2.6, [0.88, 0.92, 1], 2.4); break;
+      case "exhaust": this.smoke(x, y - 1, z, n > 1 ? 7 : 3, n > 1 ? 4.5 : 2, [0.72, 0.68, 0.7], n > 1 ? 1.2 : -2); if (n) for (let k = 0; k < 6; k++) { const a = rnd(0, TAU); this.puff(x, y, z, Math.cos(a) * 11, rnd(0, 2), Math.sin(a) * 11, rnd(1, 2.2), rnd(1, 2), [0.8, 0.76, 0.78], 0, -0.2, 0.7, 0.7); } this.burst(x, y, z, 5, 6, 0.5, 0.6, HOT, 2.6, 4); break;
       case "boing": this.burst(x, y, z, 14, 6, 0.6, 0.35, rgb("#62f092"), 0.8); break;
       case "idea": this.burst(x, y, z, 26, 5, 1, 0.34, rgb("#ffe27a"), 2.4, 4); break;
       case "feathers": this.burst(x, y + 1, z, 30, 4, 2, 0.4, WHITE, 0, 1.4); break;

@@ -4,12 +4,12 @@ import { M, tiled } from "../sim/mats.ts";
 
 export type Cell = [number, number, number, number];
 export interface Plan { w: number; d: number; h: number; cells: Cell[]; door: [number, number]; wood: number; stone: number; gold: number; }
-export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mill" | "jetty" | "duck" | "hearth" | "hall" | "market";
+export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mill" | "jetty" | "duck" | "hearth" | "hall" | "market" | "baths" | "light" | "rocket";
 
 /* one log, or one block of stone, makes this many voxels of house */
 export const PER = 12;
 /* and gold goes a shorter way than wood does */
-export const AU = 2;
+export const AU = 3;
 const sorted = (c: Map<string, Cell>) => [...c.values()].sort((a, b) => a[1] - b[1] || (a[0] + a[2]) - (b[0] + b[2]));
 class Draft {
   c = new Map<string, Cell>();
@@ -70,7 +70,7 @@ export function house(stone: boolean, look: number): Plan {
 /* (drawn once, and looked at a great many times) */
 const drawn = new Map<string, Plan>();
 export function of(kind: SiteKind, look = 0, len = 9): Plan { const k = kind + look + "," + len; let p = drawn.get(k); if (!p) drawn.set(k, (p = draw(kind, look, len))); return p; }
-function draw(kind: SiteKind, look: number, len: number): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : kind === "hall" ? hall() : kind === "market" ? market() : hearth(); }
+function draw(kind: SiteKind, look: number, len: number): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : kind === "hall" ? hall() : kind === "market" ? market() : kind === "baths" ? baths() : kind === "light" ? lighthouse() : kind === "rocket" ? rocket() : hearth(); }
 export function farm(): Plan {
   const p = new Draft(), W = 13, D = 11;
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
@@ -152,6 +152,31 @@ export function hearth(): Plan {
   for (let z = 0; z < 7; z++) for (let x = 0; x < 7; x++) { const d = Math.hypot(x - 3, z - 3); if (d < 3.4) p.put(x, 0, z, d < 1.6 ? M.STONE : M.PATH); if (d > 1.9 && d < 2.9 && (x + z) % 2 === 0) p.put(x, 1, z, M.BRICK); }
   p.put(3, 1, 3, M.WOOD); p.put(2, 1, 3, M.WOOD); p.put(3, 1, 2, M.WOOD); p.put(4, 1, 3, M.WOOD); p.put(3, 1, 4, M.WOOD);
   return done(p, 7, 7, 3, [3, 8]);
+}
+/* hot water, and somewhere to sit in it: a pool with columns round it and no roof, so that the steam can get out */
+export function baths(): Plan {
+  const p = new Draft(), W = 15, D = 13;
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const e = Math.min(x, z, W - 1 - x, D - 1 - z); p.put(x, 0, z, e < 3 ? ((x + z) & 1 ? M.BRICK : M.PLASTER) : M.GLASS); if (e === 2) p.put(x, 1, z, M.BRICK); }
+  for (const x of [0, 7, W - 1]) for (const z of [0, D - 1]) if (!(x === 7 && z)) { p.fill(x, 1, z, x, 7, z, M.PLASTER); } for (const x of [0, W - 1]) p.fill(x, 1, 6, x, 7, 6, M.PLASTER);
+  for (let k = 0; k < W; k++) for (const z of [0, D - 1]) p.put(k, 8, z, M.TILE); for (let k = 0; k < D; k++) for (const x of [0, W - 1]) p.put(x, 8, k, M.TILE); for (let k = 1; k < W - 1; k++) p.put(k, 9, 0, M.TILE); for (const x of [0, W - 1]) for (const z of [0, D - 1]) p.put(x, 9, z, M.LAMP);
+  p.fill(6, 1, 1, 8, 4, 1, M.BRICK); p.put(7, 4, 2, M.GOLD); p.put(7, 5, 1, M.GOLD); for (const x of [2, 12]) p.fill(x, 1, 4, x, 1, 8, M.CLOTH); p.fill(6, 1, D - 3, 8, 1, D - 3, 0);
+  return done(p, W, D, 11, [7, D + 1]);
+}
+/* red and white, with a light that goes round. ships steer by it, and other things steer clear */
+export function lighthouse(): Plan {
+  const p = new Draft(), S = 11, c = 5, T = 25; for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) if (Math.hypot(x - c, z - c) < 5.6) { p.put(x, 0, z, M.BRICK); if (Math.hypot(x - c, z - c) > 4.2) p.put(x, 1, z, M.BRICK); }
+  for (let y = 1; y <= T; y++) { const r = 4.1 - y * 0.065; for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const d = Math.hypot(x - c, z - c); if (d <= r && d > r - 1.2) p.put(x, y, z, Math.floor((y - 1) / 5) & 1 ? M.TILE : M.PLASTER); } }
+  p.fill(c - 1, 1, 8, c + 1, 5, 10, 0); for (const y of [8, 14, 20]) { p.fill(c, y, 6, c, y + 1, S - 1, 0); p.fill(c, y, 7, c, y + 1, 7, M.WINDOW); }
+  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const d = Math.hypot(x - c, z - c); if (d < 4) p.put(x, T + 1, z, M.BRICK); if (d < 4 && d > 3) p.put(x, T + 2, z, M.WOOD); if (d < 2.4 && d > 1.5) p.fill(x, T + 2, z, x, T + 5, z, (x + z) & 1 ? M.GLASS : M.LAMP); for (let k = 0; k < 4; k++) if (d < 3.2 - k * 0.8) p.put(x, T + 6 + k, z, M.TILE); }
+  p.fill(c - 1, T + 2, c - 1, c + 1, T + 5, c + 1, M.LAMP); p.put(c, T + 10, c, M.GOLD); return done(p, S, S, T + 11, [c, S + 1]);
+}
+/* it was only a matter of time. (the duck on the end is for luck) */
+export function rocket(): Plan {
+  const p = new Draft(), S = 13, c = 6; for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const d = Math.hypot(x - c, z - c); if (d < 6.7) p.put(x, 0, z, d > 5.4 ? M.TILE : M.BRICK); }
+  for (let y = 3; y <= 22; y++) { const r = y > 17 ? 3.5 - (y - 17) * 0.55 : y < 5 ? 2.8 + (y - 3) * 0.4 : 3.5; for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const d = Math.hypot(x - c, z - c); if (d <= r && (d > r - 1.2 || y === 3 || y === 22)) p.put(x, y, z, y > 17 ? M.TILE : y === 8 || y === 16 ? M.GOLD : y < 5 ? M.COAL : M.PLASTER); } }
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 0; k < 3; k++) p.fill(c + a * (4 + k), 1, c + b * (4 + k), c + a * (4 + k), 7 - k * 2, c + b * (4 + k), M.TILE);
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { for (let u = -1; u <= 1; u++) for (let y = 11; y <= 13; y++) if (Math.abs(u) + Math.abs(y - 12) < 2) p.put(c + a * 3 + b * u, y, c + b * 3 + a * u, M.WINDOW); }
+  p.fill(c - 1, 23, c - 1, c + 1, 24, c + 1, M.GOLD); p.fill(c, 25, c, c, 26, c + 1, M.GOLD); p.put(c, 25, c + 2, M.TILE); return done(p, S, S, 27, [c, S + 1]);
 }
 /* the golden duck: what a village builds when it wants for nothing */
 export function duck(): Plan {

@@ -6,6 +6,7 @@ import { turn as turnPlan, type SiteKind } from "../game/plans.ts";
 import type { Fit } from "../game/valley.ts";
 import type { Cloud, Duck, Folk, Goat, Meteor, Site, Valley } from "../game/valley.ts";
 import type { Body } from "../game/body.ts";
+import { burst, type Ball } from "../game/extras.ts";
 import type { ToolId, Wishes } from "../game/wishes.ts";
 import type { Boxes } from "../render/boxes.ts";
 import { rgb } from "../render/boxes.ts";
@@ -35,7 +36,7 @@ export class Hand {
   private dust = { stone: 0, wood: 0, gold: 0, t: 0, s0: 0, g0: 0, x: 0, y: 0, z: 0 };
   private over0: [number, number, number] = [-99, -99, 20];
   /* an eye kept at a certain height, and not on the ground */
-  private sky = 0;
+  sky = 0; bare: Set<number> | null = null;
   onTool: () => void = () => {};
   constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
     this.cam = cam; this.el = el; this.actors = actors;
@@ -142,7 +143,7 @@ export class Hand {
     let px = x, py = y, pz = z, nx = 0, ny = side === 1 || side < 0 ? 1 : 0, nz = 0; if (side === 0) nx = -sx; if (side === 2) nz = -sz;
     for (let k = 0; k < 620; k++) {
       const m = this.v.w.get(x, y, z);
-      if (m && m !== M.FIRE && m !== M.GAS && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
+      if (m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
       px = x; py = y; pz = z; nx = ny = nz = 0;
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += inv[0]; nx = -sx; } else if (ty < tz) { y += sy; t = ty; ty += inv[1]; ny = -sy; } else { z += sz; t = tz; tz += inv[2]; nz = -sz; }
       if (t > end || x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return null;
@@ -168,7 +169,7 @@ export class Hand {
     if (this.placing) { this.strokeFrom = null; if (!this.touch) this.put(); return; }
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
-      this.flight = null; const star = this.starUnder(); if (star) { this.swat(star); return; } if (this.post()) return;
+      this.flight = null; const star = this.starUnder(); if (star) { this.swat(star); return; } if (this.post()) return; const ball = this.ballUnder(); if (ball) { this.smash(ball); return; }
       if (this.prey) { this.grab(this.prey); return; }
       if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
@@ -188,6 +189,13 @@ export class Hand {
     const r = this.el.getBoundingClientRect(); let best = 118, out: Meteor | null = null;
     for (const m of this.v.meteors) { if (m.hit) continue; const p = V().set(m.x, m.y, m.z).project(this.cam); if (p.z > 1) continue; const d = Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my); if (d < best) { best = d; out = m; } }
     return out;
+  }
+  /* a snowball, on its way down */
+  ballUnder(): Ball | null {
+    if (!this.v.balls.length) return null; const r = this.el.getBoundingClientRect(); let best = 1e9, out: Ball | null = null; for (const b of this.v.balls) { const p = V().set(b.x, b.y, b.z).project(this.cam); if (p.z > 1) continue; const px = (r.height / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * Math.hypot(b.x - this.cam.position.x, b.y - this.cam.position.y, b.z - this.cam.position.z))) * b.r, d = Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my); if (d < px + (this.touch ? 34 : 18) && d < best) { best = d; out = b; } } return out;
+  }
+  private smash(b: Ball) {
+    if (b.back > 24) return; this.wishes.act("hand", b.x, b.z); this.sfx("thud", b, 4); if (--b.hp <= 0) { burst(this.v, b, "hand"); this.sfx("boom", b, 2); } else { b.back = 44; this.actors.cue({ t: "snowball", x: b.x, y: b.y + 1, z: b.z }, null as never); this.sfx("boing", b, 1); }
   }
   /* a parcel on a string, for anybody who looks up */
   balloonUnder() { const q = this.v.balloon; if (!q || q.got) return false; const r = this.el.getBoundingClientRect(), D0 = Math.hypot(q.x - this.cam.position.x, q.y - this.cam.position.y, q.z - this.cam.position.z), px = r.height / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * D0); for (const [h, w] of [[0, 3.5], [8, 6]]) { const p = V().set(q.x, q.y + h, q.z).project(this.cam); if (p.z < 1 && Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my) < Math.max(this.touch ? 40 : 26, w * px)) return true; } return false; }
@@ -441,11 +449,15 @@ export class Hand {
   }
 
   /* ---- every frame ---- */
+  private edge = 0;
   look(dt: number) {
     if (this.on) {
       const k = this.keys, sp = this.dist * dt * 0.75; let mx = 0, my = 0;
       if (k.has("KeyW") || k.has("ArrowUp")) my += 1; if (k.has("KeyS") || k.has("ArrowDown")) my -= 1; if (k.has("KeyA") || k.has("ArrowLeft")) mx += 1; if (k.has("KeyD") || k.has("ArrowRight")) mx -= 1;
       if (mx || my) this.pan(mx * sp, my * sp); if (k.has("KeyQ")) this.turn(dt * 1.7, 0); if (k.has("KeyE")) this.turn(-dt * 1.7, 0); if (k.has("KeyR")) this.turn(0, dt); if (k.has("KeyF")) this.turn(0, -dt);
+      /* with something in the hand, the edge of the picture is a way of going further */
+      const full = this.held || this.scoop.length || this.placing && (!this.touch || this.down), R = this.el.getBoundingClientRect(), E = this.touch ? 46 : 38, ex = this.mx - R.left < E ? 1 : R.right - this.mx < E ? -1 : 0, ey = this.my - R.top < E ? 1 : R.bottom - this.my < E ? -1 : 0;
+      this.edge = full && this.inside && (ex || ey) ? this.edge + dt : 0; if (this.edge > 0.22) { const q = Math.min(1, (this.edge - 0.22) * 2.5) * sp; this.pan(ex * q, ey * q); if (this.held) this.follow = 0; }
       if (k.has("Equal") || k.has("NumpadAdd")) this.zoom(1 - dt * 1.2); if (k.has("Minus") || k.has("NumpadSubtract")) this.zoom(1 + dt * 1.2);
     }
     if (this.follow) { const f = this.v.folk.find(q => q.id === this.follow); if (f) this.tf.set(f.x, f.y + 3, f.z); else this.follow = 0;
