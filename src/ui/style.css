@@ -177,3 +177,13 @@ details summary { cursor: pointer; color: var(--gold); padding: 10px 0 6px; font
 #rest { width: 26px; font-size: 1.7em; color: var(--gold); background: var(--panel2); flex: none; } #rest:hover { background: var(--hi); }
 @media (max-width: 760px), (max-height: 520px) { #ahead { max-width: 34vw; flex-wrap: wrap; } #ahead > div:not(.when) { display: block; order: 3; flex-basis: 100%; } #ahead b { font-size: .92em; line-height: .95; display: block; } .woes .help ~ .help { display: none; } #town .woe { font-size: .95em; padding: 3px 5px 4px; margin: 0 -2px 2px; } #hud:has(.wish.known, .wish.trouble) #news { display: none; } }
 #site.village { max-height: calc(100vh - 170px); } @media (max-width: 760px) { #site.village { max-height: calc(100vh - 190px); flex-wrap: nowrap; overflow: auto; touch-action: pan-y; } #site.village .roll { flex: none; } }
+
+/* something small has come up */
+.mark.moment { display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: auto !important; cursor: pointer; } .mark.moment b { font-weight: 400; font-size: 1.7em; line-height: .8; width: 30px; padding: 5px 0 8px; background: var(--gold); color: #3a2600; border: 3px solid #3a2600; animation: bob 1s ease-in-out infinite; } .mark.moment span { background: rgba(28, 18, 44, .92); color: var(--gold); padding: 1px 8px 3px; white-space: nowrap; font-size: .92em; }
+@media (max-width: 760px) { .mark.moment span { font-size: .82em; } }
+#hud:has(#bag, #works, #site.village, #site.ahead) #when::after { content: "the clock is waiting"; } #hud:has(#bag) :is(#toasts, #news) { visibility: hidden; }
+@media (min-width: 761px) { .wish.trouble:not(.small) { width: min(372px, 44vw); } }
+
+/* what a drag makes */
+#lvl .shape { height: auto !important; padding: 7px 2px 6px; font-size: .84em !important; border-top: 2px solid var(--edge); color: var(--text) !important; display: flex; flex-direction: column; align-items: center; gap: 4px; } #lvl .shape i { width: 26px; height: 18px; border: 3px solid var(--gold); } #lvl .shape i.floor { background: var(--gold); } #lvl .shape i.free { border: 0; height: 18px; background: linear-gradient(var(--gold), var(--gold)) 0 12px / 12px 4px no-repeat, linear-gradient(var(--gold), var(--gold)) 10px 7px / 9px 4px no-repeat, linear-gradient(var(--gold), var(--gold)) 17px 2px / 9px 4px no-repeat; }
+@media (max-width: 760px) { #lvl { flex-direction: row !important; width: auto !important; bottom: 88px !important; right: 8px; align-items: stretch; } #lvl button { width: 52px; height: 48px !important; } #lvl span { min-width: 58px; align-content: center; } #lvl .shape { width: 60px; border-top: 0; border-left: 2px solid var(--edge); justify-content: center; } }

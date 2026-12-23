@@ -12,6 +12,8 @@ You are the hand in the sky above a small valley made of 1.3 million voxels, and
 - **Weather trouble.** Lava from the hill, thunderstorms, falling stars, hard frosts and a very large duck. Save the village and there is a party. Do nothing and houses fall, and somebody leaves by rocket. Every house with a hole in it is counted, by name.
 - **See it coming.** The next trouble is announced, with a list of what would help: a guard, a wall at the striped posts, lanterns, a pile of wood. Two of those in place are worth a star, and so is telling it to come now.
 - **Build something they would never think of.** A bath on stilts, a lighthouse, a road up the tall rock, a roof over the campfire.
+- **Keep an eye out.** In between, somebody gets stuck up a tree, a stranger loses their way, the goat gets on a roof, or a golden star comes loose. There is a yellow mark over it, and a minute to see to it.
+- **Build straight.** With wood or stone, SPACE sets the height and it stays there, and X makes a drag a whole floor or four walls.
 - **Look up.** Balloons drift over now and then with a parcel underneath. Cut it down.
 - **Work up to THE GOLDEN DUCK.** After that, somebody looks up, and wants a rocket.
 - **Or play in the sandbox**, with every tool, no wishes, and any season, weather or trouble you care to call.

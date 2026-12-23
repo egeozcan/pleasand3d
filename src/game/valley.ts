@@ -49,7 +49,7 @@ export interface News { t: number; s: string; k: "good" | "bad" | "plain" | "ide
 export interface Grave { x: number; y: number; z: number; name: string; }
 export interface Ghost { x: number; y: number; z: number; t: number; hat: string; }
 export interface Cloud { wee?: boolean; x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; pushed?: number; }
-export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; }
+export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; gold?: boolean; }
 /* somebody else's balloon, with somebody else's parcel under it */
 export interface Balloon { x: number; y: number; z: number; vx: number; vz: number; t: number; hue: number; got: number; }
 export interface Rocket { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hue: number; nuke?: boolean; gift?: boolean; dull?: boolean; }
@@ -73,7 +73,7 @@ export class Valley {
   /* houses with the door under a snowdrift, and how much of it there was */
   shut = new Map<number, number>();
   /* how well thought of the place is: how many stars, and until when nobody will come near it */
-  stars = 0; shun = 0;
+  stars = 0; shun = 0; butted = 0;
   /* how many more disasters they will put up with before they pack; and what they have been given for the ones that were seen off */
   hearts = 3; feathers = 0; /* somebody has no bed, there is wood lying about, and nobody has said where to build */ asking = false;
   shake = 0; quietUntil = 0; arrive = TPS * 50; hand = { x: 72, y: 30, z: 72, on: false }; deaths = 0; born = 0; best = 0; watch: { x: number; z: number; t: number } | null = null;
@@ -484,7 +484,7 @@ export class Valley {
     const h = this.hearth(), [vx, vz] = this.land.village; if (g.gone) { g.gone++; d.flap = 9; d.y += Math.min(0.5, g.gone * 0.02); d.x = clamp(d.x + Math.sin(d.yaw) * 0.3, 1.2, W - 1.2); d.z = clamp(d.z + Math.cos(d.yaw) * 0.3, 1.2, D - 1.2); if (g.gone > 150) d.dead = true; return true; }
     d.t = 99; if (d.quack > 160) d.quack = irnd(160); if (g.side > 0) { if (g.side-- % 30 === 0) { const a = d.yaw + (d.id & 1 ? 1.5 : -1.5); d.tx = d.x + Math.sin(a) * 9; d.tz = d.z + Math.cos(a) * 9; } return false; }
     /* the goat has views on geese */
-    const G = this.goat; if (G.home && G.mode === "ground" && Math.hypot(G.x - d.x, G.z - d.z) < 4.5) { const a = Math.atan2(d.x - vx, d.z - vz) + rnd(-0.3, 0.3); this.toss(d, Math.sin(a) * 1.3, 0.95, Math.cos(a) * 1.3); d.thrown = true; d.flap = 40; G.bleat = 0; this.cue("thud", G.x, G.y, G.z, 2); this.tell("the goat has got one!", "good"); return true; }
+    const G = this.goat; if (G.home && G.mode === "ground" && Math.hypot(G.x - d.x, G.z - d.z) < 6) { const a = Math.atan2(d.x - vx, d.z - vz) + rnd(-0.3, 0.3); this.toss(d, Math.sin(a) * 1.3, 0.95, Math.cos(a) * 1.3); d.thrown = true; d.flap = 40; G.bleat = 0; this.cue("thud", G.x, G.y, G.z, 2); this.cue("feathers", d.x, d.y + 1, d.z); this.butted++; this.tell("the goat has got one!", "good"); return true; }
     if (g.scared > 0) { g.scared--; const a = Math.atan2(d.x - vx, d.z - vz); d.tx = d.x + Math.sin(a) * 12; d.tz = d.z + Math.cos(a) * 12; return false; }
     if (--g.t > 0) return false; g.t = 12;
     /* round the pantry, each in its own place */ const seat = d.id * 2.4, px = h.x + 9.5 + Math.cos(seat) * (2.2 + d.id % 3), pz = h.z + 7 + Math.sin(seat) * (2.2 + d.id % 3), near = Math.hypot(h.x + 9.5 - d.x, h.z + 7 - d.z) < 6;
@@ -565,6 +565,8 @@ export class Valley {
         } this.cue("bigboom", m.x, m.y, m.z, m.r);
         /* (a little one brings a little fire: one roof to see to, not the whole street) */
         const hot = m.r < 4 ? 3 : 14; for (let q = 14 - hot; q < 34; q++) w.throwBit(m.x, m.y + 1, m.z, rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4), q < 14 ? M.LAVA : q < 24 ? M.GOLD : M.ORE);
+        /* what a golden one is made of stays where it fell */
+        if (m.gold) for (let q = 0, n = 0; q < 60 && n < 9; q++) { const x = clamp(X + irnd(5) - 2, 1, W - 2), z = clamp(Z + irnd(5) - 2, 1, D - 2), y = w.ground(x, z); if (y > 1 && y < H - 2 && w.get(x, y, z) !== M.GOLD) { w.put(at(x, y, z), M.GOLD); n++; } }
         this.note("meteor", m.x, m.y, m.z, m.hit ? 2 : 1); this.meteors.splice(k, 1);
       }
     }
@@ -837,7 +839,7 @@ export class Valley {
     else if (s.alarm && this.tick - s.alarm > 120) { s.alarm = 0; this.note("firesout", s.x, s.y, s.z); }
     if (s.done && first >= 0 && s.cells.length - ok > 2) { s.done = false; s.repair = true; s.next = first; }
     /* past mending: it has to be built again from the ground up, and paid for again, and nobody sleeps there until it is */
-    if (s.once && s.beds && !fire && ok < s.cells.length * 0.55) { s.once = false; s.repair = false; s.done = false; s.born = this.tick; for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 50); this.say(f, "homeless", true); } this.fallen(s); this.tell(`${s.name} is in ruins`, "bad"); this.note("ruin", s.x + s.w / 2, s.y, s.z + s.d / 2); }
+    if (s.once && s.beds && (ok < s.cells.length * 0.12 || !fire && ok < s.cells.length * 0.55)) { s.once = false; s.repair = false; s.done = false; s.born = this.tick; for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 50); this.say(f, "homeless", true); } this.fallen(s); this.tell(`${s.name} is in ruins`, "bad"); this.note("ruin", s.x + s.w / 2, s.y, s.z + s.d / 2); }
     if (!fire && !s.once && !s.ordered && !s.ruin && ok < s.cells.length * 0.12 && this.tick - s.born > TPS * 90 && s.beds) { this.sites = this.sites.filter(q => q !== s); return; }
     if (!s.done && first >= 0) s.next = Math.min(s.next, first);
     if (!s.done && first < 0) this.finish(s);

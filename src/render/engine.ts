@@ -144,9 +144,13 @@ export class Engine {
     };
     for (let k = 0; k < 64; k++) {
       const a = (k / 64) * 6.283 * 3 + r() * 0.3, d = 125 + (k / 64) * 330 + r() * 26, x = W / 2 + Math.cos(a) * d, z = D / 2 + Math.sin(a) * d, R = 15 + r() * 22, top = 1 + r() * 8;
-      for (let q = 0; q < 3; q++) b.box(x + (r() - 0.5) * 9, top - 17.6 - q * 5, z + (r() - 0.5) * 9, R * (0.9 + q * 0.16), 34, R * (0.85 + q * 0.2), 0.2 - q * 0.02, 0.165 - q * 0.015, 0.25);
-      b.box(x, top + 0.3, z, R * 0.8, 1.4, R * 0.74, 0.1, 0.21, 0.09);
-      const n = 7 + r() * 9; for (let q = 0; q < n; q++) pine(x + (r() - 0.5) * R * 0.8, top + 0.5, z + (r() - 0.5) * R * 0.7, 10 + r() * 11);
+      /* steps and ledges, like the valley's own: a heap of columns, highest somewhere near the middle, with bands in the rock */
+      const n0 = d < 270 ? 5 : 3, cw = (R * 1.25) / n0, ox = (r() - 0.5) * 1.2, oz = (r() - 0.5) * 1.2, hs: number[][] = [];
+      for (let q = 0; q < n0; q++) for (let p = 0; p < n0; p++) {
+        const u = p - (n0 - 1) / 2, w = q - (n0 - 1) / 2, e = Math.hypot(u, w); if (e > n0 * 0.56) continue; const y = Math.round(top + 2.5 - Math.pow(Math.hypot(u - ox, w - oz), 1.7) * (n0 > 3 ? 1.5 : 3) + r() * 2.4), X = x + u * cw, Z = z + w * cw, t = 0.88 + r() * 0.24, deep = 13 + r() * 9; hs.push([X, y, Z]);
+        b.box(X, y - 0.7, Z, cw, 1.4, cw, 0.1 * t, 0.225 * t, 0.085 * t); b.box(X, y - 2.4, Z, cw * 0.98, 2.2, cw * 0.98, 0.19 * t, 0.115 * t, 0.085 * t); b.box(X, y - 3.4 - deep / 2, Z, cw * 0.96, deep, cw * 0.96, 0.2 * t, 0.165 * t, 0.25 * t); b.box(X, y - 21 - deep / 2, Z, cw * 0.84, 36 - deep, cw * 0.84, 0.15 * t, 0.125 * t, 0.2 * t);
+      }
+      const n = 7 + r() * 9; for (let q = 0; q < n; q++) { const c = hs[Math.floor(r() * hs.length)]; pine(c[0] + (r() - 0.5) * cw * 0.7, c[1], c[2] + (r() - 0.5) * cw * 0.7, 9 + r() * 10); }
     }
     /* neighbours: a few of the nearer hills have a house or two on them, with the light on. somebody else has a hand in the sky */
     const nb: [number, number, number][] = [[-62, 30, 0], [205, 118, 1], [96, -70, 2], [40, 224, 3], [232, -20, 4], [-88, 160, 5]];

@@ -84,7 +84,7 @@ function frame(now: number) {
   fps += (1 / raw - fps) * 0.05; if (settings.quality === "auto" && clock > 4 && !document.hidden) { slowFor = fps < 34 ? slowFor + raw : Math.max(0, slowFor - raw * 2); if (slowFor > 2.5) { slowFor = 0; if (engine.scale > 0.8 && engine.quality !== "high") engine.scale = 0.75; else if (engine.quality !== "low") { auto = engine.quality === "high" ? "medium" : "low"; engine.setQuality(auto); engine.scale = 1; } else engine.scale = Math.max(0.45, engine.scale * 0.8); fps = 60; } }
   if (!playing) hand.tyaw += dt * 0.035;
   hand.look(dt); if (playing) hand.aim();
-  const busy = playing && ui.sheet ? 0 : playing ? speed : 1; acc += raw * TPS * busy; const t0 = performance.now(); let n = 0; while (acc >= 1) { turn(); acc--; n++; if (performance.now() - t0 > (soft ? 60 : 22) || n > 12) { acc = Math.min(acc, 1); break; } }
+  const busy = playing && (ui.sheet || ui.reading) ? 0 : playing ? speed : 1; acc += raw * TPS * busy; const t0 = performance.now(); let n = 0; while (acc >= 1) { turn(); acc--; n++; if (performance.now() - t0 > (soft ? 60 : 22) || n > 12) { acc = Math.min(acc, 1); break; } }
   /* the hand keeps working when the world is stopped */
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
