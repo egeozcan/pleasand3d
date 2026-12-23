@@ -2,6 +2,7 @@
    point (whatever it had claimed is given back in `finally`). */
 import type { Valley, Folk, Site } from "./valley.ts";
 import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
+import { PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 
@@ -70,13 +71,15 @@ export function think(v: Valley, f: Folk): Task {
   for (const s of v.sites) if (!s.done) { const k = 1 - s.built / s.cells.length; need.wood += Math.ceil(s.wood * k); need.stone += Math.ceil(s.stone * k); need.gold += Math.ceil(s.gold * k); }
   const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && w.warmth > -0.2 && farmWork(v, s) > 5);
   const jobs: [number, () => Task][] = [];
-  if (sites.length) jobs.push([5, () => build(v, f, pick(sites))]);
-  if (ripe && busy("farm") < 3) jobs.push([v.stock.food < pop ? 7 : 4, () => farm(v, f, ripe)]);
-  if (v.stock.wood < need.wood && busy("chop") < Math.max(2, pop * 0.45) && w.trees.length) jobs.push([5, () => chop(v, f)]);
-  if (v.ideas.has("masonry") && v.stock.stone < need.stone + 10 && busy("mine") < Math.max(1, pop * 0.3)) jobs.push([need.stone ? 4 : 1.5, () => mine(v, f, false)]);
+  /* what the hand in the sky wants done first goes to the front of the queue */
+  const top = v.first, up = (k: string) => (top === k ? 6 : 1), told = sites.filter(s => s.ordered);
+  if (sites.length) jobs.push([(told.length ? 8 : 5) * up("build"), () => build(v, f, pick(told.length ? told : sites))]);
+  if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop ? 7 : 4) * up("food"), () => farm(v, f, ripe)]);
+  if ((v.stock.wood < need.wood || (top === "wood" && v.stock.wood < 160)) && busy("chop") < Math.max(2, pop * (top === "wood" ? 0.85 : 0.45)) && w.trees.length) jobs.push([5 * up("wood"), () => chop(v, f)]);
+  if ((v.ideas.has("masonry") || top === "stone") && v.stock.stone < need.stone + (top === "stone" ? 120 : 10) && busy("mine") < Math.max(1, pop * (top === "stone" ? 0.85 : 0.3))) jobs.push([(need.stone ? 4 : 1.5) * up("stone"), () => mine(v, f, false)]);
   if (v.ideas.has("goldwork") && v.stock.gold < need.gold + 2 && busy("mine") < pop * 0.5) jobs.push([5, () => mine(v, f, true)]);
-  if (v.stock.food < pop * 1.6 && v.bushes.length && busy("pick") < 2) jobs.push([v.stock.food < 4 ? 5 : 2, () => pickBerries(v, f)]);
-  if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2, () => fish(v, f)]);
+  if (v.stock.food < pop * (top === "food" ? 5 : 1.6) && v.bushes.length && busy("pick") < (top === "food" ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f)]);
+  if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || top === "food" ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f)]);
   if (v.ideas.has("forestry") && w.trees.length < 42 && w.warmth > 0 && busy("plant") < 1) jobs.push([1.6, () => sapling(v, f)]);
   if (jobs.length) { let t = Math.random() * jobs.reduce((a, b) => a + b[0], 0); for (const [k, j] of jobs) if ((t -= k) <= 0) return j(); }
   return Math.random() < 0.4 ? chat(v, f) : wander(v, f);
@@ -228,7 +231,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
           const i = s.cells[s.next];
           if (m !== M.EMPTY && m !== M.DIRT && m !== M.SOIL && m !== M.PATH) {
             const kind = m === M.GOLD ? "gold" : isStone(m) && (v.stock.stone > 0 || s.paid.stone > 0) ? "stone" : "wood";
-            if (s.paid[kind] <= 0) { if (v.stock[kind] <= 0) { if (blow === 0) { yield 20; } return; } v.stock[kind]--; s.paid[kind] += kind === "gold" ? 9 : 18; }
+            if (s.paid[kind] <= 0) { if (v.stock[kind] <= 0) { if (blow === 0) { yield 20; } return; } v.stock[kind]--; s.paid[kind] += kind === "gold" ? 9 : PER; }
             s.paid[kind]--;
           }
           const c = v.w.m[i];

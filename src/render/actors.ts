@@ -41,7 +41,7 @@ export class Actors {
       this.puff(x + Math.cos(a) * r * q, y + u * q, z + Math.sin(a) * r * q, Math.cos(a) * r * q * 0.55, Math.max(0, u) * q * 0.4 + up * rnd(0.5, 1.3), Math.sin(a) * r * q * 0.55, rnd(0.9, 2.5), s * rnd(0.45, 1.15), hot ? pick(HOT) : [sh * (1.25 + 0.5 * (1 - q / R)), sh * (0.96 + 0.12 * (1 - q / R)), sh], hot ? 1.8 : 0, -0.3, s * 0.32, 0.7);
     }
   }
-  smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(1, 2.4), s * rnd(0.4, 0.8), c, 0, -0.4, 0.42, 0.7); }
+  smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(0.9, 2), s * rnd(0.28, 0.58), c, 0, -0.4, 0.26, 0.7); }
 
   folk(b: Boxes, v: Valley, f: Folk, al: number, t: number, near: boolean) {
     const x = lerp(f.ox, f.x, al), z = lerp(f.oz, f.z, al); let y = lerp(f.oy, f.y, al);
@@ -243,8 +243,8 @@ export class Actors {
     const { x, y, z } = e;
     switch (e.t) {
       case "boom": this.burst(x, y, z, Math.min(110, 20 + e.n * 8), 7 + e.n * 1.5, 0.9, 0.4 + e.n * 0.07, HOT, 2.6, 12); this.billow(x, y + 1, z, Math.min(230, 14 + e.n * 14), 1.5 + e.n * 0.62, Math.min(2.6, 1 + e.n * 0.1), 0.3, 3.2); light.add(x, clamp(y, 0, H - 1), z, 14 + e.n * 3, 8 + e.n * 1.6, 3 + e.n * 0.5); break;
-      case "steam": case "obsidian": case "sizzle": if (Math.random() < 0.5) this.smoke(x, y + 0.6, z, 2, 1.1, [0.86, 0.9, 0.96], 4); break;
-      case "douse": if (Math.random() < 0.6) this.smoke(x, y, z, 2, 1, [0.7, 0.72, 0.78], 3); break;
+      case "steam": case "obsidian": case "sizzle": if (Math.random() < 0.32) this.smoke(x, y + 0.6, z, 1, 1, [0.86, 0.9, 0.96], 4); break;
+      case "douse": if (Math.random() < 0.4) this.smoke(x, y, z, 1, 1, [0.7, 0.72, 0.78], 3); break;
       case "ignite": this.burst(x, y, z, 3, 4, 0.5, 0.25, HOT, 2.4, -2); break;
       case "burntdown": if (Math.random() < 0.3) this.smoke(x, y, z, 2, 1.2, [0.16, 0.15, 0.18], 3.4); break;
       case "bloom": case "moss": this.burst(x, y + 0.5, z, 6, 2.4, 0.8, 0.26, e.t === "moss" ? rgb("#62f092") : [rgb("#ff9ab8"), rgb("#ffd23f")], 0.5, 3); break;

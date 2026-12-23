@@ -37,15 +37,15 @@ const host = {
     vol.sfx = settings.sfx; vol.music = settings.music; level(); const w = settings.quality === "auto" ? auto : (settings.quality as Quality); if (engine.quality !== w || settings.quality !== "auto") engine.scale = 1; if (soft && settings.quality === "auto") engine.scale = 0.62; if (engine.quality !== w) engine.setQuality(w);
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
   },
-  async start(kind: "new" | "continue" | "sandbox") {
+  async start(kind: "new" | "continue" | "sandbox" | "freshbox") {
     wake(); play("tool");
-    if (kind === "continue") { const s = await load(); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
-    use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin();
+    if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
+    use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin();
   },
   async quit() { await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
 };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
-function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = clock; lead = 0; ui.show(true); }
+function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = clock; lead = 0; ui.show(true); }
 
 { const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0)); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
 const ui = new UI(host, hud, engine.cam); ui.title(); host.applySettings();

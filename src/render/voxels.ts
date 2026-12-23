@@ -118,7 +118,7 @@ void main(){
   if (vSky>.5 && uSnow>.0 && (top||vUV.y>.72)) {
     float n = vLand.w;
     float k = step(n, uSnow*1.25)*(top?1.:step(1.-.3*uSnow+px*.3,vUV.y));
-    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, vec3(.86,.91,1.)*(.97+px*.1), k*.96);
+    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.60,.68,.86), vec3(.72,.79,.94), vnoise(floor(vCell.xz)*.21)*.7+px*.3), k*.96);
   }
   if (uWet>0. && vSky>.5 && top) c *= 1.-uWet*.22;
   vec3 l = lit(c, vP, vN, ao, IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);

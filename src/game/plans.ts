@@ -6,6 +6,8 @@ export type Cell = [number, number, number, number];
 export interface Plan { w: number; d: number; h: number; cells: Cell[]; door: [number, number]; wood: number; stone: number; gold: number; }
 export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mill" | "jetty" | "duck" | "hearth";
 
+/* one log, or one block of stone, makes this many voxels of house */
+export const PER = 12;
 const sorted = (c: Map<string, Cell>) => [...c.values()].sort((a, b) => a[1] - b[1] || (a[0] + a[2]) - (b[0] + b[2]));
 class Draft {
   c = new Map<string, Cell>();
@@ -13,7 +15,7 @@ class Draft {
   fill(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: number) { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.put(x, y, z, m); }
 }
 const count = (c: Cell[], f: (m: number) => boolean) => c.filter(q => f(q[3])).length;
-function done(d: Draft, w: number, dd: number, h: number, door: [number, number], per = 18): Plan {
+function done(d: Draft, w: number, dd: number, h: number, door: [number, number], per = PER): Plan {
   const cells = sorted(d.c), st = count(cells, m => m === M.BRICK || m === M.TILE), au = count(cells, m => m === M.GOLD);
   return { w, d: dd, h, cells, door, stone: Math.ceil(st / per), gold: Math.ceil(au / 9), wood: Math.ceil((cells.length - st - au) / per) };
 }
@@ -51,6 +53,7 @@ export function house(stone: boolean, look: number): Plan {
   return done(p, W, D, T + 9, [mid, D + 1]);
 }
 
+export function of(kind: SiteKind, look = 0, len = 9): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : hearth(); }
 export function farm(): Plan {
   const p = new Draft(), W = 13, D = 11;
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {

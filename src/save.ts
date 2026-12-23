@@ -20,5 +20,5 @@ export function unpack(d: ReturnType<typeof pack>): { v: Valley; w: Wishes; view
 }
 let busy = false;
 export async function save(v: Valley, w: Wishes, view: object) { if (busy) return; busy = true; try { await run("readwrite", s => s.put(pack(v, w, view), KEYS[w.sandbox ? 1 : 0])); } catch (e) { console.warn("could not save the valley", e); } finally { busy = false; } }
-export async function load() { try { const all = [await run("readonly", s => s.get(KEYS[0])), await run("readonly", s => s.get(KEYS[1]))].filter(d => d && d.version === VERSION).sort((a, b) => b.at - a.at); return all.length ? unpack(all[0]) : null; } catch (e) { console.warn("could not load the valley", e); return null; } }
-export async function hasSave() { try { return (await run("readonly", s => s.count())) > 0; } catch { return false; } }
+export async function load(sandbox = false) { try { const d = await run("readonly", s => s.get(KEYS[sandbox ? 1 : 0])); return d && d.version === VERSION ? unpack(d) : null; } catch (e) { console.warn("could not load the valley", e); return null; } }
+export async function hasSave() { try { const k = await run("readonly", s => s.getAllKeys()); return { valley: k.includes(KEYS[0]), sandbox: k.includes(KEYS[1]) }; } catch { return { valley: false, sandbox: false }; } }

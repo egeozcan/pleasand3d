@@ -28,15 +28,17 @@ export interface Goat extends Body { gait: number; moved: number; t: number; tx:
 export interface Site {
   id: number; kind: plans.SiteKind; name: string; x: number; y: number; z: number; rot: number; w: number; d: number; h: number;
   cells: Int32Array; mats: Uint8Array; next: number; built: number; done: boolean; once: boolean; door: [number, number, number]; workers: number; wood: number; stone: number; gold: number;
-  paid: { wood: number; stone: number; gold: number }; beds: number; alarm: number; born: number; lit: number; look: number; fails: number; repair: boolean; owner: string;
+  paid: { wood: number; stone: number; gold: number }; beds: number; alarm: number; born: number; lit: number; look: number; fails: number; repair: boolean; owner: string; ordered?: boolean;
 }
+export type Want = "food" | "wood" | "stone" | "build";
+export interface Fit { ok: boolean; why: string; x: number; y: number; z: number; w: number; d: number; rot: number; plan: plans.Plan; }
 export interface Cue { t: string; x: number; y: number; z: number; n?: number; s?: string; }
 export interface News { t: number; s: string; k: "good" | "bad" | "plain" | "idea"; }
 export interface Grave { x: number; y: number; z: number; name: string; }
 export interface Ghost { x: number; y: number; z: number; t: number; hat: string; }
 export interface Cloud { x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; }
 export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; }
-export interface Rocket { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hue: number; nuke?: boolean; }
+export interface Rocket { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hue: number; nuke?: boolean; gift?: boolean; }
 
 const SKINS = ["#f1c7a0", "#e0a878", "#c68650", "#8d5a34", "#5e3a22"], SHIRTS = ["#c84a3a", "#3a7ac8", "#4aa84a", "#d8c048", "#a85ac8", "#e08a3a", "#f0f0e0", "#4a8a8a", "#d86a9a"], PANTS = ["#4a3a2a", "#3a3a4a", "#5a4a30", "#2a3a5a"];
 const HATS: [number, string[]][] = [[0, ["#7a4a22", "#2f5a2a", "#a8322a", "#2a4a8a", "#6a3a8a"]], [1, ["#5a4a3a", "#3a5a3a", "#7a2a2a", "#4a4a6a"]], [2, ["#e2bd5e"]], [3, ["#4a2a12", "#2a221e", "#e0c050", "#c8642a", "#b0b0b0"]], [2, ["#d8b054"]], [5, ["#26222e"]]];
@@ -55,6 +57,8 @@ export class Valley {
   shake = 0; quietUntil = 0; arrive = TPS * 50; hand = { x: 72, y: 30, z: 72, on: false }; deaths = 0; born = 0; best = 0; watch: { x: number; z: number; t: number } | null = null;
   vent: { x: number; z: number; y: number; t: number; warn: number } | null = null; fishers = 0; bushes: [number, number, number][] = []; pond: [number, number, number, number]; freeze = false;
   /* how many people have heard that this is a good place to live; and whether the wind is putting fires out */
+  /* what everybody has been told to see to first; and when the last building was marked out */
+  first: Want | null = null; sited = -1e9; fallout = 0;
   room = 26; gusty = false; lately: string[] = [];
   /* which way the player is looking, so that what falls out of the sky falls where it can be seen */
   ahead: [number, number, number] | null = null;
@@ -100,7 +104,7 @@ export class Valley {
   /* 0 no snow lying .. 1 deep winter; and how turned the leaves are */
   get winter() { const y = ((this.year % YEAR) / YEAR) * 14; return smooth(7.7, 8.8, y) * (1 - smooth(10.7, 11.5, y)); }
   get autumn() { const y = ((this.year % YEAR) / YEAR) * 14; return smooth(5, 6.2, y) * (1 - smooth(11, 12, y)); }
-  get gloom() { let g = 0; for (const c of this.clouds) if (c.kind === "storm") g = Math.max(g, Math.min(1, c.t / 60)); return g; }
+  get gloom() { let g = Math.min(1, this.fallout / (TPS * 12)); for (const c of this.clouds) if (c.kind === "storm") g = Math.max(g, Math.min(1, c.t / 60)); return g; }
 
   cue(t: string, x: number, y: number, z: number, n = 1, s = "") { if (this.cues.length < 300) this.cues.push({ t, x, y, z, n, s }); }
   note(k: string, x = 0, y = 0, z = 0, n = 1, f?: Folk, s?: string) { this.seenOf[k] = (this.seenOf[k] ?? 0) + n; this.notes.push({ k, n, f, x, y, z, s }); }
@@ -197,7 +201,7 @@ export class Valley {
     if (this.tick % 75 === 0) this.plan();
     if (this.tick % 240 === 0) this.findShores(120);
     if (this.tick % 4 === 0) this.fields();
-    this.dry();
+    this.dry(); this.ashfall();
     this.keepHearth();
     if (this.shake > 0) this.shake *= 0.93;
   }
@@ -421,10 +425,10 @@ export class Valley {
     }
     for (let k = this.rockets.length - 1; k >= 0; k--) {
       const r = this.rockets[k]; r.t--; r.x += r.vx; r.y += r.vy; r.z += r.vz;
-      if (r.nuke) { r.vy -= 0.02; if (r.y < H && (FLOOR[w.get(r.x | 0, r.y | 0, r.z | 0)] || r.y < 2)) { this.cue("nuke", r.x, r.y, r.z); this.shake = 3; w.explode(r.x, r.y + 2, r.z, 19, 0.6); for (let q = 0; q < 14; q++) w.explode(r.x + rnd(-16, 16), r.y + rnd(0, 5), r.z + rnd(-16, 16), rnd(4, 7), 0.8); this.note("nuke", r.x, r.y, r.z); this.rockets.splice(k, 1); } continue; }
+      if (r.nuke) { r.vy -= 0.02; if (r.y < H && (FLOOR[w.get(r.x | 0, r.y | 0, r.z | 0)] || r.y < 2)) { this.cue("nuke", r.x, r.y, r.z); this.shake = 3; w.explode(r.x, r.y + 2, r.z, 19, 0.6); for (let q = 0; q < 14; q++) w.explode(r.x + rnd(-16, 16), r.y + rnd(0, 5), r.z + rnd(-16, 16), rnd(4, 7), 0.8); this.aftermath(r.x, r.y, r.z); this.note("nuke", r.x, r.y, r.z); this.rockets.splice(k, 1); } continue; }
       r.vy += 0.004; r.vx += rnd(-0.01, 0.01); r.vz += rnd(-0.01, 0.01);
       if (r.t <= 0) {
-        this.cue("firework", r.x, r.y, r.z, r.hue); this.rockets.splice(k, 1); this.note("firework", r.x, r.y, r.z);
+        this.cue("firework", r.x, r.y, r.z, r.hue); this.rockets.splice(k, 1); if (!r.gift) this.note("firework", r.x, r.y, r.z);
         for (const f of this.folk) if (f.mode === "ground" && Math.hypot(f.x - r.x, f.z - r.z) < 50) { if (Math.random() < 0.4) this.say(f, "ooh"); f.joy = Math.min(100, f.joy + 8); if (!f.safe && !f.burning && f.job !== "cheer" && Math.random() < 0.6 && f.anim !== "sleep") { this.drop(f); f.job = "cheer"; f.yaw = Math.atan2(r.x - f.x, r.z - f.z); } }
       }
     }
@@ -435,13 +439,37 @@ export class Valley {
       else { this.vent = null; this.note("ventover"); }
     }
   }
-  rocket(x: number, z: number) { const y = this.w.top(x | 0, z | 0) + 1; this.rockets.push({ x, y, z, vx: rnd(-0.04, 0.04), vy: 0.35, vz: rnd(-0.04, 0.04), t: 62 + irnd(16), hue: Math.random() }); this.cue("whistle", x, y, z); }
+  rocket(x: number, z: number, gift = false) { const y = this.w.top(x | 0, z | 0) + 1; this.rockets.push({ x, y, z, vx: rnd(-0.04, 0.04), vy: 0.35, vz: rnd(-0.04, 0.04), t: 62 + irnd(16), hue: Math.random(), gift }); this.cue("whistle", x, y, z); }
   /* one that comes in low over the far hills, and takes its time */
   star(x: number, z: number, r: number) {
     const y = this.w.top(x | 0, z | 0), n = TPS * 9, [X, Y, Z] = this.ahead ?? [x + 40, y + 50, z - 40];
     this.meteors.push({ x: X, y: Y, z: Z, vx: (x - X) / n, vy: (y - Y) / n, vz: (z - Z) / n, r, gx: x, gz: z });
   }
   meteor(x: number, z: number, r = 6, slow = 1) { const y = this.w.top(x | 0, z | 0); this.meteors.push({ x: x + 62, y: y + 112, z: z - 38, vx: -0.62 * slow, vy: -1.12 * slow, vz: 0.38 * slow, r, gx: x, gz: z }); this.cue("whistle", x, y + 60, z, 3); }
+  /* black ground, burning woods, nothing left standing, ash for a minute, and glowcaps where it hit */
+  private aftermath(x: number, y: number, z: number) {
+    const w = this.w, R = 46; this.fallout = TPS * 75;
+    for (let q = -R; q <= R; q++) for (let p = -R; p <= R; p++) {
+      const X = Math.round(x + p), Z = Math.round(z + q), d = Math.hypot(p, q) + rnd(-4, 4); if (d > R || X < 1 || Z < 1 || X > W - 2 || Z > D - 2) continue;
+      const g = w.ground(X, Z), i = at(X, g, Z), c = w.m[i], u = w.m[i + YS];
+      if (u && u !== M.WATER && !FLOOR[u] && !LIQUID[u]) w.clear(i + YS);
+      if (c === M.TURF || c === M.SAND || c === M.PATH || c === M.DIRT || c === M.SOIL || c === M.SPRINGMOSS) w.put(i, d < 20 ? (Math.random() < 0.6 ? M.COAL : M.STONE) : Math.random() < 1.25 - d / R ? (Math.random() < 0.5 ? M.COAL : M.DIRT) : c);
+      else if (BURN[c] > 0.05 && d < 40 && Math.random() < 0.25) w.ignite(i);
+    }
+    for (const f of [...this.folk]) { const d = Math.hypot(f.x - x, f.z - z); f.joy = 0; if (f.mode === "held") continue; if (d < 13) this.kill(f, "bang"); else if (d < 60) { const k = 1.1 - d / 90; this.drop(f); this.toss(f, ((f.x - x) / d) * k * 1.5, 0.7 + k * 0.6, ((f.z - z) / d) * k * 1.5); f.thrown = true; } }
+    for (const s of [...this.sites]) if (s.kind !== "hearth" && Math.hypot(s.x + s.w / 2 - x, s.z + s.d / 2 - z) < 34) { for (let k = 0; k < s.cells.length; k++) { const c = w.m[s.cells[k]]; if (c && c !== M.DIRT && c !== M.BEDROCK && yOf(s.cells[k]) > s.y) { if (Math.random() < 0.12) w.throwBit(xOf(s.cells[k]), yOf(s.cells[k]), zOf(s.cells[k]), rnd(-0.7, 0.7), rnd(0.3, 1.1), rnd(-0.7, 0.7), c); w.clear(s.cells[k]); } } }
+    this.tell("the valley will not forget this", "bad");
+  }
+  private ashfall() {
+    if (!this.fallout) return; const w = this.w; this.fallout--;
+    if (this.tick % 2 === 0) w.throwBit(rnd(3, W - 3), 88, rnd(3, D - 3), rnd(-0.1, 0.1), -0.3, rnd(-0.1, 0.1), M.ASH);
+    if (this.fallout % 90 === 0) for (let k = 0; k < 40; k++) { const x = 3 + irnd(W - 6), z = 3 + irnd(D - 6), g = w.ground(x, z), i = at(x, g, z); if (w.m[i] === M.COAL && w.m[i + YS] === M.EMPTY) { w.put(i + YS, M.GLOWCAP); break; } }
+  }
+  /* had enough. there is only one quick way out of a valley like this */
+  leave(f: Folk) {
+    this.drop(f); this.say(f, "leave", true); this.tell(`${f.name} has had enough, and leaves by rocket`, "bad"); this.rocket(f.x, f.z, true); this.cue("whoosh", f.x, f.y, f.z); this.cue("steam", f.x, f.y, f.z);
+    f.dead = true; this.folk = this.folk.filter(q => q !== f); if (f.home) f.home = null;
+  }
   nuke(x: number, z: number) { this.rockets.push({ x, y: 110, z, vx: 0, vy: -0.6, vz: 0, t: 999, hue: 0, nuke: true }); this.cue("whistle", x, 60, z, 4); }
 
   /* ---- the village ---- */
@@ -487,9 +515,24 @@ export class Valley {
     }
     return out;
   }
+  /* would it go here? the middle of it is under the hand, and the door looks at the campfire unless it is told otherwise */
+  fit(kind: plans.SiteKind, cx: number, cz: number, turn = 0, look = 0): Fit {
+    const plan = plans.of(kind, look), [vx, vz] = this.land.village, toX = vx - cx, toZ = vz - cz, rot = ((Math.abs(toX) > Math.abs(toZ) ? (toX > 0 ? 1 : 3) : toZ > 0 ? 0 : 2) + turn) & 3;
+    const w = rot & 1 ? plan.d : plan.w, d = rot & 1 ? plan.w : plan.d, x = Math.round(cx - w / 2), z = Math.round(cz - d / 2), out = { ok: false, why: "", x, y: 0, z, w, d, rot, plan };
+    if (x < 3 || z < 3 || x + w > W - 3 || z + d > D - 3) return { ...out, y: this.w.ground(clamp(cx | 0, 0, W - 1), clamp(cz | 0, 0, D - 1)), why: "too near the edge" };
+    let lo = 99, hi = 0, wet = false, odd = false; const hs: number[] = [];
+    for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const g = this.w.ground(x + p, z + q), c = this.w.get(x + p, g, z + q); hs.push(g); if (g < lo) lo = g; if (g > hi) hi = g; if (LIQUID[this.w.get(x + p, g + 1, z + q)] || g < LAKE_Y) wet = true; if (c === M.PLANK || c === M.THATCH || c === M.TILE || c === M.BRICK || c === M.BEDROCK) odd = true; }
+    hs.sort((a, b) => a - b); out.y = hs[hs.length >> 1];
+    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 1)) out.why = "something is there already"; else if (wet) out.why = "too wet"; else if (hi - lo > 5) out.why = "too steep"; else if (odd) out.why = "there is something in the way";
+    else if (this.w.trees.some(t => !t.dead && t.x > x - 2 && t.x < x + w + 1 && t.z > z - 2 && t.z < z + d + 1)) out.why = "a tree is in the way"; else out.ok = true;
+    return out;
+  }
+  order(kind: plans.SiteKind, f: Fit, look = 0) {
+    const s = this.raise(kind, f.x, f.z, f.rot, false, look, f.y); s.ordered = true; this.tell(`marking out ${s.name}`, "good"); this.cue("place", s.x + s.w / 2, s.y + 2, s.z + s.d / 2, M.PLANK); this.note("ordered", s.x + s.w / 2, s.y, s.z + s.d / 2, 1, undefined, kind); return s;
+  }
   /* mark out a site; done at once if it was always there */
   raise(kind: plans.SiteKind, x: number, z: number, rot: number, now = false, look = irnd(6), y?: number, len = 9): Site {
-    const p = kind === "house" || kind === "stonehouse" ? plans.house(kind === "stonehouse", look) : kind === "farm" ? plans.farm() : kind === "lamp" ? plans.lamp() : kind === "tower" ? plans.tower() : kind === "mill" ? plans.mill() : kind === "jetty" ? plans.jetty(len) : kind === "duck" ? plans.duck() : plans.hearth();
+    const p = plans.of(kind, look, len); if (!now) this.sited = this.tick;
     const w2 = rot & 1 ? p.d : p.w, d2 = rot & 1 ? p.w : p.d;
     if (y === undefined) { const hs: number[] = []; for (let q = 0; q < d2; q++) for (let k = 0; k < w2; k++) hs.push(this.w.ground(x + k, z + q)); hs.sort((a, b) => a - b); y = hs[(hs.length * 0.5) | 0]; }
     const cells: number[] = [], mats: number[] = [];
@@ -539,7 +582,10 @@ export class Valley {
     s.built = ok;
     if (fire) { s.alarm = this.tick; this.alarm = { x: s.x + s.w / 2, y: s.y + 3, z: s.z + s.d / 2, t: this.tick }; }
     else if (s.alarm && this.tick - s.alarm > 120) { s.alarm = 0; this.note("firesout", s.x, s.y, s.z); }
-    if (s.done && first >= 0 && s.cells.length - ok > 2) { s.done = false; s.repair = true; s.next = first; if (ok < s.cells.length * 0.4 && s.kind.includes("house")) this.tell(`${s.name} is in ruins`, "bad"); }
+    if (s.done && first >= 0 && s.cells.length - ok > 2) { s.done = false; s.repair = true; s.next = first; }
+    /* past mending: it has to be built again from the ground up, and paid for again, and nobody sleeps there until it is */
+    if (s.once && s.beds && !fire && ok < s.cells.length * 0.55) { s.once = false; s.repair = false; s.done = false; s.born = this.tick; for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 50); this.say(f, "homeless", true); } this.tell(`${s.name} is in ruins`, "bad"); this.note("ruin", s.x + s.w / 2, s.y, s.z + s.d / 2); }
+    if (!fire && !s.once && !s.ordered && ok < s.cells.length * 0.12 && this.tick - s.born > TPS * 90 && s.beds) { this.sites = this.sites.filter(q => q !== s); return; }
     if (!s.done && first >= 0) s.next = Math.min(s.next, first);
     if (!s.done && first < 0) this.finish(s);
   }
@@ -572,6 +618,8 @@ export class Valley {
     /* what next */
     const open = this.sites.filter(s => !s.done && s.fails < 6);
     if (open.length >= 2 || this.folk.length === 0) return;
+    /* left to themselves they take their time over it: a village that is told what to build grows three times as fast */
+    if (this.tick - this.sited < TPS * (this.room < 26 ? 70 : 25)) return;
     const pop = this.folk.length, houses = this.count("house"), has = (k: IdeaId) => this.ideas.has(k);
     const put = (k: plans.SiteKind, w: number, d: number, r: number, gap = 2) => { const p = this.findPlot(w, d, r, gap); if (p) { const s = this.raise(k, p.x, p.z, p.rot, false, irnd(6), p.y); this.tell(`marking out ${s.name}`); return true; } return false; };
     if (this.beds < pop + 1 && houses * 2 < pop + 3 && houses < 12 && houses * 2 < Math.max(6, this.room) + 2) { const st = has("masonry") && this.stock.stone > 14; const look = irnd(6), wide = look % 3 === 1 ? 11 : 9; const p = this.findPlot(wide, 9, 11); if (p) { const s = this.raise(st ? "stonehouse" : "house", p.x, p.z, p.rot, false, look, p.y); this.tell(`marking out ${s.name}`); } return; }

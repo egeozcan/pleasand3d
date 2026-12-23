@@ -4,6 +4,7 @@ export const NAMES = ["GARY", "DOUG", "BARB", "KEVIN", "BRENDA", "OTTO", "PIP", 
   "HANK", "IRIS", "JUDY", "KURT", "LOIS", "MOE", "NELL", "OWEN", "PEG", "RALPH", "SUE", "TED", "WILMA", "BERNARD", "CEDRIC", "DUNCAN", "EGBERT", "FLO", "GILBERT", "HORACE", "ETHEL", "FERGUS",
   "GLADYS", "HAMISH", "IGOR", "JOAN", "KEITH", "LEN", "MARGE", "NED", "OSCAR", "BALDRICK", "PRUDENCE", "TIM"];
 export const SAY: Record<string, readonly string[]> = {
+  leave: ["RIGHT. THAT'S IT.", "I'M OFF", "GOODBYE, ALL"], homeless: ["my HOUSE", "where will i put my hat?", "it had a chimney"], saved: ["HOORAY!", "WE'RE SAVED!", "THREE CHEERS!", "still here!", "thank you, big hand!"],
   idle: ["nice weather", "i love sand", "lovely day for it", "what's a voxel", "my back hurts", "taxes again", "i should start a farm", "hm", "*whistles*", "the king smells", "sand gets everywhere",
     "la la la", "i forgot why i came here", "did i leave the oven on", "i'm walking here", "nice hat", "what's for dinner", "is it tuesday", "the sky is big today", "so much sand", "life is good",
     "there's more depth to things lately", "i can see round corners now", "has that always been behind us?"],
