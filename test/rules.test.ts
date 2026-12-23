@@ -13,7 +13,7 @@ test("a fire behind a good wall sees the winter out by itself", () => {
   v.year = Math.round((YEAR * 8) / 14); for (let k = 0; k < 90 && !w.open.some(o => o.trouble); k++) run(v, w, 1); const o = w.open.find(q => q.trouble)!; assert.ok(o, "no frost"); for (let k = 0; k < 170 && !o.verdict; k++) { if (!h.lit) light(v); run(v, w, 1); } assert.equal(o.stars, 3, o.verdict); assert.ok(!o.failed);
 });
 test("a duck is only judged once", () => {
-  const { v, w } = quiet(7); w.stars = 12; w.troubles = 1; for (let k = 0; k < 3; k++) v.addFolk(70 + k, 70); w.troubleT = 1; run(v, w, 0.1); const o = w.open.find(q => q.trouble)!; assert.equal(o.id, "giant"); w.troubleT = 1e9;
+  const { v, w } = quiet(7); w.stars = 12; w.troubles = 3; for (let k = 0; k < 3; k++) v.addFolk(70 + k, 70); w.troubleT = 1; run(v, w, 0.1); const o = w.open.find(q => q.trouble)!; assert.equal(o.id, "giant"); w.troubleT = 1e9;
   const n = w.stars; let told = 0; w.act("seed", v.giant!.x, v.giant!.z); v.note("egg"); for (let k = 0; k < 60 * TPS; k++) { if (k === 8) v.giant = null; v.step(); v.w.events.length = 0; v.cues.length = 0; w.step(); told += w.bag.filter(b => b.k === "verdict").length; w.bag.length = 0; }
   assert.equal(told, 1); assert.equal(w.story.filter(s => /duck/i.test(s.s)).length, 1); assert.ok(w.stars >= n + o.stars, `${n} and ${o.stars} make ${w.stars}`);
 });

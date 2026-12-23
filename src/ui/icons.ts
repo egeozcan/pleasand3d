@@ -34,6 +34,7 @@ const ART: Record<string, string> = {
   gear: "....gggg..../.gg.gggg.gg./.gggggggggg./..ggg..ggg../gggg....gggg/ggg......ggg/ggg......ggg/gggg....gggg/..ggg..ggg../.gggggggggg./.gg.gggg.gg./....gggg....",
   market: "............/.rrwwrrwwrr./rrrwwrrwwrrr/rrrwwrrwwrrr/.r.ww.rr.ww./.b........b./.b.ll.rr..b./.beeeeeeeeb./.bbbbbbbbbb./.bBBBBBBBBb./.b........b./............",
   flag: "..k........./..krrrrr..../..krrrrrrrr./..krrwwrrrr./..krrwwrrrr./..krrrrrrrr./..k...rrrrr./..k........./..k........./..k........./.kkk......../............",
+  feather: ".........yy./.......yyyy./......yyYyy./.....yyYyyy./....yyYyyy../...yyYyyy.../..yyYyyy..../..yYyyy...../..Yyy......./.Y........../Y.........../............",
   gift: "...yy..yy.../..y..yy..y../...yyyyyy.../rrrrryyrrrrr/rrrrryyrrrrr/RRRRRYYRRRRR/.rrrryyrrrr./.rrrryyrrrr./.rrrryyrrrr./.rrrryyrrrr./.RRRRYYRRRR./............",
   sound: "......k...../.....ww..c../....www...c./.wwwwww.c.c./.wwwwww..c.c/.wwwwww..c.c/.wwwwww..c.c/.wwwwww.c.c./....www...c./.....ww..c../......w...../............",
   mute: "............/.....ww...../....www...../.wwwwww.r.r./.wwwwww.r.r./.wwwwww..r../.wwwwww.r.r./.wwwwww.r.r./....www...../.....ww...../............/............",

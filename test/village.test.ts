@@ -51,3 +51,10 @@ test("no voxel belongs to two buildings, however close the roofs", () => {
   const v = new Valley(1); const h = v.sites.find(s => s.kind === "house")!; for (const [dx, dz] of [[h.w + 1, 0], [-10, 0], [0, h.d + 1]]) v.raise("house", h.x + dx, h.z + dz, h.rot, true, 0, h.y);
   const seen = new Set<number>(); for (const s of v.sites) for (const i of s.cells) { assert.ok(!seen.has(i), `${s.name} wants a voxel that is somebody else's`); seen.add(i); }
 });
+test("nobody is sent to build where nobody can climb", () => {
+  for (const seed of [3, 9, 21]) { const v = new Valley(seed), [px, pz] = v.land.peak, f = v.nearest("hall", px, pz), h = v.hearth(); if (!f.ok) continue; const y = v.nav.surface(f.x + (f.w >> 1), f.z - 2), p = [[f.w >> 1, -2], [f.w >> 1, f.d + 1], [-2, f.d >> 1], [f.w + 1, f.d >> 1]].some(([a, b]) => { const Y = v.nav.surface(f.x + a, f.z + b); return Y > 0 && v.nav.path(h.x + 3, h.y + 1, h.z - 1, f.x + a, Y, f.z + b, { near: 2, max: 40000 }); }); assert.ok(p, `seed ${seed}: ${f.x},${f.z} at ${y}`); }
+});
+test("the golden duck waits for its feathers", () => {
+  const v = new Valley(9); light(v); v.stock.gold = 400; v.stock.stone = 200; v.ideas.add("goldwork"); v.feathers = 1; const [x, z] = v.land.village, f = v.nearest("duck", x + 24, z); assert.ok(f.ok); const s = v.order("duck", f);
+  const go = (n: number) => { for (let k = 0; k < n; k++) { v.stock.food = 200; run(v, null, 1); } }; go(200); const k = s.next / s.cells.length; assert.ok(k > 0.15 && k < 0.3, `one feather: ${k}`); v.feathers = 4; go(300); assert.ok(s.next / s.cells.length > 0.6, `four feathers: ${s.next / s.cells.length}`);
+});

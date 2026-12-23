@@ -157,19 +157,16 @@ export function hearth(): Plan {
 export function duck(): Plan {
   const p = new Draft(), c = 6;
   for (let y = 0; y <= 4; y++) { const k = y < 2 ? 0 : y < 4 ? 1 : 2; for (let z = k; z < 13 - k; z++) for (let x = k; x < 13 - k; x++) if (y === 4 || y === 0 || x === k || z === k || x === 12 - k || z === 12 - k) p.put(x, y, z, M.BRICK); }
-  const inside = (x: number, y: number, z: number) => {
-    const b = ((x - c) / 4.1) ** 2 + ((y - 8.6) / 3.7) ** 2 + ((z - 5.6) / 5.2) ** 2 < 1;
-    const h = ((x - c) / 2.7) ** 2 + ((y - 14.6) / 2.7) ** 2 + ((z - 8.6) / 2.7) ** 2 < 1;
-    const n = Math.hypot(x - c, z - 8.4) < 1.9 && y > 10 && y < 14;
-    const t = Math.abs(x - c) < 2 && z <= 1.5 && z >= -0.5 && y >= 9 && y < 9 + (2.5 - z) * 1.6;
-    return b || h || n || t;
-  };
-  for (let y = 5; y <= 18; y++) for (let z = -1; z <= 13; z++) for (let x = 0; x <= 12; x++) if (inside(x, y, z)) {
+  /* plump, with its corners taken off: a body, a neck, a head that is a bit too big, a tail that knows its worth, and wings folded over all of it */
+  const lump = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number) => (x: number, y: number, z: number) => { if (x < x0 || y < y0 || z < z0 || x > x1 || y > y1 || z > z1) return false; const e = (a: number, lo: number, hi: number) => Math.max(0, lo + r - a, a - hi + r); return e(x, x0, x1) + e(y, y0, y1) + e(z, z0, z1) <= r * 1.35; };
+  const parts = [lump(2, 5, 1, 10, 11, 10, 2), lump(4, 11, 5, 8, 14, 9, 1), lump(3, 13, 4, 9, 19, 10, 2), lump(4, 10, 0, 8, 12, 3, 1), lump(5, 12, 0, 7, 13, 1, 0), lump(1, 6, 3, 1, 9, 8, 1), lump(11, 6, 3, 11, 9, 8, 1), lump(1, 8, 2, 1, 10, 4, 0), lump(11, 8, 2, 11, 10, 4, 0)];
+  const inside = (x: number, y: number, z: number) => parts.some(f => f(x, y, z));
+  for (let y = 5; y <= 19; y++) for (let z = 0; z <= 12; z++) for (let x = 0; x <= 12; x++) if (inside(x, y, z)) {
     const open = !inside(x + 1, y, z) || !inside(x - 1, y, z) || !inside(x, y + 1, z) || !inside(x, y - 1, z) || !inside(x, y, z + 1) || !inside(x, y, z - 1);
     if (open) p.put(x, y, z, M.GOLD);
   }
-  p.fill(c - 1, 14, 11, c + 1, 14, 12, M.TILE);
-  for (const x of [c - 2, c + 2]) p.put(x, 15, 10, M.COAL);
+  p.fill(c - 2, 15, 11, c + 2, 15, 12, M.TILE); p.fill(c - 1, 16, 11, c + 1, 16, 12, M.TILE);
+  for (const x of [c - 2, c + 2]) p.put(x, 17, 10, M.COAL);
   const q = done(p, 13, 13, 20, [6, 14]); q.wood = 0; return q;
 }
 

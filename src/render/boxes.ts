@@ -51,6 +51,11 @@ void main(){
   gl_Position = uVP*vec4(P,1.);
 }`;
 export class Boxes {
+  /* somebody behind a house is still somebody: drawn before the boxes themselves, and only where something is in front of them */
+  shade: THREE.Mesh | null = null;
+  shaded(shared: Uniforms) {
+    this.shade = new THREE.Mesh(this.edge!.geometry, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: EDGE_V.replace("P += (X", "if (d > 230.) { gl_Position = vec4(2.,2.,2.,1.); return; } P += (X"), depthFunc: THREE.GreaterDepth, depthWrite: false, fragmentShader: `precision highp float; uniform float uNight; out vec4 o; void main(){ if (mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.) > .5) discard; o = vec4(mix(vec3(.055,.04,.20),vec3(.55,.6,.95),uNight),1.); }`, uniforms: { ...shared } })); this.shade.frustumCulled = false; return this.shade;
+  }
   /* how many of them, from the first, are somebody */
   alive = 0; edge: THREE.Mesh | null = null;
   outlined(shared: Uniforms) {

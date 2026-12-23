@@ -94,7 +94,10 @@ export function think(v: Valley, f: Folk): Task {
   if (jobs.length) { let t = Math.random() * jobs.reduce((a, b) => a + b[0], 0); for (const [k, j] of jobs) if ((t -= k) <= 0) return j(); }
   return Math.random() < 0.4 ? chat(v, f) : wander(v, f);
 }
+/* the great duck goes up a quarter at a time: one for every feather */
+export const waits = (v: Valley, s: Site) => s.kind === "duck" && !s.once && v.feathers < 4 && s.next >= (s.cells.length * v.feathers) / 4;
 const can = (v: Valley, s: Site) => {
+  if (waits(v, s)) return false;
   const m = nextMat(v, s); if (m < 0) return true;
   if (m === M.EMPTY || m === M.DIRT) return true;
   if (m === M.GOLD) return v.stock.gold > 0 || s.paid.gold > 0;
@@ -264,7 +267,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
         f.anim = "hammer"; f.act = 1; yield 13;
         let laid = 0;
         for (let q = 0; q < (v.perks.has("nails") ? 14 : 9); q++) {
-          const m = nextMat(v, s); if (m < 0) break;
+          const m = nextMat(v, s); if (m < 0 || waits(v, s)) break;
           const i = s.cells[s.next];
           if (m !== M.EMPTY && m !== M.DIRT && m !== M.SOIL && m !== M.PATH) {
             const kind = m === M.GOLD ? "gold" : isStone(m) && (v.stock.stone > 0 || s.paid.stone > 0) ? "stone" : "wood";

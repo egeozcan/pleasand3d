@@ -105,7 +105,20 @@ export class Actors {
     if (f.burning && Math.random() < 0.7) { this.puff(x + rnd(-0.7, 0.7), y + rnd(0.5, 4.5), z + rnd(-0.7, 0.7), 0, rnd(2, 5), 0, 0.4, rnd(0.5, 1), pick(HOT), 2.4, 0); if (Math.random() < 0.3) this.smoke(x, y + 4.5, z, 1, 0.8); }
     if (lying && f.mode === "ground" && !f.stun && Math.random() < 0.012) this.puff(x, y + 2, z, 0.3, 1.1, 0, 2.2, 0.35, WHITE, 0.6, 0, 0.1);
   }
+  /* longer in the neck, and in the temper */
+  private goose(b: Boxes, d: Duck, al: number, t: number) {
+    const x = lerp(d.ox, d.x, al), y = lerp(d.oy, d.y, al), z = lerp(d.oz, d.z, al), g = d.goose!, up = g.gone > 0 || d.mode !== "ground" || d.flap > 0, e = frame(x, y, z, d.yaw, d.roll + (d.moved ? Math.sin(d.gait * 3) * 0.06 : 0), 1.45, 0.9), A = rgb("#8d8a92"), B0 = rgb("#e6e1d8"), N = rgb("#2a2630"), P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1.06, rx, py, pz, rz, px);
+    P(0, 1.05, 0, 1.3, 1.0, 2.1, A); P(0, 0.72, 0.1, 1.1, 0.4, 1.8, B0); P(0, 1.35, -1.15, 0.8, 0.45, 0.55, B0); P(0, 1.45, -1.4, 0.5, 0.25, 0.4, N);
+    const lunge = d.quack > 130 || g.scared ? 0 : 0.7 + Math.sin(t * 9 + d.id) * 0.12, H = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>) => P(a, c, q, sx, sy, sz, col, lunge, 1.3, 0.8);
+    H(0, 2.1, 0.95, 0.5, 1.9, 0.5, N); H(0, 3.05, 1.1, 0.7, 0.62, 0.85, N); H(0, 2.85, 1.12, 0.74, 0.26, 0.5, B0); H(0, 2.98, 1.75, 0.4, 0.2, 0.55, ORANGE); for (const s of [-0.36, 0.36]) { H(s, 3.16, 1.24, 0.05, 0.16, 0.18, WHITE); H(s * 1.02, 3.29, 1.2, 0.06, 0.09, 0.32, rgb("#c23a3a")); }
+    const w = up ? Math.sin(t * 24 + d.id) * 0.9 + 0.3 : 0.08; for (const s of [-1, 1]) { P(s * (up ? 1.35 : 0.76), 1.25, -0.1, up ? 1.5 : 0.25, up ? 0.16 : 0.75, 1.5, rgb("#77747e"), 0, 0, 0, s * w, s * 0.65); if (up) P(s * 2.4, 1.25, -0.2, 0.8, 0.13, 1.1, N, 0, 0, 0, s * w, s * 0.65); }
+    const q = Math.sin(d.gait * 3) * 0.3; P(-0.3, 0.22, q, 0.2, 0.5, 0.34, ORANGE); P(0.3, 0.22, -q, 0.2, 0.5, 0.34, ORANGE);
+    if (g.got && !g.gone) P(0, 1.7, -0.3, 0.6, 0.5, 0.6, rgb("#c98a4a"));
+  }
+  /* what the eye is resting on: a cloud does not hang about in front of that */
+  look = { x: 0, y: 0, z: 0 };
   duck(b: Boxes, d: Duck, al: number, t: number) {
+    if (d.goose) { this.goose(b, d, al, t); return; }
     const x = lerp(d.ox, d.x, al), y = lerp(d.oy, d.y, al), z = lerp(d.oz, d.z, al), k = d.kid ? 0.55 : 1;
     const e = frame(x, y, z, d.yaw, d.roll + (d.moved ? Math.sin(d.gait * 3) * 0.05 : 0), k, 0.9);
     const body = d.kid ? rgb("#ffe070") : [rgb("#ffffff"), rgb("#f5ead2"), rgb("#e9eef6")][d.hue], P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1, 0, 0, 0, rz, px);
@@ -149,7 +162,7 @@ export class Actors {
     }
   }
   /* heaps of small blocks, white on top and dark below, with a flat bottom */
-  private cloud(b: Boxes, x: number, y: number, z: number, r: number, dark: number, t: number, id: number) {
+  private cloud(b: Boxes, x: number, y: number, z: number, r: number, dark: number, t: number, id: number, solid = 1) {
     const st = r > 14 ? 2.3 : 1.7, n = Math.ceil(r / st) + 1, rand = (a: number) => { const q = Math.sin(a * 12.9898 + id * 78.233 + 1.3) * 43758.5453; return q - Math.floor(q); };
     const flash = dark > 0.9 && Math.sin(t * 13.7) * Math.sin(t * 3.1 + 1) > 0.93 ? 1.6 : 0, B: number[][] = [[0, 0, r * 0.46]];
     for (let k = 0; k < 9; k++) { const a = k * 0.698 + rand(k) * 0.4, d = r * (0.5 + rand(k + 20) * 0.16); B.push([Math.cos(a) * d, Math.sin(a) * d * 0.72, r * (0.24 + rand(k + 40) * 0.14)]); }
@@ -158,9 +171,9 @@ export class Actors {
       const top = Math.max(1, Math.round(Math.sqrt(hh) * 1.1 / st)), bob = Math.sin(t * 0.5 + p * 0.2 + q * 0.3) * 0.2;
       for (let k = Math.max(0, top - 3); k < top; k++) {
         const f = Math.min(1, k / (r * 0.46 / st)), lo = 0.8 - dark * 0.56, l = lo + (1.1 - dark * 0.68 - lo) * f + (rand(p * 7 + q * 13 + k) - 0.5) * 0.05, g = k === 0 && flash ? flash : 0;
-        b.box(x + px, y + k * st + bob, z + pz, st, st, st, l * (1 - dark * 0.08) + g, l * (1 - dark * 0.04) + g, l * (1.04 + dark * 0.12) + g, 1);
+        b.box(x + px, y + k * st + bob, z + pz, st, st, st, l * (1 - dark * 0.08) + g, l * (1 - dark * 0.04) + g, l * (1.04 + dark * 0.12) + g, solid);
       }
-      if (top > 3) b.box(x + px, y + bob, z + pz, st, st, st, 0.8 - dark * 0.56 + flash, 0.8 - dark * 0.55 + flash, 0.84 - dark * 0.52 + flash, 1);
+      if (top > 3) b.box(x + px, y + bob, z + pz, st, st, st, 0.8 - dark * 0.56 + flash, 0.8 - dark * 0.55 + flash, 0.84 - dark * 0.52 + flash, solid);
     }
   }
 
@@ -184,7 +197,7 @@ export class Actors {
       if (m === M.LAVA && (k & 15) === 0) light.add(w.bx[k], w.by[k], w.bz[k], 0.8, 0.3, 0.06);
     }
     /* the weather */
-    v.clouds.forEach((c, k) => { const n = Math.min(1, c.t / 40); this.cloud(b, c.x, c.y, c.z, (c.kind === "storm" ? 27 : 10) * n, c.kind === "storm" ? 1 : c.kind === "snow" ? 0.1 : 0.5, t, k * 2); });
+    v.clouds.forEach((c, k) => { const n = Math.min(1, c.t / 40); this.cloud(b, c.x, c.y, c.z, (c.kind === "storm" ? 27 : 10) * n, c.kind === "storm" ? 1 : c.kind === "snow" ? 0.1 : 0.5, t, k * 2, (() => { const q = clamp((c.y - this.look.y) / Math.max(1, ey - this.look.y), 0, 1), x = lerp(this.look.x, ex, q), z = lerp(this.look.z, ez, q); return c.held || Math.hypot(x - c.x, z - c.z) < (c.kind === "storm" ? 30 : 15) ? 0.4 : 1; })()); });
     if (v.balloon) { const q = v.balloon, y = q.y + Math.sin(t * 0.9) * 0.6, C = [["#e0523f", "#fff1d8"], ["#4f86d8", "#ffe28a"], ["#4fae78", "#fff1d8"], ["#b05ac8", "#ffd9ea"]][q.hue].map(c => rgb(c) as unknown as [number, number, number]);
       const R = [1.6, 3, 4, 4.6, 4.8, 4.6, 4, 3, 1.6]; for (let k = 0; k < 9; k++) for (let a = 0; a < 8; a++) { const an = a * 0.785 + 0.39, r = R[k] * 0.72; b.box(q.x + Math.cos(an) * r, y + 4 + k * 1.15, q.z + Math.sin(an) * r, R[k] * 0.72, 1.16, R[k] * 0.72, ...C[a & 1], 1.12); }
       for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(q.x + a * 0.9, y + 2, q.z + c * 0.9, 0.14, 3.6, 0.14, 0.4, 0.28, 0.18);

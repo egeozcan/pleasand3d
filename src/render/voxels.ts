@@ -65,7 +65,7 @@ void main(){
     float band = cell.y + (vnoise(cell.xz*.07)*7.) + vnoise(vec2(cell.x+cell.z,cell.y)*.2)*1.6;
     vLand.y = band*.19; vLand.z = band*.071;
   }
-  if (uSnow>0. && vSky>.5) vLand.w = hash3(cell+.5)*.75+vnoise(cell.xz*.4)*.25;
+  if (uSnow>0. && vSky>.5) vLand.w = hash3(cell+.5)*.2+smoothstep(.15,.85,vnoise(cell.xz*.13))*.8;
 #endif
   gl_Position = uVP*vec4(vP,1.);
 }`;
@@ -111,7 +111,9 @@ void main(){
   } else if (IS(${M.LEAF}.)) {
     vec3 au = mix(vec3(.80,.20,.035), vec3(.86,.47,.05), hash2(floor(vCell.xz/13.)));
     c = mix(c, au*(.6+c.g*1.3), uAutumn);
-    c = mix(c, c*vec3(.55,.42,.4), max(0.,uSnow-.4)*.8);
+    c = mix(c, vec3(.30,.27,.33)*(.7+c.g), max(0.,uSnow-.2)*1.05);
+  } else if (IS(${M.BLOSSOM}.)) {
+    c = mix(c, vec3(.50,.52,.66)*(.6+c.g*.6), min(1.,uSnow*1.1));
   } else if (IS(${M.STONE}.)||IS(${M.BEDROCK}.)||IS(${M.DIRT}.)) {
     float b = fract(vLand.y);
     c *= .86 + .3*smoothstep(.0,.12,b)*smoothstep(1.,.45,b);
@@ -120,7 +122,7 @@ void main(){
     /* cracks */
     float ck = abs(vnoise((vP.xz+vP.yx*.7)*.9)-.5); c *= 1.-.30*smoothstep(.035,.0,ck)*smoothstep(.9,.3,w*.6);
   } else if (IS(${M.ORE}.)) { c = mix(vec3(.17,.13,.2), c*1.1, step(.42,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.)))))); }
-  else if (IS(${M.GOLD}.)) { float gl = step(.93,hash3(vec3(floor(g),floor(uTime*2.+hash3(vCell)*20.)))); c = c*1.08+gl*.9; }
+  else if (IS(${M.GOLD}.)) { /* burnished: a bright edge along the top, a deep one underneath, and now and then a wink */ float gl = step(.988,hash3(vec3(floor(g),floor(uTime*2.+hash3(vCell)*20.)))); c *= top ? vec3(1.02,.94,.7) : vec3(.90,.74,.42)*(.72+.4*vUV.y); c += gl*.7; }
   else if (IS(${M.COAL}.)) { c += .05*step(.86,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.))))); }
   else if (IS(${M.PLANK}.)||IS(${M.WOOD}.)) { c *= .9+.16*step(.25,fract(vUV.y*2.+vCell.y*.5))*step(.1,fract(vUV.y*2.)); }
   else if (IS(${M.THATCH}.)) {

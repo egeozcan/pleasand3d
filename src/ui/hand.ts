@@ -154,7 +154,7 @@ export class Hand {
     let best = 1, out: Prey | null = null; const p = V();
     const test = (b: Body, kind: Prey["kind"], h: number, w: number) => {
       p.set(b.x, b.y + h, b.z).sub(o); const t = p.dot(d); if (t < 2 || t > far + 9) return;
-      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.024) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
+      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.031) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
     };
     for (const f of this.v.folk) if (!f.dead && !(f.inside && f.anim === "sleep")) test(f, "folk", 2.5, 1.5);
     for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 1.8, 2);
@@ -214,13 +214,22 @@ export class Hand {
     this.scoopAt.set(h.x, h.y + 4, h.z); this.lift = 6; play(LIQUID[m0] ? "splash" : "dig", 0.5); this.vel.set(0, 0, 0); this.grabP.copy(this.scoopAt); this.lastP.copy(this.scoopAt);
   }
   /* how fast it was going when it was let go: read off the pointer itself, so that a slow picture throws as far as a quick one */
-  private flick() {
-    const l = this.fling, z = l[l.length - 1]; this.vel.set(0, 0, 0); const F = Math.max(1, this.frameMs / 25); if (!z || this.upT - z.t > 90 * F) return;
+  private flick(now = this.upT) {
+    const l = this.fling, z = l[l.length - 1]; this.vel.set(0, 0, 0); const F = Math.max(1, this.frameMs / 25); if (!z || now - z.t > 90 * F) return;
     /* (below forty pictures a second the pointer only seems slow) */
     const a = l.find(q => z.t - q.t < 130 * F)!, ms = Math.max(28, (z.t - a.t) / F); if (a === z) return;
     const D = this.grabP.distanceTo(this.cam.position), k = (2 * Math.tan((this.cam.fov * Math.PI) / 360) * D) / this.el.clientHeight, vx = ((z.x - a.x) / ms) * 33 * k * 0.62, vy = ((a.y - z.y) / ms) * 33 * k * 0.62;
     /* across the picture is across the valley; up the picture is away, and up */
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), away = vy * (0.35 + 0.75 * Math.sin(this.pitch)); this.vel.set(vx * c - away * s, vy * 0.55 * Math.cos(this.pitch), -vx * s - away * c);
+  }
+  private away(kind: Prey["kind"] | undefined): [number, number, number, number] { const v = this.vel, sp = Math.hypot(v.x, v.y, v.z), S = this.v.perks.has("arm") && kind !== undefined ? 1.16 : 1, k = sp < 0.12 ? 0 : S * Math.min(1, 2 / sp), vx = v.x * k, vz = v.z * k, h = Math.hypot(vx, vz); return [vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7 * S), vz, h]; }
+  /* if it were let go of now, where would it come down? worked out all the while it is swung, and left hanging in the air until it has landed */
+  arc: { p: number[][]; x: number; y: number; z: number; n: number; t: number; id: number } | null = null;
+  private guess() {
+    const now = performance.now(), A = this.arc, F = Math.max(1, this.frameMs / 25); if (!this.held) { if (A && (A.id < 0 || now - A.t > 9000 || ![...this.v.folk, ...this.v.ducks, this.v.goat].some(b => b.id === A.id && b.mode === "air" && b.thrown && !b.bounces))) this.arc = null; return; }
+    const b = this.held.b; this.flick(now); const [vx, vy0, vz, h] = this.away(this.held.kind); this.vel.set(0, 0, 0); if (h < 0.3) { if (A && now - A.t > 320 * F) this.arc = null; return; }
+    let x = b.x, y = b.y, z = b.z, X = vx, Y = vy0, Z = vz; const p: number[][] = [], w = this.v.w; for (let k = 0; k < 400; k++) { Y -= 0.042; X *= 0.996; Z *= 0.996; x += X; y += Y; z += Z; if (x < 1 || x > W - 1) { X *= -0.45; x = clamp(x, 1, W - 1); } if (z < 1 || z > D - 1) { Z *= -0.45; z = clamp(z, 1, D - 1); } if (Y < 0 && y <= w.ground(x | 0, z | 0, clamp(y + 2 | 0, 1, H - 1)) + 1) break; if (k % 3 === 0) p.push([x, y + 1.5, z]); }
+    this.arc = { p, x, y, z, n: Math.round(Math.hypot(x - b.x, z - b.z)), t: now, id: -1 };
   }
   private upT = 0; private downT = 0; frameMs = 16; private px = 0; private py = 0; private pressSite: Site | null = null;
   release(quiet = false) {
@@ -229,9 +238,8 @@ export class Hand {
       /* let go of near enough to the edge, it goes over: nobody should have to aim at a weather system */
       const e = Math.min(c.x, c.z, W - c.x, D - c.z); if (c.kind === "storm" && e < 27) { const X = c.x === e ? -1 : W - c.x === e ? 1 : 0, Z = X ? 0 : c.z === e ? -1 : 1; c.dx = X * 0.95 || c.dx; c.dz = Z * 0.95 || c.dz; } }
     if (this.held) {
-      const { b, kind } = this.held; this.held = null; if (!quiet) this.flick(); const v = this.vel, sp = quiet ? 0 : Math.hypot(v.x, v.y, v.z), S = this.v.perks.has("arm") && kind !== undefined ? 1.16 : 1, k = sp < 0.12 ? 0 : S * Math.min(1, 2 / sp);
-      const vx = v.x * k, vz = v.z * k, h = Math.hypot(vx, vz);
-      this.v.toss(b, vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7 * S), vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
+      const { b, kind } = this.held; this.held = null; if (!quiet) { this.guess0(b); this.flick(); } else this.vel.set(0, 0, 0); const [vx, vy, vz, h] = this.away(kind);
+      this.v.toss(b, vx, vy, vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
       if (h > 0.62 && kind === "folk" && !quiet) { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
       if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
       if (kind === "duck") (b as Duck).flap = 60;
@@ -269,6 +277,7 @@ export class Hand {
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
     if (this.tool === "hand" && !this.prey && !this.overCloud && !this.scoop.length) this.over_ = this.siteAt(this.hit);
   }
+  private guess0(b: Body) { this.held = { b, kind: "goat" }; const was = performance.now(); if (this.upT > was - 400) this.guess(); if (this.arc) this.arc.id = b.id; this.held = null; }
   /* once a turn of the world */
   turnOf() {
     const w = this.v.w;
@@ -451,6 +460,8 @@ export class Hand {
   draw(b: Boxes, bits: Boxes, t: number, al: number) {
     for (let k = 0; k < this.scoop.length; k++) { const c = rgb(DEF[this.scoop[k]].cols[k % DEF[this.scoop[k]].cols.length]), r = Math.cbrt(this.scoop.length) * 0.62, a = k * 2.4, y = 1 - (2 * (k + 0.5)) / this.scoop.length, q = Math.sqrt(1 - y * y) * r * Math.cbrt((k % 7 + 1) / 7); bits.box(this.scoopAt.x + Math.cos(a) * q, this.scoopAt.y + y * r, this.scoopAt.z + Math.sin(a) * q, 0.9, 0.9, 0.9, c[0], c[1], c[2]); }
     if (!this.on) return;
+    if (this.held && "goose" in this.held.b && (this.held.b as Duck).goose?.gone) this.held = null;
+    this.guess(); if (this.arc) { const A = this.arc; A.p.forEach((q, k) => { const s = 0.62 - k / (A.p.length + 1) * 0.25; bits.box(q[0], q[1], q[2], s, s, s, 1, 0.92, 0.5, 2 + 0.5 * Math.sin(t * 14 - k)); }); this.ring(b, A.x, A.y + 0.1, A.z, 2.6, t * 3, [1.7, 1.2, 0.2]); this.ring(b, A.x, A.y + 0.1, A.z, 1.3, -t * 3, [1.7, 0.4, 0.15]); }
     if (this.v.tick % 20 === 0) { const c = this.cam, e = c.position, d = V().set(rnd(-0.3, 0.5), 0.66, 0.5).unproject(c).sub(e).normalize().multiplyScalar(Math.max(46, this.dist * 0.72)).add(e); this.v.ahead = [d.x, Math.max(d.y, 30), d.z]; }
     /* a target, painted on the grass */
     for (const q of this.wishes.open) if (q.ring && !q.done) { const [x, z, r] = q.ring(), R = Math.ceil(r), up = 1 + Math.sin(t * 3) * 0.12; for (let c = -R; c <= R; c++) for (let a = -R; a <= R; a++) { const d = Math.hypot(a, c); if (d > r + 0.3 || x + a < 0 || z + c < 0 || x + a >= W || z + c >= D) continue; const g = this.v.w.ground(x + a, z + c), red = ((d / r) * 3 | 0) % 2 === 0; b.box(x + a + 0.5, g + 1.08, z + c + 0.5, 0.94, 0.16, 0.94, ...(red ? [0.95, 0.2, 0.16] : [1, 0.96, 0.9]) as [number, number, number], 1.25 * up); } }

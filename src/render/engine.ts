@@ -73,7 +73,7 @@ export class Engine {
   u: Uniforms; vox: Voxels; light = new LightBox();
   boxes: Boxes; bits: Boxes; far: Boxes;
   private boxScene = new THREE.Scene(); private farScene = new THREE.Scene(); private boxDepth: THREE.RawShaderMaterial;
-  private edge!: THREE.Mesh;
+  private edge!: THREE.Mesh; private shade!: THREE.Mesh;
   private sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
   private shadowRT!: THREE.WebGLRenderTarget; private rt0!: THREE.WebGLRenderTarget; private rt1!: THREE.WebGLRenderTarget;
   private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = [];
@@ -94,7 +94,7 @@ export class Engine {
     this.vox = new Voxels(this.u);
     const bm = Boxes.material(this.u); this.boxDepth = Boxes.depth(this.u);
     this.boxes = new Boxes(bm, 9000); this.bits = new Boxes(bm, 9000); this.far = new Boxes(bm, 9000);
-    this.boxScene.add(this.boxes.mesh, this.bits.mesh); this.edge = this.boxes.outlined(this.u); this.farScene.add(this.far.mesh);
+    this.boxScene.add(this.boxes.mesh, this.bits.mesh); this.edge = this.boxes.outlined(this.u); this.shade = this.boxes.shaded(this.u); this.farScene.add(this.far.mesh);
     for (const s of [this.vox.solidScene, this.vox.clearScene, this.boxScene, this.farScene, this.fsScene]) s.matrixWorldAutoUpdate = false;
     const tri = new THREE.BufferGeometry(); tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.fsq = new THREE.Mesh(tri); this.fsq.frustumCulled = false; this.fsScene.add(this.fsq);
@@ -202,7 +202,7 @@ export class Engine {
     this.vox.cull(vp); this.vox.order(u.uEye.value as THREE.Vector3);
     gl.setRenderTarget(this.rt0); gl.clear();
     this.pass(this.m.sky, this.rt0);
-    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); gl.render(this.boxScene, cam); if (this.edge.visible) gl.render(this.edge, cam);
+    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); if (this.edge.visible) gl.render(this.shade, cam); gl.render(this.boxScene, cam); if (this.edge.visible) gl.render(this.edge, cam);
     /* what you can see through, over a copy */
     this.m.copy.uniforms.t.value = this.rt0.texture;
     gl.setRenderTarget(this.rt1); gl.clear();

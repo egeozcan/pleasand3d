@@ -24,7 +24,7 @@ const info = engine.gl.getContext().getExtension("WEBGL_debug_renderer_info"), g
 let auto: Quality = soft ? "low" : small ? "medium" : "high";
 
 const actors = new Actors(), hand = new Hand(engine.cam, canvas, actors);
-let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0, starsAt = 0;
+let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0, starsAt = 0, troubled = false;
 
 function use(nv: Valley, nw: Wishes) {
   v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; hand.forget(); v.w.dirty.fill(1);
@@ -37,12 +37,12 @@ const host = {
     vol.sfx = settings.sfx; vol.music = settings.music; level(); const w = settings.quality === "auto" ? auto : (settings.quality as Quality); if (engine.quality !== w || settings.quality !== "auto") engine.scale = 1; if (soft && settings.quality === "auto") engine.scale = 0.62; if (engine.quality !== w) engine.setQuality(w);
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
   },
-  async start(kind: "new" | "continue" | "sandbox" | "freshbox") {
-    wake(); play("tool");
+  async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry") {
+    wake(); play("tool"); if (kind === "retry") { const s = await load("before"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } kind = "new"; }
     if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
     use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin();
   },
-  async quit() { await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
+  async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
 };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
 function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = clock; lead = 0; ui.show(true); }
@@ -50,8 +50,8 @@ function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placin
 { const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0)); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
 const ui = new UI(host, hud, engine.cam); ui.title(); host.applySettings();
 for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => wake(), { capture: true });
-document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing) save(v, wishes, view()); sleepAudio(); } else wake(); });
-addEventListener("pagehide", () => { if (playing) save(v, wishes, view()); }); addEventListener("blur", () => { if (playing) { savedAt = clock; save(v, wishes, view()); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing && !wishes.lost) save(v, wishes, view()); sleepAudio(); } else wake(); });
+addEventListener("pagehide", () => { if (playing && !wishes.lost) save(v, wishes, view()); }); addEventListener("blur", () => { if (playing && !wishes.lost) { savedAt = clock; save(v, wishes, view()); } });
 
 const CUE: Record<string, string> = { place: "place", chop: "chop", timber: "timber", pick: "pick", thud: "thud", splash: "splash", steam: "steam", boing: "boing", idea: "idea", feathers: "feathers", fanfare: "fanfare", bigboom: "bigboom", nuke: "nuke", firework: "firework", store: "store", reap: "reap", pluck: "eat", eat: "eat", yelp: "scream", peck: "eat", munch: "eat", quack: "quack", honk: "honk", peep: "peep", bleat: "bleat", ghost: "ghost", bell: "bell", alarm: "alarm", whoosh: "whoosh", whistle: "whistle", bolt: "bolt", rumble: "rumble", chute: "chute", hammer: "place" };
 const EV: Record<string, string> = { boom: "boom", steam: "steam", obsidian: "sizzle", bloom: "bloom", moss: "bloom", tree: "tree", pop: "pop", splash: "drip", ignite: "sizzle", gasflash: "boom", thermite: "sizzle", glass: "glass", zap: "bolt" };
@@ -80,7 +80,7 @@ function frame(now: number) {
   /* the hand keeps working when the world is stopped */
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
-  e.boxes.begin(); e.bits.begin();
+  e.boxes.begin(); e.bits.begin(); actors.look = hand.f;
   actors.glint = playing && wishes.open.some(o => o.id === "gold" && !o.done) ? wishes.glint : null;
   const L = e.light; L.windows = v.night ? 1 : 0.15; L.scan(w, e.frame % NCH);
   actors.draw(e.boxes, e.bits, v, al, clock, busy ? dt * Math.min(2, busy) : 0, L, e.cam.position); if (playing) hand.draw(e.boxes, e.bits, clock, al);
@@ -89,7 +89,9 @@ function frame(now: number) {
   e.fade = clamp((u.uFlash.value as number) - 9, 0, 9) / 14; e.resize(innerWidth, innerHeight, devicePixelRatio);
   e.remesh(w, hand.f, e.frame < 3 ? 900 : soft ? 14 : 6); e.render(clock, v.hour, v.gloom, v.winter);
   ui.frame(dt, al); ui.tick(dt);
-  if (playing && (clock - savedAt > 12 || wishes.stars !== starsAt && clock - savedAt > 1.5) && !hand.down) { savedAt = clock; starsAt = wishes.stars; save(v, wishes, view()); }
+  /* how things stood when the last trouble came: worth keeping, in case it is the last one */
+  { const bad = playing && !wishes.sandbox && wishes.open.some(o => o.trouble && !o.done); if (bad && !troubled) save(v, wishes, view(), "before"); troubled = bad; }
+  if (playing && !wishes.lost && (clock - savedAt > 12 || wishes.stars !== starsAt && clock - savedAt > 1.5) && !hand.down) { savedAt = clock; starsAt = wishes.stars; save(v, wishes, view()); }
 }
 requestAnimationFrame(t => { last = t; frame(t + 1); });
 setInterval(() => {
