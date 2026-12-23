@@ -46,3 +46,8 @@ test("told to go for stone, they still fetch enough wood to build with", () => {
 test("a priority is let go of when there is plenty", () => { const v = new Valley(9); light(v); v.stock.food = 300; v.stock.stone = 400; v.wants.add("stone"); v.wants.add("wood"); run(v, null, 12); assert.ok(!v.wants.has("stone")); assert.ok(v.wants.has("wood")); });
 test("a building can be taken down, and half of it comes back", () => { const v = new Valley(7); light(v); v.stock.wood = 200; houses(v); const s = v.sites.at(-1)!; run(v, null, 110); assert.ok(s.once); const w = v.stock.wood; v.pull(s); assert.ok(!v.sites.includes(s)); assert.ok(v.stock.wood - w > s.wood * 0.25 && v.stock.wood - w < s.wood * 0.6, `${v.stock.wood - w} of ${s.wood}`); void PER; });
 test("a house goes to the nearest place that will have it", () => { const v = new Valley(7), h = v.hearth(), f = v.nearest("house", h.x + 3, h.z + 13); assert.ok(f.ok, f.why); assert.equal(v.nearest("house", -20, -20).ok, false); });
+
+test("no voxel belongs to two buildings, however close the roofs", () => {
+  const v = new Valley(1); const h = v.sites.find(s => s.kind === "house")!; for (const [dx, dz] of [[h.w + 1, 0], [-10, 0], [0, h.d + 1]]) v.raise("house", h.x + dx, h.z + dz, h.rot, true, 0, h.y);
+  const seen = new Set<number>(); for (const s of v.sites) for (const i of s.cells) { assert.ok(!seen.has(i), `${s.name} wants a voxel that is somebody else's`); seen.add(i); }
+});

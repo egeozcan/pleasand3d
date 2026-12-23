@@ -427,13 +427,14 @@ export class Valley {
       const c = m.y >= H || (!m.hit && m.gx !== undefined && Math.hypot(m.x - m.gx, m.z - m.gz!) > 9) ? 0 : w.get(m.x | 0, m.y | 0, m.z | 0);
       if ((c && !SOFT[c] && c !== M.WATER) || m.y < 2) {
         const X = m.x | 0, Y = Math.max(3, Math.round(m.y - m.r * 0.3)), Z = m.z | 0, R = Math.ceil(m.r) + 2;
-        w.explode(m.x, Y, m.z, m.r, 0.5);
+        w.explode(m.x, Y, m.z, m.r, m.r < 4 ? 0.3 : 0.5);
         /* what it touches melts, and sets into a black bowl that does not slide back in */
         for (let y = -R; y <= 2; y++) for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
           const d = Math.hypot(x, y, z) + rnd(-0.4, 0.4); if (d < m.r - 1.2 || d > m.r + 1.7 || X + x < 1 || Z + z < 1 || X + x > W - 2 || Z + z > D - 2 || Y + y < 1) continue;
           const i = at(X + x, Y + y, Z + z), c = w.m[i]; if (KINDS[c] === KIND.POWDER || c === M.SOIL || c === M.TURF || c === M.DIRT) w.put(i, c === M.SAND && Math.random() < 0.12 ? M.GLASS : Math.random() < 0.45 ? M.COAL : M.STONE);
         } this.cue("bigboom", m.x, m.y, m.z, m.r);
-        for (let q = 0; q < 34; q++) w.throwBit(m.x, m.y + 1, m.z, rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4), q < 14 ? M.LAVA : q < 24 ? M.GOLD : M.ORE);
+        /* (a little one brings a little fire: one roof to see to, not the whole street) */
+        const hot = m.r < 4 ? 3 : 14; for (let q = 14 - hot; q < 34; q++) w.throwBit(m.x, m.y + 1, m.z, rnd(-0.4, 0.4), rnd(0.2, 0.8), rnd(-0.4, 0.4), q < 14 ? M.LAVA : q < 24 ? M.GOLD : M.ORE);
         this.note("meteor", m.x, m.y, m.z, m.hit ? 2 : 1); this.meteors.splice(k, 1);
       }
     }
@@ -631,7 +632,9 @@ export class Valley {
     const ground = new Map<number, number>();
     for (let k = 0; k < cells.length; k++) if (!plan.has(cells[k])) ground.set(cells[k], mats[k]);
     cells.length = mats.length = 0;
-    for (const [i, m] of [...ground, ...plan]) { cells.push(i); mats.push(m); }
+    /* (and one owner: where two roofs meet, whoever was here first keeps it, or they would be at it for ever, taking turns) */
+    const theirs = new Set<number>(); for (const q of this.sites) if ((q.x !== x || q.z !== z) && q.x < x + w2 + 5 && q.x + q.w > x - 5 && q.z < z + d2 + 5 && q.z + q.d > z - 5) for (const i of q.cells) theirs.add(i);
+    for (const [i, m] of [...ground, ...plan]) if (!theirs.has(i)) { cells.push(i); mats.push(m); }
     const [da, db] = plans.turn(p, rot, p.door[0], p.door[1]);
     const taken = new Set(this.sites.map(s => s.owner)), owner = kind.includes("house") ? this.folk.find(f => !f.home && !taken.has(f.name)) ?? this.folk.find(f => !taken.has(f.name)) : undefined;
     const names: Record<string, string> = { farm: "the wheat field", lamp: "a lantern", tower: "the watchtower", mill: "the windmill", jetty: "the jetty", duck: "THE GOLDEN DUCK", hearth: "the campfire" };

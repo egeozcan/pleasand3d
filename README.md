@@ -5,23 +5,24 @@ A falling sand game with peasants in it, now with a behind. The 3D sequel to [Pl
 You are the hand in the sky above a small valley made of 1.3 million voxels, and all of them can pour, pile up, burn, melt, freeze, dissolve or explode. A few peasants live there. They have names, wishes, opinions about sand, and very little sense.
 
 - **Pour and build.** Sand, water, honey, oil, lava, acid, gunpowder, springmoss, wood, stone and more. Thirty-five tools, unlocked with stars.
-- **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left, and everybody goes for that first.
+- **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left (or two of them), and most people go for that first. Click a building to have it mended first, or taken down.
 - **Look after them.** They chop, build, farm, fish, get cold in winter and have ideas once something puts one in their heads.
 - **Grant wishes.** Fill the pond, find the goat, get somebody to the island (a bridge is polite, throwing is quicker).
-- **Weather trouble.** Lava from the hill, thunderstorms, falling stars and hard frosts. Save the village and there is a party. Do nothing and houses fall, and somebody leaves by rocket.
+- **Weather trouble.** Lava from the hill, thunderstorms, falling stars, hard frosts and a very large duck. Save the village and there is a party. Do nothing and houses fall, and somebody leaves by rocket.
 - **Work up to THE GOLDEN DUCK.** Or play in the sandbox with every tool and no wishes.
 
 ## Playing
 
 | | |
 |---|---|
-| left button | use the tool; with the hand, grab and throw, or drag the ground to move |
+| left button | use the tool; with the hand, grab and throw, click a building, or drag the ground to move |
 | right button | turn the view |
 | wheel | zoom, or lift what you are carrying |
 | WASD, Q E, R F | move, turn, tilt |
 | SPACE | lift what you are carrying |
 | 1 to 0, [ ] | tools, brush size |
 | H, T | the building list, turn the building |
+| Z | undo what you just dug or built |
 | TAB, B, P, M | next wish, the book, pause, sound |
 | touch | one finger uses the tool, two turn and pinch |
 
