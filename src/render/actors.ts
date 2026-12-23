@@ -78,18 +78,28 @@ export class Actors {
       H(0, 3.4, 0.78, 0.26, 0.24, 0.2, skin); H(-0.52, 3.3, 0.7, 0.22, 0.13, 0.05, rgb("#ee9a86")); H(0.52, 3.3, 0.7, 0.22, 0.13, 0.05, rgb("#ee9a86"));
       if (wide) H(0, 3.12, 0.71, 0.3, 0.26, 0.05, rgb("#5a1e22")); else if (f.sayT > 0 && Math.sin(t * 18) > 0) H(0, 3.14, 0.71, 0.26, 0.16, 0.05, rgb("#5a1e22"));
     }
-    switch (f.hat) {
+    /* a trade has a hat of its own, so that you can tell who is who from up there */
+    switch (f.kid ? "" : f.trade ?? "") {
+      case "builder": { const y = rgb("#ffc21f"); H(0, 4.45, 0, 1.75, 0.6, 1.65, y); H(0, 4.22, 0.25, 1.95, 0.16, 2.0, y); H(0, 4.8, 0, 0.4, 0.2, 1.6, rgb("#ffdd70")); break; }
+      case "farmer": { const y = rgb("#ecc65a"); H(0, 4.26, 0, 3.1, 0.17, 3.0, y); H(0, 4.55, 0, 1.4, 0.45, 1.3, y); H(0, 4.4, 0, 1.46, 0.18, 1.36, rgb("#4d9a3f")); P(0, 2.0, 0.5, 1.1, 1.3, 0.1, rgb("#4f6fae")); break; }
+      case "woodcutter": { const y = rgb("#c23a34"); H(0, 4.4, 0, 1.7, 0.55, 1.6, y); H(0, 4.14, 0.02, 1.8, 0.24, 1.68, rgb("#f2ead8")); H(0, 4.82, 0, 0.5, 0.4, 0.5, rgb("#f2ead8")); for (const q of [1.8, 2.3]) P(0, q, 0, 1.54, 0.14, 0.99, rgb("#5c1c22")); break; }
+      case "miner": { const y = rgb("#7d8596"); H(0, 4.45, 0, 1.75, 0.6, 1.65, y); H(0, 4.22, 0.1, 1.9, 0.16, 1.8, y); P(0, 4.5, 0.95, 0.5, 0.42, 0.24, rgb("#fff3a8"), 2.2, nod, 2.8, 0); break; }
+      case "thinker": { const y = rgb("#33315e"); H(0, 4.35, 0, 1.5, 0.4, 1.4, y); H(0, 4.64, 0, 2.3, 0.14, 2.3, y); H(1.05, 4.35, 1.05, 0.14, 0.6, 0.14, rgb("#ffd23f")); for (const s of [-0.34, 0.34]) H(s, 3.6, 0.77, 0.44, 0.44, 0.03, rgb("#e8f2ff")); break; }
+      case "singer": { const y = rgb("#a33fc4"); H(0, 4.36, -0.05, 1.9, 0.34, 1.8, y); H(0.2, 4.6, -0.1, 1.3, 0.24, 1.2, y); H(-0.7, 4.95, -0.3, 0.16, 1.1, 0.5, rgb("#ffd23f")); P(0, 2.9, 0.05, 1.4, 0.26, 1.2, rgb("#ffd23f")); break; }
+      case "guard": { const y = rgb("#b9c2d4"); H(0, 4.4, 0, 1.74, 0.66, 1.64, y); H(0, 3.75, -0.7, 1.7, 1.0, 0.2, y); H(0, 4.95, 0, 0.26, 0.6, 1.5, rgb("#d8402f")); P(0, 2.25, 0, 1.6, 0.9, 1.02, rgb("#8f98ac")); break; }
+      default: switch (f.hat) {
       case 0: H(0, 4.4, 0, 1.68, 0.5, 1.55, hat); H(0, 4.25, 0.95, 1.4, 0.16, 0.55, hat); break;
       case 1: H(0, 4.35, -0.05, 1.75, 0.5, 1.6, hat); H(0, 3.6, -0.62, 1.75, 1.5, 0.35, hat); H(0, 4.75, -0.35, 1.0, 0.45, 1.0, hat); H(-0.82, 3.7, -0.1, 0.15, 1.2, 1.2, hat); H(0.82, 3.7, -0.1, 0.15, 1.2, 1.2, hat); break;
       case 2: H(0, 4.28, 0, 2.7, 0.18, 2.6, hat); H(0, 4.62, 0, 1.4, 0.55, 1.3, hat); H(0, 4.42, 0, 1.46, 0.16, 1.36, rgb("#a8432a")); break;
       case 3: H(0, 4.32, -0.08, 1.72, 0.42, 1.62, hat); H(0, 3.7, -0.68, 1.7, 1.1, 0.25, hat); H(0.5, 4.2, 0.68, 0.55, 0.35, 0.2, hat); break;
       case 5: H(0, 4.28, 0, 2.2, 0.16, 2.1, hat); H(0, 4.95, 0, 1.35, 1.25, 1.25, hat); H(0, 4.5, 0, 1.41, 0.24, 1.31, rgb("#c23a3a")); break;
-    }
+    } }
     /* tools and armfuls */
     const T = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>) => P(a, c, d, sx, sy, sz, col, 1, ra, 2.65, 0, rz, 0.98);
     if (f.tool === 1) { T(0.98, 1.3, 0.75, 0.16, 0.16, 1.3, WOODC); T(0.98, 1.3, 1.4, 0.34, 0.75, 0.36, IRON); }
     else if (f.tool === 2) { T(0.98, 1.3, 0.9, 0.18, 0.18, 1.9, WOODC); T(0.98, 1.0, 1.65, 0.16, 0.85, 0.6, IRON); }
     else if (f.tool === 3) { T(0.98, 1.3, 0.9, 0.18, 0.18, 1.9, WOODC); T(0.98, 1.3, 1.7, 0.2, 1.7, 0.24, IRON); }
+    else if (f.tool === 5) { T(0.98, 1.3, 0.9, 0.16, 0.16, 2.6, WOODC); T(0.98, 1.3, 2.4, 0.75, 0.4, 0.8, rgb("#dcb75c")); }
     else if (f.tool === 4) { T(0.98, 0.9, 1.9, 0.12, 0.12, 4.4, WOODC); const q = Math.sin(t * 2) * 0.1; b.box(x + Math.sin(f.yaw) * 5.6, y + 1.2 + q, z + Math.cos(f.yaw) * 5.6, 0.05, 4.2, 0.05, 1, 1, 1); b.box(x + Math.sin(f.yaw) * 5.6, y - 0.9 + q, z + Math.cos(f.yaw) * 5.6, 0.4, 0.4, 0.4, 0.8, 0.08, 0.06); }
     if (f.carry) {
       const c = f.carry;
@@ -255,6 +265,8 @@ export class Actors {
       case "pick": this.burst(x, y, z, 6, 4, 0.5, 0.35, rgb(DEF[n]?.cols[0] ?? "#8a8299")); this.burst(x, y, z, 2, 5, 0.25, 0.2, HOT, 2); break;
       case "thud": this.smoke(x, y + 0.4, z, Math.min(12, 3 + n * 5), 1.2, [0.55, 0.47, 0.38], 0.8); break;
       case "splash": this.burst(x, y + 0.6, z, Math.min(40, 6 + n * 9), 4 + n * 1.5, 0.8, 0.42, [[0.35, 0.7, 0.95], [0.75, 0.92, 1]], 0.25); break;
+      case "think": this.puff(x, y, z, 0, 2.2, 0, 1.3, 0.5, rgb("#ffe680"), 1.8, 0, -0.2); break;
+      case "tune": for (const s of [-1, 1]) this.puff(x + s, y, z, s * 0.6, 2.4, rnd(-0.5, 0.5), 1.4, 0.42, rgb(pick(["#ff9ab8", "#6fd3ff", "#ffd23f", "#b6f0a0"])), 1.5, 0, -0.15); break;
       case "steam": this.smoke(x, y, z, 6, 1.3, [0.86, 0.9, 0.96], 4); break;
       case "boing": this.burst(x, y, z, 14, 6, 0.6, 0.35, rgb("#62f092"), 0.8); break;
       case "idea": this.burst(x, y, z, 26, 5, 1, 0.34, rgb("#ffe27a"), 2.4, 4); break;

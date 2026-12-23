@@ -42,7 +42,7 @@ test("spills dry up and the lake does not", () => {
   for (let k = 0; k < 400; k++) v.w.throwBit(x + (k % 9) - 4, 40 + k * 0.03, z + 8 + (((k / 9) | 0) % 9), 0, -0.4, 0, M.HONEY); run(v, null, 10); const h = wet(M.HONEY); assert.ok(h > 100, `honey ${h}`); run(v, null, 170); assert.ok(wet(M.HONEY) < h * 0.35, `honey ${h} then ${wet(M.HONEY)}`); assert.ok(wet(M.WATER) > lake * 0.93, `lake ${lake} then ${wet(M.WATER)}`);
 });
 
-test("told to go for stone, they still fetch enough wood to build with", () => { const v = new Valley(9); light(v); v.stock.food = 300; v.stock.wood = 0; v.wants.add("stone"); const w0 = () => v.sites.filter(s => s.beds).reduce((a, s) => a + s.built, 0), b0 = w0(); run(v, null, 240); assert.ok(w0() > b0 + 150, `laid ${w0() - b0}`); assert.ok(v.stock.stone > 0); });
+test("told to go for stone, they still fetch enough wood to build with", () => { const v = new Valley(9); light(v); v.stock.food = 300; v.stock.wood = 0; v.wants.add("stone"); const w0 = () => v.sites.filter(s => s.beds).reduce((a, s) => a + s.built, 0), b0 = w0(); run(v, null, 240); assert.ok(w0() > b0 + 150, `laid ${w0() - b0}`); assert.ok((v.seenOf.stone ?? 0) > 0, "nobody quarried any"); });
 test("a priority is let go of when there is plenty", () => { const v = new Valley(9); light(v); v.stock.food = 300; v.stock.stone = 400; v.wants.add("stone"); v.wants.add("wood"); run(v, null, 12); assert.ok(!v.wants.has("stone")); assert.ok(v.wants.has("wood")); });
 test("a building can be taken down, and half of it comes back", () => { const v = new Valley(7); light(v); v.stock.wood = 200; houses(v); const s = v.sites.at(-1)!; run(v, null, 110); assert.ok(s.once); const w = v.stock.wood; v.pull(s); assert.ok(!v.sites.includes(s)); assert.ok(v.stock.wood - w > s.wood * 0.25 && v.stock.wood - w < s.wood * 0.6, `${v.stock.wood - w} of ${s.wood}`); void PER; });
 test("a house goes to the nearest place that will have it", () => { const v = new Valley(7), h = v.hearth(), f = v.nearest("house", h.x + 3, h.z + 13); assert.ok(f.ok, f.why); assert.equal(v.nearest("house", -20, -20).ok, false); });
@@ -57,4 +57,16 @@ test("nobody is sent to build where nobody can climb", () => {
 test("the golden duck waits for its feathers", () => {
   const v = new Valley(9); light(v); v.stock.gold = 400; v.stock.stone = 200; v.ideas.add("goldwork"); v.feathers = 1; const [x, z] = v.land.village, f = v.nearest("duck", x + 24, z); assert.ok(f.ok); const s = v.order("duck", f);
   const go = (n: number) => { for (let k = 0; k < n; k++) { v.stock.food = 200; run(v, null, 1); } }; go(200); const k = s.next / s.cells.length; assert.ok(k > 0.15 && k < 0.3, `one feather: ${k}`); v.feathers = 4; go(300); assert.ok(s.next / s.cells.length > 0.6, `four feathers: ${s.next / s.cells.length}`);
+});
+test("a trade is what somebody mostly does", () => {
+  const v = new Valley(12); light(v); for (let k = 0; k < 6; k++) v.addFolk(v.land.village[0] + k, v.land.village[1] + 5); for (const f of v.folk) { f.kid = 0; f.trade = f.id % 2 ? "singer" : "miner"; } const n: Record<string, number> = {};
+  for (let k = 0; k < 200; k++) { v.stock.food = 90; v.stock.stone = 0; run(v, null, 1); if (v.night) continue; for (const f of v.folk) n[f.trade + ":" + f.job] = (n[f.trade + ":" + f.job] ?? 0) + 1; }
+  assert.ok((n["singer:sing"] ?? 0) > 40, JSON.stringify(n)); assert.ok((n["miner:mine"] ?? 0) > 40, JSON.stringify(n)); assert.ok((n["singer:mine"] ?? 0) * 4 < n["singer:sing"], JSON.stringify(n));
+});
+test("lava goes cold, and grass comes back", () => {
+  const v = new Valley(12), [x, z] = v.land.village, X = x + 14, Z = z - 14; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const g = v.w.ground(X + a, Z + b); v.w.set(X + a, g + 1, Z + b, M.LAVA); } run(v, null, 150);
+  let hot = 0; for (let a = -9; a <= 9; a++) for (let b = -9; b <= 9; b++) for (let y = 1; y < 60; y++) if (v.w.get(X + a, y, Z + b) === M.LAVA) hot++; assert.equal(hot, 0);
+});
+test("a hotfoot is a warning", () => {
+  const v = new Valley(12), f = v.folk[0], x = Math.floor(f.x), y = Math.floor(f.y), z = Math.floor(f.z); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v.w.set(x + a, y - 1, z + b, M.LAVA); run(v, null, 1); assert.ok(!f.dead); assert.ok(f.hp < 80);
 });

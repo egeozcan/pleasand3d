@@ -215,10 +215,12 @@ export class Hand {
   }
   /* how fast it was going when it was let go: read off the pointer itself, so that a slow picture throws as far as a quick one */
   private flick(now = this.upT) {
-    const l = this.fling, z = l[l.length - 1]; this.vel.set(0, 0, 0); const F = Math.max(1, this.frameMs / 25); if (!z || now - z.t > 90 * F) return;
+    const l = this.fling, z = l[l.length - 1]; this.vel.set(0, 0, 0); const F = Math.max(1, this.frameMs / 25); if (!z || now - z.t > 170 * F) return;
     /* (below forty pictures a second the pointer only seems slow) */
     const a = l.find(q => z.t - q.t < 130 * F)!, ms = Math.max(28, (z.t - a.t) / F); if (a === z) return;
-    const D = this.grabP.distanceTo(this.cam.position), k = (2 * Math.tan((this.cam.fov * Math.PI) / 360) * D) / this.el.clientHeight, vx = ((z.x - a.x) / ms) * 33 * k * 0.62, vy = ((a.y - z.y) / ms) * 33 * k * 0.62;
+    /* and nobody lets go at the very top of the swing: the best moment of the last third of a second is the one they meant */
+    let best = Math.hypot(z.x - a.x, z.y - a.y) / ms, A = a, Z = z, MS = ms; for (const q of l) { if (z.t - q.t > 330 * F || q === z) continue; const p = l.find(o => q.t - o.t < 130 * F)!; if (p === q || q.t - p.t < 24 * F) continue; const u = Math.max(28, (q.t - p.t) / F), g = Math.hypot(q.x - p.x, q.y - p.y) / u; if (g > best) { best = g; A = p; Z = q; MS = u; } }
+    const D = this.grabP.distanceTo(this.cam.position), k = (2 * Math.tan((this.cam.fov * Math.PI) / 360) * D) / this.el.clientHeight, vx = ((Z.x - A.x) / MS) * 33 * k * 0.62, vy = ((A.y - Z.y) / MS) * 33 * k * 0.62;
     /* across the picture is across the valley; up the picture is away, and up */
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), away = vy * (0.35 + 0.75 * Math.sin(this.pitch)); this.vel.set(vx * c - away * s, vy * 0.55 * Math.cos(this.pitch), -vx * s - away * c);
   }
@@ -229,9 +231,9 @@ export class Hand {
     const now = performance.now(), A = this.arc, F = Math.max(1, this.frameMs / 25); if (!this.held) { if (A && (A.id < 0 || now - A.t > 9000 || ![...this.v.folk, ...this.v.ducks, this.v.goat].some(b => b.id === A.id && b.mode === "air" && b.thrown && !b.bounces))) this.arc = null; return; }
     const b = this.held.b; this.flick(now); const [vx, vy0, vz, h] = this.away(this.held.kind); this.vel.set(0, 0, 0); if (h < 0.3) { if (A && now - A.t > 320 * F) this.arc = null; return; }
     let x = b.x, y = b.y, z = b.z, X = vx, Y = vy0, Z = vz; const p: number[][] = [], w = this.v.w; for (let k = 0; k < 400; k++) { Y -= 0.042; X *= 0.996; Z *= 0.996; x += X; y += Y; z += Z; if (x < 1 || x > W - 1) { X *= -0.45; x = clamp(x, 1, W - 1); } if (z < 1 || z > D - 1) { Z *= -0.45; z = clamp(z, 1, D - 1); } if (Y < 0 && y <= w.ground(x | 0, z | 0, clamp(y + 2 | 0, 1, H - 1)) + 1) break; if (k % 3 === 0) p.push([x, y + 1.5, z]); }
-    this.arc = { p, x, y, z, n: Math.round(Math.hypot(x - b.x, z - b.z)), t: now, id: -1 };
+    if (Math.hypot(x - b.x, z - b.z) > 14) this.swung = now; this.arc = { p, x, y, z, n: Math.round(Math.hypot(x - b.x, z - b.z)), t: now, id: -1 };
   }
-  private upT = 0; private downT = 0; frameMs = 16; private px = 0; private py = 0; private pressSite: Site | null = null;
+  private swung = -1e9; private upT = 0; private downT = 0; frameMs = 16; private px = 0; private py = 0; private pressSite: Site | null = null;
   release(quiet = false) {
     if (this.placing && this.touch && this.down && !quiet) this.put();
     if (this.cloud) { const c = this.cloud, l = this.vel.length(), k = Math.min(1, 0.95 / Math.max(0.01, l)); c.held = false; c.dx = this.vel.x * k; c.dz = this.vel.z * k; c.pushed = this.v.tick; this.cloud = null; if (l > 0.3) play("whoosh");
@@ -239,6 +241,7 @@ export class Hand {
       const e = Math.min(c.x, c.z, W - c.x, D - c.z); if (c.kind === "storm" && e < 27) { const X = c.x === e ? -1 : W - c.x === e ? 1 : 0, Z = X ? 0 : c.z === e ? -1 : 1; c.dx = X * 0.95 || c.dx; c.dz = Z * 0.95 || c.dz; } }
     if (this.held) {
       const { b, kind } = this.held; this.held = null; if (!quiet) { this.guess0(b); this.flick(); } else this.vel.set(0, 0, 0); const [vx, vy, vz, h] = this.away(kind);
+      if (!quiet && h < 0.3 && this.swung > performance.now() - 1600 && kind === "folk") this.telling = "Too late: let go WHILE the hand is still moving, and they fly.";
       this.v.toss(b, vx, vy, vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
       if (h > 0.62 && kind === "folk" && !quiet) { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
       if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
@@ -358,27 +361,28 @@ export class Hand {
   }
   private dig(h: Hit) {
     if (this.pressT % 2 === 0 && this.last && Math.hypot(h.x - this.last[0], h.z - this.last[2]) < 1 && this.pressT % 6) return;
-    const w = this.v.w, r = this.radius + 0.35, free = this.wishes.sandbox; let n = 0, ting = false, rock = 0, wet = 0, gold = 0, hard = 0;
+    const w = this.v.w, r = this.radius + 0.35, free = this.wishes.sandbox; let n = 0, theirs = 0, ting = false, rock = 0, wet = 0, gold = 0, hard = 0;
     this.stroke(h, (cx, cy, cz) => {
       const R = Math.ceil(r); for (let y = R; y >= -R; y--) for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
         if (x * x + y * y + z * z > r * r) continue; const X = cx + x, Y = cy + y, Z = cz + z; if (!w.inside(X, Y, Z) || Y < 1) continue;
         const m = w.get(X, Y, Z); if (!m || m === M.BEDROCK || KINDS[m] === KIND.GAS) continue; if (LIQUID[m]) { w.clear(at(X, Y, Z)); wet++; continue; }
+        if (!free && this.v.owned(at(X, Y, Z))) { theirs++; continue; }
         /* earth comes away as fast as you like. rock has to be worked at, and gold more than that */
         if (!free && (m === M.STONE || m === M.ORE)) { if (this.arm < 1) { hard++; continue; } this.arm--; } else if (!free && m === M.GOLD) { if (this.nick < 1) { hard++; continue; } this.nick--; }
-        if (m === M.GOLD) { ting = true; this.dust.gold++; gold++; this.actors.puff(X + 0.5, Y + 0.6, Z + 0.5, rnd(-2, 2), rnd(4, 9), rnd(-2, 2), 0.7, 0.4, rgb("#ffd23f"), 1.6, 18); }
+        if (m === M.GOLD) { ting = true; this.dust.gold += 0.6; gold++; this.actors.puff(X + 0.5, Y + 0.6, Z + 0.5, rnd(-2, 2), rnd(4, 9), rnd(-2, 2), 0.7, 0.4, rgb("#ffd23f"), 1.6, 18); }
         this.was(at(X, Y, Z), 0); w.clear(at(X, Y, Z)); n++; if (m === M.STONE || m === M.ORE || m === M.BRICK) rock++;
         if (m === M.STONE || m === M.ORE || m === M.RUBBLE) this.dust.stone++; else if (m === M.WOOD) this.dust.wood++;
         const c = Math.random(); if ((m === M.STONE || m === M.ORE) && c < 0.07) w.throwBit(X + 0.5, Y + 0.5, Z + 0.5, rnd(-0.14, 0.14), rnd(0.2, 0.42), rnd(-0.14, 0.14), M.RUBBLE); else if (c < 0.12) this.actors.puff(X + 0.5, Y + 0.6, Z + 0.5, rnd(-3, 3), rnd(3, 8), rnd(-3, 3), rnd(0.4, 0.8), 0.55, rgb(DEF[m].cols[irnd(3) % DEF[m].cols.length]), 0, 22);
       }
     });
     if (hard && this.pressT % 5 === 0) { this.sfx("pick", { x: h.x, y: h.y, z: h.z }); for (let k = 0; k < 3; k++) this.actors.puff(h.x + 0.5, h.y + 1.2, h.z + 0.5, rnd(-5, 5), rnd(3, 8), rnd(-5, 5), 0.35, 0.22, rgb("#ffe6a0"), 2.4, 16); }
-    if (n) { this.dust.x = h.x; this.dust.y = h.y + 3; this.dust.z = h.z; }
+    if (theirs > 2 && !n) this.telling = "The spade goes round what they have built. To take it down, click it with the HAND."; if (n) { this.dust.x = h.x; this.dust.y = h.y + 3; this.dust.z = h.z; }
     if (gold) { this.v.note("golddug", h.x, h.y, h.z, gold); this.v.seenOf.gold ??= 1; }
     if (n) this.v.note("dug", h.x, h.y, h.z, n); else if (wet && this.pressT % 4 === 1) this.sfx("pourwet", { x: h.x, y: h.y, z: h.z });
     if (n) this.sfx(rock > n / 2 ? "pick" : "dig", { x: h.x, y: h.y, z: h.z }); if (ting && this.pressT % 3 === 1) this.sfx("ting", { x: h.x, y: h.y, z: h.z });
   }
   /* what comes out of the ground goes on the village pile */
-  private arm = 150; private nick = 16;
+  telling = ""; private arm = 150; private nick = 16;
   private count() {
     const q = this.v.perks.has("spade") ? 2 : 1; this.arm = Math.min(150 * q, this.arm + 9 * q); this.nick = Math.min(16 * q, this.nick + 0.5 * q); const d = this.dust; if (++d.t < 18) return; d.t = 0; const st = Math.trunc(d.stone / 150), wd = Math.trunc(d.wood / 8); let au = Math.trunc(d.gold / 3), s = this.v.stock; d.stone -= st * 150; d.wood -= wd * 8; d.gold -= au * 3; if (au > 0 && this.v.perks.has("nose")) au *= 2;
     /* (something put back in the ground comes off the pile again) */

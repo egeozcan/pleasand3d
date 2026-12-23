@@ -87,7 +87,7 @@ export class Engine {
     this.gl.autoClear = false; this.gl.outputColorSpace = THREE.LinearSRGBColorSpace; this.gl.info.autoReset = false;
     const v3 = () => ({ value: new THREE.Vector3() }), f = (v = 0) => ({ value: v });
     this.u = {
-      uTime: f(), uNight: f(), uSnow: f(), uAutumn: f(), uWet: f(), uFlash: f(), uFlashOn: f(1), uFlashPos: v3(), uSun: v3(), uFocus: v3(), uPeek: { value: new THREE.Vector4() }, uMoon: v3(), uSunCol: v3(), uSkyTop: v3(), uSkyMid: v3(), uSkyLow: v3(), uMist: v3(),
+      uTime: f(), uNight: f(), uSnow: f(), uAutumn: f(), uWet: f(), uFlash: f(), uFlashOn: f(1), uFlashPos: v3(), uSun: v3(), uFocus: v3(), uPeek: { value: new THREE.Vector4() }, uRay: v3(), uMoon: v3(), uSunCol: v3(), uSkyTop: v3(), uSkyMid: v3(), uSkyLow: v3(), uMist: v3(),
       uLight: { value: this.light.tex }, uShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: f(1),
       uVP: { value: new THREE.Matrix4() }, uInvVP: { value: new THREE.Matrix4() }, uEye: v3(), tScene: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uMirror: f(1),
     };
@@ -202,7 +202,7 @@ export class Engine {
     this.vox.cull(vp); this.vox.order(u.uEye.value as THREE.Vector3);
     gl.setRenderTarget(this.rt0); gl.clear();
     this.pass(this.m.sky, this.rt0);
-    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); if (this.edge.visible) gl.render(this.shade, cam); gl.render(this.boxScene, cam); if (this.edge.visible) gl.render(this.edge, cam);
+    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); if (this.edge.visible) { this.boxes.shadeAt(u.uNight.value as number); gl.render(this.shade, cam); } gl.render(this.boxScene, cam); if (this.edge.visible) gl.render(this.edge, cam);
     /* what you can see through, over a copy */
     this.m.copy.uniforms.t.value = this.rt0.texture;
     gl.setRenderTarget(this.rt1); gl.clear();

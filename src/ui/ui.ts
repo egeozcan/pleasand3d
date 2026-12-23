@@ -12,6 +12,7 @@ import type { Want } from "../game/valley.ts";
 import { img } from "./icons.ts";
 import { PERKS } from "../game/perks.ts";
 import { waits } from "../game/tasks.ts";
+import { TRADES } from "../game/trades.ts";
 import type { Hand } from "./hand.ts";
 import { fx, level, play, vol } from "./audio.ts";
 import { clamp } from "../sim/util.ts";
@@ -77,7 +78,7 @@ export class UI {
   private siteE: HTMLElement | null = null; private siteS: Site | null = null;
   private state(s: Site) { const v = this.h.v, k = s.built / s.cells.length, left = (n: number, q: number) => Math.max(0, Math.ceil(n * (1 - k)) - Math.floor(q / plans.PER)); const wd = left(s.wood, s.paid.wood), st = left(s.stone, s.paid.stone), au = left(s.gold, s.paid.gold), short = [wd > v.stock.wood ? "wood" : "", st > v.stock.stone ? "stone" : "", au > v.stock.gold ? "gold" : ""].filter(Boolean), pc = Math.min(99, Math.floor(k * 100)); const what = waits(v, s) ? `waiting for a golden feather, ${v.feathers} of 4` : s.fails >= 6 ? "they can't get at it" : s.done && k > 0.97 ? "in good order" : s.ruin ? `a ruin, ${pc}% rebuilt` : s.once ? `damaged, ${pc}% standing` : `being built, ${pc}%`; return { what, short: s.done && k > 0.97 ? [] : short, need: { wood: wd, stone: st, gold: au }, whole: s.done && k > 0.97 }; }
   private site(s: Site | null) {
-    this.siteE?.remove(); this.siteE = null; this.siteS = s; if (!s) return; this.works(false); this.bag(false); const v = this.h.v, e = el("div", "box", "", "site"); this.siteE = e; this.root.querySelector("#dock")!.prepend(e); play("click");
+    this.siteE?.remove(); this.siteE = null; this.siteS = s; this.folkS = null; if (!s) return; this.works(false); this.bag(false); const v = this.h.v, e = el("div", "box", "", "site"); this.siteE = e; this.root.querySelector("#dock")!.prepend(e); play("click");
     /* built once; after that only the words change, so that a button stays under the finger that is pressing it */
     e.innerHTML = `<span data-i></span><div><b></b><span data-s></span><span class="cost" data-c></span></div><div class="acts"><button class="btn" data-m></button><button class="btn" data-p>Take it down</button><button class="sq" data-x aria-label="Close">${img("close")}</button></div>`;
     const Q = (k: string) => e.querySelector<HTMLElement>(k)!, m = Q("[data-m]"), p = Q("[data-p]"); let sure = 0;
@@ -92,6 +93,18 @@ export class UI {
     draw(); this.siteDraw = draw;
   }
   private siteDraw: () => void = () => {};
+  /* ---- a person, and what they might be ---- */
+  private folkS: Folk | null = null;
+  private person(f: Folk) {
+    const v = this.h.v; if (f.dead || !v.folk.includes(f)) return; if (this.folkS === f && this.siteE) { this.site(null); return; } this.site(null); this.works(false); this.bag(false); this.folkS = f;
+    const e = el("div", "box person", "", "site"); this.siteE = e; this.root.querySelector("#dock")!.prepend(e); play("click"); this.E.tip.classList.add("hide");
+    e.innerHTML = `<header><div><b>${esc(f.name + (f.title ? " " + f.title : ""))}</b><span data-s></span></div><div class="acts"><button class="btn" data-f>Follow</button><button class="sq" data-x aria-label="Close">${img("close")}</button></div></header>${f.kid ? `<p>Too small for a job. Their job is ducks.</p>` : `<div class="trades">${TRADES.map(t => `<button data-t="${t.id}">${img(t.icon)}<b>${t.name}</b></button>`).join("")}</div><p data-p></p>`}`;
+    const Q = (k: string) => e.querySelector<HTMLElement>(k), about = (id?: string) => { const t = TRADES.find(q => q.id === id), n = t ? v.folk.filter(q => q.trade === t.id).length : 0, p = Q("[data-p]"); if (p) set(p, t ? `<b>${t.name}</b>: ${t.text} <span>${n ? `${n} of them so far.` : "Nobody does that yet."}</span>` : `What should ${f.name} do all day? Without a trade they help wherever they are needed.`); };
+    const draw = () => { if (this.folkS !== f) return; if (f.dead || !v.folk.includes(f)) { this.site(null); return; } set(Q("[data-s]")!, `${esc(f.doing || "having a think")}${this.about(f) ? " · " + esc(this.about(f)) : ""}`); for (const b of e.querySelectorAll<HTMLElement>("[data-t]")) b.classList.toggle("on", b.dataset.t === f.trade); };
+    for (const b of e.querySelectorAll<HTMLElement>("[data-t]")) { const id = b.dataset.t as Folk["trade"]; b.onclick = () => { const on = f.trade !== id; f.trade = on ? id : undefined; if (on) { v.say(f, "trade", true); v.note("traded", f.x, f.y, f.z, 1, f); this.h.wishes.act("trade", f.x, f.z); if (f.mode === "ground" && !f.stun && !f.burning) { v.drop(f); f.wait = 20; f.job = ""; } } play(on ? "tool" : "click"); about(f.trade); draw(); }; b.onpointerenter = () => about(id); b.onpointerleave = () => about(f.trade); }
+    Q("[data-f]")!.onclick = () => { this.h.hand.show(f.x, f.y + 2, f.z, 42, 0.6); this.h.hand.follow = f.id; play("click"); }; Q("[data-x]")!.onclick = () => { this.site(null); play("click"); };
+    about(f.trade); draw(); this.siteDraw = draw;
+  }
   pick(id: ToolId) {
     this.site(null);
     const w = this.h.wishes; this.h.hand.placing = null; this.h.hand.tool = id; w.fresh.delete(id); play("click"); if (!w.bar.includes(id) && !w.spare.includes(id)) { w.spare.push(id); if (w.spare.length > 3) w.spare.shift(); }
@@ -181,7 +194,8 @@ export class UI {
       else if (b.k === "year") { const y = +b.s, v = this.h.v, l = w.story.filter(q => q.y === y), up = l.filter(q => q.s === "another roof is on").length; this.banner(`Year ${y + 1}`, `last year: ${up} new roof${up === 1 ? "" : "s"}, ${l.filter(q => q.k === "idea").length} ideas. ${v.folk.length} people live here now`, "ok", 0, 5600); play("fanfare"); this.newInBook++; }
     }
     w.bag.length = 0;
-    if (this.toastN < 1 && this.toastQ.length) { this.E.toasts.append(this.toastQ.shift()!()); this.toastN++; }
+    /* one thing at a time: good news can wait until the trouble is over */
+    if (this.toastN < 1 && this.toastQ.length && !w.open.some(o => o.trouble && !o.verdict && !o.done)) { this.E.toasts.append(this.toastQ.shift()!()); this.toastN++; }
   }
   private lvlT = 0; private lvlWas = "";
   private went = ""; private wentT = 0;
@@ -214,7 +228,7 @@ export class UI {
     const v = this.h.v, w = this.h.wishes, E = this.E, s = v.stock, low = s.food < v.folk.length * 0.4 && v.tick > TPS * 60;
     /* built once, and only the numbers change after that: a button that is swapped for a new one under a finger is a button that does not work */
     set(E.town, `<div class="name"><b></b></div><div class="chips"><div class="chip" data-c="people">${img("people")}<span></span></div>${(["food", "wood", "stone"] as const).map(k => `<button class="chip" data-c="${k}" data-w="${k}" title="${k[0].toUpperCase() + k.slice(1)}. Click: more people go for ${k}. Click again: as you were">${img(k)}<span></span></button>`).join("")}<div class="chip" data-c="gold" title="Gold">${img("gold")}<span></span></div><div class="chip" data-c="feather" title="Golden feathers: one for every trouble seen off with two stars or more. The Golden Duck needs four">${img("feather")}<span></span></div><div class="chip hearts" data-c="hearts" title="How much heart they have left. One goes with every trouble that ends badly. When there are none, they pack up"><i>${img("heart")}</i><i>${img("heart")}</i><i>${img("heart")}</i><span></span></div></div>`);
-    const put = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }; put(E.town.querySelector("b")!, w.sandbox ? "sandbox" : v.sad ? "lost heart" : w.rank); E.town.classList.toggle("sad", !!v.sad); E.gift.classList.toggle("hide", !w.gifts); if (w.gifts) set(E.gift.querySelector("span")!, w.gifts > 1 ? `and ${w.gifts - 1} more. Pick one of three.` : "Pick one of three.");
+    const put = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }; put(E.town.querySelector("b")!, w.sandbox ? "sandbox" : v.sad ? "lost heart" : w.rank); E.town.classList.toggle("sad", !!v.sad); E.gift.classList.toggle("hide", !w.gifts || w.open.some(o => o.trouble && !o.verdict && !o.done)); if (w.gifts) set(E.gift.querySelector("span")!, w.gifts > 1 ? `and ${w.gifts - 1} more. Pick one of three.` : "Pick one of three.");
     for (const c of E.town.querySelectorAll<HTMLElement>("[data-c]")) { if (c.dataset.c === "hearts") { c.classList.toggle("hide", w.sandbox || !w.troubles && v.hearts > 2); c.classList.toggle("low", v.hearts < 2); [...c.querySelectorAll("i")].forEach((q, n) => q.classList.toggle("out", n >= v.hearts)); put(c.querySelector("span")!, String(v.hearts)); continue; } if (c.dataset.c === "feather") { c.classList.toggle("hide", w.sandbox || !v.feathers || w.won); put(c.querySelector("span")!, v.feathers + "/4"); continue; } const k = c.dataset.c as "people" | "food" | "wood" | "stone" | "gold"; put(c.querySelector("span")!, String(k === "people" ? v.folk.length : s[k])); c.classList.toggle("low", k === "food" && !!low); c.classList.toggle("first", v.wants.has(k as Want)); if (k === "gold") c.classList.toggle("hide", !s.gold && !v.seenOf.gold); if (k === "people") c.title = `People. There are ${v.beds} beds. The more stars you have, the more people hear of the valley`; }
     const se = v.season, ic = { summer: "sun", autumn: "leaf", winter: "flake", spring: "blossom" }[se], L = { summer: 300, autumn: 180, winter: 180, spring: 180 }[se], left = v.seasonLeft, nx = { summer: "autumn", autumn: "winter", winter: "spring", spring: "summer" }[se], h = v.hour;
     set(E.when, `${img(ic)}<div class="dial"><div>${se} <span style="color:var(--dim)">· ${h < 0.2 || h > 0.86 ? "night" : h < 0.32 ? "morning" : h < 0.68 ? "day" : "evening"}</span></div><div class="bar"><i style="background:${left < 40 && se === "autumn" ? "#6fd3ff" : "var(--gold)"};transition:none;transform:scaleX(${(1 - left / L).toFixed(2)})"></i></div></div>`); E.when.title = `${Math.ceil(left / 60)} minute${left > 60 ? "s" : ""} until ${nx}`;
@@ -226,7 +240,7 @@ export class UI {
     const fw = w.open.find(q => q.id === this.focus); this.h.hand.wanted = fw?.folk ?? -1; if (this.siteE) this.siteDraw();
     /* where there is something written already */
     /* however many rows it took up there, the cards start underneath */ this.root.style.setProperty("--under", E.top.offsetTop + E.top.offsetHeight + 9 + "px");
-    { const r0 = this.root.getBoundingClientRect(); this.solid = [E.town, E.when, E.right, E.gift, ...this.cards.values(), ...E.toasts.children, ...E.dock.children].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.left - r0.left, r.top - r0.top, r.right - r0.left, r.bottom - r0.top]; }); }
+    { const r0 = this.root.getBoundingClientRect(); this.solid = [E.town, E.when, E.right, E.gift, ...E.banner.children, ...this.cards.values(), ...E.toasts.children, ...E.dock.children].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.left - r0.left, r.top - r0.top, r.right - r0.left, r.bottom - r0.top]; }); }
     this.stockWas = ""; void this.stockWas; this.tools();
   }
 
@@ -251,7 +265,7 @@ export class UI {
       const P = !hand.held && !hand.down && hand.inside ? hand.prey : null, CL = hand.cloud ?? hand.overCloud, fol = hand.follow ? v.folk.find(f => f.id === hand.follow) : null, F = P?.kind === "folk" ? (P.b as Folk) : !P ? fol : null;
       if (F && F.mode === "air" && F.thrown && fol === F) { set(this.tagF, `<b style="font-size:1.5em">${Math.round(Math.hypot(F.x - F.fromX, F.z - F.fromZ))}</b> paces`); this.tagF.classList.remove("hide"); this.place(this.tagF, F.x, F.y + (F.sayT > 0 ? 12 : 7), F.z, W, H); }
       else if (CL && !P) { set(this.tagF, `<b>${CL.kind === "storm" ? "THE STORM" : "A CLOUD"}</b> <span style="color:var(--dim)">${CL.kind === "storm" ? (hand.cloud ? "to the edge with it!" : "drag it off the edge of the valley") : hand.cloud ? "let go to leave it here" : "drag to shove it about"}</span>`); this.tagF.classList.remove("hide"); this.place(this.tagF, CL.x, CL.y - 3, CL.z, W, H); }
-      else if (F && F.sayT <= 0) { const bar = (ic: string, k: number, c: string) => `${img(ic)}<div class="bar"><i style="transition:none;background:${c};transform:scaleX(${clamp(k / 100, 0, 1).toFixed(2)})"></i></div>`; set(this.tagF, `<b>${F.name}${F.title ? " " + F.title : ""}</b> <span style="color:var(--dim)">${esc(F.doing || "having a think")}</span><div class="who">${esc(this.about(F))}</div><div class="m">${bar("food", 100 - F.hunger, "#f0435a")}${bar("match", 100 - F.cold, "#ffb040")}${bar("heart", F.joy, "#8fe07a")}</div>`); this.tagF.classList.remove("hide"); this.place(this.tagF, F.x, F.y + 6.4, F.z, W, H); }
+      else if (F && F.sayT <= 0) { const bar = (ic: string, k: number, c: string) => `${img(ic)}<div class="bar"><i style="transition:none;background:${c};transform:scaleX(${clamp(k / 100, 0, 1).toFixed(2)})"></i></div>`; set(this.tagF, `<b>${F.name}${F.title ? " " + F.title : ""}</b> <span style="color:var(--dim)">${esc(F.doing || "having a think")}</span><div class="who">${F.trade ? `<b style="font-size:1em">${TRADES.find(q => q.id === F.trade)!.name.toLowerCase()}</b> · ` : ""}${esc(this.about(F))}</div>${!F.kid && !F.trade && !hand.touch && !fol && this.h.wishes.stars >= 4 ? `<div class="who" style="color:var(--dim)">click: give them a trade</div>` : ""}<div class="m">${bar("food", 100 - F.hunger, "#f0435a")}${bar("match", 100 - F.cold, "#ffb040")}${bar("heart", F.joy, "#8fe07a")}</div>`); this.tagF.classList.remove("hide"); this.place(this.tagF, F.x, F.y + 6.4, F.z, W, H); }
       else if (!P && !hand.held && !hand.down && hand.tool === "hand" && !hand.placing && hand.balloonUnder()) { const q = v.balloon!; set(this.tagF, `<b>A PARCEL</b> <span style="color:var(--dim)">${touchy ? "tap" : "click"} to cut it down</span>`); this.tagF.classList.remove("hide"); this.place(this.tagF, q.x, q.y + 16, q.z, W, H); }
       else if (P && P.kind !== "folk") { set(this.tagF, P.kind === "duck" ? (P.b as Duck).goose ? `<b>A GOOSE</b> <span style="color:var(--dim)">${(P.b as Duck).goose!.got ? "full of your dinner" : "up to no good"} · throw it out</span>` : "<b>A DUCK</b>" : "<b>THE GOAT</b>"); this.tagF.classList.remove("hide"); this.place(this.tagF, P.b.x, P.b.y + 4.5, P.b.z, W, H); }
       else if (hand.over_ && !hand.down && !this.siteE && !hand.touch) { const s = hand.over_, q = this.state(s); set(this.tagF, `<b>${esc(s.name)}</b> <span style="color:var(--dim)">${q.what}${q.short.length ? `, short of ${q.short.join(" and ")}` : ""} · click</span>`); this.tagF.classList.remove("hide"); this.place(this.tagF, s.x + s.w / 2, s.y + (s.once ? s.h + 1 : 7), s.z + s.d / 2, W, H); } else this.tagF.classList.add("hide");
@@ -278,7 +292,7 @@ export class UI {
     this.open(e); e.dataset.keep = "1"; (c.querySelector("[data-x]") as HTMLElement).onclick = () => this.shut(); for (const b of c.querySelectorAll<HTMLElement>("[data-p]")) b.onclick = () => { const p = PERKS.find(q => q.id === b.dataset.p)!; if (w.take(p.id)) { this.shut(); play("win"); this.banner(p.name, p.text, "ok", 0, 3600); this.slowT = 0; } };
   }
   private slowT = 0;
-  tick(dt: number) { this.slowT -= dt; if (this.slowT < 0 && this.playing) { this.slowT = 0.2; this.slow(); this.cardsUp(); } }
+  tick(dt: number) { const H = this.h.hand; if (H.tapped) { const f = H.tapped; H.tapped = null; if (this.playing && !this.sheet) this.person(f); } if (H.telling) { this.said(H.telling, 5); H.telling = ""; } this.slowT -= dt; if (this.slowT < 0 && this.playing) { this.slowT = 0.2; this.slow(); this.cardsUp(); } }
   show(on: boolean) { this.playing = on; this.E.game.classList.toggle("hide", !on); this.E.over.classList.toggle("hide", false); if (on) { this.reset(); this.slowT = 0; } else { this.tagF.classList.add("hide"); for (const e of this.marks.values()) e.remove(); this.marks.clear(); } }
 
   /* ---- sheets ---- */

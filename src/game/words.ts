@@ -11,6 +11,8 @@ export const SAY: Record<string, readonly string[]> = {
     "have you seen my other shoe", "one day i'll see the sea", "i had a dream about a duck", "do you think it can hear us", "i counted the sand once. lots", "my gran built a bridge once", "that cloud looks like a turnip", "knees. can't trust them", "somebody should invent wheels", "i owe {n} a chicken",
     "there's more depth to things lately", "i can see round corners now", "has that always been behind us?"],
   duck: ["THAT'S A DUCK?", "it's looking at my roof", "nice ducky. NICE DUCKY", "it ate my chimney", "who fed it?", "bread! somebody get bread!", "it's bigger than the house", "QUACK, it said. QUACK."],
+  ponder: ["hmm.", "what if... no.", "round, but why?", "don't tell me", "I had it a moment ago"], song: ["♪ la la LA ♪", "♪ oh, the duck is on the roof ♪", "♪ ninety-nine turnips ♪", "♪ we've been worse off ♪"], patrol: ["all quiet", "move along", "I saw that, duck", "nothing gets past me"], trade: ["I'll get my hat", "at last, a career", "my gran was one", "is there a pension?"],
+  hot: ["hot hot HOT", "my boots!", "the floor is lava", "that's not mud"],
   goose: ["OW! MY ANKLE", "IT BIT ME", "that's not a duck", "it HISSED at me", "get OFF"],
   summer: ["too hot for a hat", "cold drink, anyone?", "somebody water the wheat", "the sand is HOT", "longest day of the year, this"], autumn: ["is there enough wood in?", "leaves in my soup", "i can smell winter", "conkers!", "the nights are drawing in"],
   winter: ["snow! SNOW!", "my beard froze. it's a scarf now", "is it spring yet", "who left the door open", "skating, anyone?"], spring: ["everything's growing!", "i heard a bird", "spring cleaning. ugh", "smell that? mud", "i love the pink trees"],

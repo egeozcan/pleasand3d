@@ -5,6 +5,7 @@ import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
 import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
+import type { Trade } from "./trades.ts";
 
 export type Task = Generator<number, void, void>;
 type Go = Generator<number, boolean, void>;
@@ -44,6 +45,8 @@ function* go(v: Valley, f: Folk, x: number, y: number, z: number, near = 0, o: {
   return false;
 }
 
+/* somebody who does it for a living is quicker at it */
+const pace = (f: Folk, t: Trade, n: number) => (f.trade === t ? Math.max(1, Math.round(n * 0.62)) : n);
 /* ---- choosing ---- */
 export function think(v: Valley, f: Folk): Task {
   const w = v.w, X = Math.floor(f.x), Y = Math.floor(f.y), Z = Math.floor(f.z);
@@ -56,7 +59,7 @@ export function think(v: Valley, f: Folk): Task {
   for (let y = Y - 1; y > Y - 5; y--) { const c = w.get(X, y, Z); if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) { for (let k = y + 1; k < Y; k++) for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (w.get(X + p, k, Z + q) === M.SNOW) w.set(X + p, k, Z + q, M.EMPTY); return leap(v, f); } if (c !== M.SNOW) break; }
   if (f.islander && !f.safe && Math.hypot(f.x - v.land.island[0], f.z - v.land.island[1]) < 8) return picnic(v, f);
   const alarm = v.alarm && v.tick - v.alarm.t < 160 ? v.alarm : null;
-  if (alarm && v.ideas.has("buckets") && Math.hypot(alarm.x - f.x, alarm.z - f.z) < 90) return bucket(v, f);
+  if (alarm && (v.ideas.has("buckets") || f.trade === "guard") && Math.hypot(alarm.x - f.x, alarm.z - f.z) < 90) return bucket(v, f);
   if (alarm && Math.hypot(alarm.x - f.x, alarm.z - f.z) < 9) { f.job = "flee"; v.watch = { x: alarm.x, z: alarm.z, t: 0 }; return flee(v, f); }
   if (v.tick < v.feast && !alarm && v.hearth().lit) return owl(v, f);
   if (f.hunger > 62 && (v.stock.food > 0 || v.bushes.length)) return eat(v, f);
@@ -68,29 +71,34 @@ export function think(v: Valley, f: Folk): Task {
   if ((h > 0.88 || h < 0.07) && !alarm && v.winter < 0.4 && v.hearth().lit && (f.id + Math.round(v.clock / 9000)) % 3 === 0) return owl(v, f);
   if ((h > 0.88 || h < 0.2) && !alarm) return sleep(v, f);
   if (h > 0.8 && h < 0.9 && v.hearth().lit && Math.random() < 0.55) return campfire(v, f);
-  const r = Math.random();
+  const r = Math.random(), trade = f.kid ? undefined : f.trade;
+  if (trade === "guard" && v.geese.length) return broom(v, f);
+  if (trade === "thinker" && !v.sad && r < 0.85) return ponder(v, f);
+  if (trade === "singer" && v.hearth().lit && r < 0.85) return sing(v, f);
   if (f.kid) return r < 0.7 ? frolic(v, f) : r < 0.85 ? chat(v, f) : wander(v, f);
-  if (r < 0.14) return wander(v, f);
-  if (r < 0.2) return chat(v, f);
+  if (r < (trade ? 0.06 : 0.14)) return trade === "guard" ? patrol(v, f) : wander(v, f);
+  if (r < (trade ? 0.1 : 0.2)) return chat(v, f);
   /* work, most pressing first, but not all on the same thing */
   const pop = v.folk.length, busy = (k: string) => v.folk.filter(q => q.job === k).length;
   const sites = v.sites.filter(s => !s.done && s.fails < 6 && s.workers < (s.urgent ? 7 : s.ruin ? 4 : 3) && can(v, s));
   const need = { wood: 6, stone: 0, gold: 0 };
   for (const s of v.sites) if (!s.done) { const k = 1 - s.built / s.cells.length; need.wood += Math.ceil(s.wood * k); need.stone += Math.ceil(s.stone * k); need.gold += Math.ceil(s.gold * k); }
   const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && w.warmth > -0.2 && farmWork(v, s) > 5);
-  const jobs: [number, () => Task][] = [];
+  const jobs: [number, () => Task, Trade?][] = [], own = (t: Trade) => trade === t;
   /* what the hand in the sky wants done first goes to the front of the queue */
   const on = v.wants, up = (k: "food" | "wood" | "stone" | "build") => (on.has(k) ? 6 / Math.sqrt(on.size) : 1), share = 0.8 / Math.max(1, on.size), told = sites.filter(s => s.urgent).concat(sites.some(s => s.urgent) ? [] : sites.filter(s => s.ordered || s.ruin));
   /* nothing left to build with, and something waiting to be built: a few always see to that, whatever they were told */
   const dry = v.sites.some(s => !s.done && s.fails < 6 && s.beds), noWood = dry && v.stock.wood < 6 && !on.has("wood");
-  if (sites.length) jobs.push([(told.length ? 8 : 5) * up("build"), () => build(v, f, pick(told.length ? told : sites))]);
-  if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop ? 7 : 4) * up("food"), () => farm(v, f, ripe)]);
-  if ((v.stock.wood < need.wood || on.has("wood")) && busy("chop") < Math.max(2, pop * (on.has("wood") ? share : 0.45)) && w.trees.length) jobs.push([noWood ? 24 : 5 * up("wood"), () => chop(v, f)]);
-  if ((v.ideas.has("masonry") || on.has("stone")) && v.stock.stone < need.stone + (on.has("stone") ? 120 : 10) && busy("mine") < Math.max(1, pop * (on.has("stone") ? (noWood ? 0.5 : share) : 0.3))) jobs.push([(need.stone ? 4 : 1.5) * up("stone"), () => mine(v, f, false)]);
-  if (v.ideas.has("goldwork") && v.stock.gold < need.gold + 2 && busy("mine") < pop * 0.5) jobs.push([5, () => mine(v, f, true)]);
-  if (v.stock.food < pop * (on.has("food") ? 5 : 1.6) && v.bushes.length && busy("pick") < (on.has("food") ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f)]);
-  if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || on.has("food") ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f)]);
-  if (v.ideas.has("forestry") && w.trees.length < 42 && w.warmth > 0 && busy("plant") < 1) jobs.push([1.6, () => sapling(v, f)]);
+  if (sites.length) jobs.push([(told.length ? 8 : 5) * up("build"), () => build(v, f, pick(told.length ? told : sites)), "builder"]);
+  if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop ? 7 : 4) * up("food"), () => farm(v, f, ripe), "farmer"]);
+  if ((v.stock.wood < need.wood + (own("woodcutter") ? 60 : 0) || on.has("wood")) && busy("chop") < Math.max(2, pop * (on.has("wood") ? share : 0.45)) && w.trees.length) jobs.push([noWood ? 24 : 5 * up("wood"), () => chop(v, f), "woodcutter"]);
+  if ((v.ideas.has("masonry") || on.has("stone") || own("miner")) && v.stock.stone < need.stone + (on.has("stone") ? 120 : own("miner") ? 70 : 10) && busy("mine") < Math.max(1, pop * (on.has("stone") ? (noWood ? 0.5 : share) : 0.3))) jobs.push([(need.stone ? 4 : 1.5) * up("stone"), () => mine(v, f, false), "miner"]);
+  if (v.ideas.has("goldwork") && v.stock.gold < need.gold + 2 && busy("mine") < pop * 0.5) jobs.push([5, () => mine(v, f, true), "miner"]);
+  if (v.stock.food < pop * (on.has("food") || own("farmer") ? 5 : 1.6) && v.bushes.length && busy("pick") < (on.has("food") ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f), "farmer"]);
+  if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || on.has("food") ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f), "farmer"]);
+  if ((v.ideas.has("forestry") || own("woodcutter")) && w.trees.length < (own("woodcutter") ? 60 : 42) && w.warmth > 0 && busy("plant") < 1) jobs.push([1.6, () => sapling(v, f), "woodcutter"]);
+  /* those with a trade stick to it, and only do somebody else's work when there is none of their own */
+  if (trade) { const mine_ = jobs.filter(j => j[2] === trade); if (mine_.length && Math.random() < 0.9) jobs.splice(0, jobs.length, ...mine_); else if (trade === "guard") return patrol(v, f); }
   if (jobs.length) { let t = Math.random() * jobs.reduce((a, b) => a + b[0], 0); for (const [k, j] of jobs) if ((t -= k) <= 0) return j(); }
   return Math.random() < 0.4 ? chat(v, f) : wander(v, f);
 }
@@ -106,7 +114,34 @@ const can = (v: Valley, s: Site) => {
 const isStone = (m: number) => m === M.BRICK || tiled(m);
 function nextMat(v: Valley, s: Site) { while (s.next < s.cells.length && v.right(s, s.next)) s.next++; return s.next < s.cells.length ? s.mats[s.next] : -1; }
 
-/* ---- pastimes ---- */
+/* ---- pastimes, and the trades that look like them ---- */
+function* ponder(v: Valley, f: Folk): Task {
+  f.job = "ponder"; f.doing = "thinking very hard"; const h = v.hearth(), a = f.id * 1.7;
+  if (!(yield* go(v, f, clamp(Math.round(h.x + 3 + Math.cos(a) * 9), 3, W - 4), h.y + 1, clamp(Math.round(h.z + 3 + Math.sin(a) * 9), 3, D - 4), 3))) { yield 30; return; }
+  f.anim = "sit"; v.say(f, "ponder"); for (let k = 0; k < 14; k++) { yield 40; v.thought += 3.2 * (v.perks.has("heads") ? 1.5 : 1); if (k % 5 === 2) v.cue("think", f.x, f.y + 5, f.z); if (f.hunger > 75 || v.alarm && v.tick - v.alarm.t < 60) return; }
+}
+function* sing(v: Valley, f: Folk): Task {
+  f.job = "sing"; f.doing = v.sad ? "singing something cheerful" : "singing"; const h = v.hearth(), a = f.id * 2.4;
+  if (!(yield* go(v, f, Math.round(h.x + 3 + Math.cos(a) * 6), h.y + 1, Math.round(h.z + 3 + Math.sin(a) * 6), 2))) { yield 30; return; }
+  face(f, h.x + 3.5, h.z + 3.5); v.say(f, "song", true);
+  for (let k = 0; k < 10; k++) { f.anim = k % 3 ? "cheer" : "stand"; yield 45; v.cue("tune", f.x, f.y + 5, f.z); for (const q of v.folk) if (Math.hypot(q.x - f.x, q.z - f.z) < 22) q.joy = Math.min(100, q.joy + 2.2); if (k % 5 === 4) v.note("song", f.x, f.y, f.z, 1, f); if (f.hunger > 75 || v.alarm && v.tick - v.alarm.t < 60) return; }
+}
+/* once round the houses, looking important */
+function* patrol(v: Valley, f: Folk): Task {
+  f.job = "patrol"; f.doing = "on patrol"; f.tool = 5; const [vx, vz] = v.land.village;
+  try { for (let k = 0; k < 3; k++) { const a = (v.tick / 900 + k * 1.3 + f.id) % 6.28, x = clamp(Math.round(vx + Math.cos(a) * 17), 3, W - 4), z = clamp(Math.round(vz + Math.sin(a) * 17), 3, D - 4), y = v.nav.surface(x, z); if (y > 0) yield* go(v, f, x, y, z, 2, { max: 2600 }); v.say(f, "patrol"); yield 50; if (v.geese.length || v.alarm && v.tick - v.alarm.t < 160) return; } } finally { f.tool = 0; }
+}
+/* a goose, a broom, and a difference of opinion */
+function* broom(v: Valley, f: Folk): Task {
+  f.job = "broom"; f.doing = "after a goose"; f.tool = 5;
+  try {
+    const g = v.geese.filter(d => d.mode === "ground").sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0]; if (!g) { f.anim = "stand"; yield 20; return; }
+    if (!(yield* go(v, f, Math.floor(g.x), Math.floor(g.y), Math.floor(g.z), 2, { run: true, partial: true, max: 2600 }))) { yield 20; return; }
+    face(f, g.x, g.z); f.anim = "chop"; f.act = 1; yield 8;
+    if (g.mode === "ground" && Math.hypot(g.x - f.x, g.z - f.z) < 5) { v.swat(g, f); yield 90; } else yield 8;
+  } finally { f.tool = 0; }
+}
+
 function* wander(v: Valley, f: Folk): Task {
   f.job = "wander"; f.doing = "out for a stroll";
   const [vx, vz] = v.land.village, far = Math.random() < 0.18 ? 44 : 20;
@@ -264,7 +299,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
       if (nextMat(v, s) < 0) return;
       face(f, s.x + s.w / 2, s.z + s.d / 2);
       for (let blow = 0; blow < 7; blow++) {
-        f.anim = "hammer"; f.act = 1; yield 13;
+        f.anim = "hammer"; f.act = 1; yield pace(f, "builder", 13);
         let laid = 0;
         for (let q = 0; q < (v.perks.has("nails") ? 14 : 9); q++) {
           const m = nextMat(v, s); if (m < 0 || waits(v, s)) break;
@@ -296,7 +331,7 @@ function* chop(v: Valley, f: Folk): Task {
     const y = v.nav.foot(t.x + 1, t.y, t.z, 3, 4);
     if (!(yield* go(v, f, t.x, y > 0 ? y : t.y, t.z, 2, { dry: true }))) { yield 60; return; }
     face(f, t.x + 0.5, t.z + 0.5);
-    for (let k = 0; k < 9; k++) { if (t.dead) return; f.anim = "chop"; f.act = 1; yield 17; v.cue("chop", t.x + 0.5, t.y + 1.5, t.z + 0.5); t.chop = k / 9; if (k === 4) v.say(f, "chop"); }
+    for (let k = 0; k < 9; k++) { if (t.dead) return; f.anim = "chop"; f.act = 1; yield pace(f, "woodcutter", 17); v.cue("chop", t.x + 0.5, t.y + 1.5, t.z + 0.5); t.chop = k / 9; if (k === 4) v.say(f, "chop"); }
     v.cue("timber", t.x + 0.5, t.y + 6, t.z + 0.5, t.kind); v.say(f, "timber"); const got = v.w.fell(t); v.note("felled", t.x, t.y, t.z);
     yield 24; f.carry = M.WOOD; f.tool = 0;
     const h = v.hearth(); yield* go(v, f, h.x + 7, h.y + 1, h.z + 3, 3); v.stock.wood += Math.round((9 + Math.min(10, got)) * (v.perks.has("axes") ? 1.5 : 1)); v.deed(f, "axe", 1, 10); v.cue("store", f.x, f.y, f.z);
@@ -320,7 +355,7 @@ function* mine(v: Valley, f: Folk, gold: boolean): Task {
       let i = -1, q = 99;
       for (let dy = -1; dy <= 4; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const X = c0[0] + dx, Y = c0[1] + dy, Z = c0[2] + dz, c = w.get(X, Y, Z); if (c !== M.STONE && c !== M.RUBBLE && c !== M.GOLD && c !== M.ORE && c !== M.COAL) continue; const d = Math.hypot(X + 0.5 - f.x, (Y - f.y - 1) * 0.8, Z + 0.5 - f.z) - (c === M.GOLD ? 3 : 0); if (d < q && d < 4) { q = d; i = at(X, Y, Z); } }
       if (i < 0) break;
-      const [X, Y, Z] = v.xyz(i); face(f, X + 0.5, Z + 0.5); f.anim = "pick"; f.act = 1; yield 20;
+      const [X, Y, Z] = v.xyz(i); face(f, X + 0.5, Z + 0.5); f.anim = "pick"; f.act = 1; yield pace(f, "miner", 20);
       const c = w.m[i]; w.clear(i); v.cue("pick", X + 0.5, Y + 0.5, Z + 0.5, c); if (c === M.GOLD) { au++; v.note("gold", X, Y, Z, 1, f); if (au === 1) v.say(f, "gold", true); } else if (c === M.COAL) coal++; else got++;
       if (Math.random() < 0.1) v.say(f, "mine");
     }
@@ -341,7 +376,7 @@ function* farm(v: Valley, f: Folk, s: Site): Task {
     for (let k = 0; k < Math.min(cells.length, 60); k += 6) {
       const i = cells[k], x = xOf(i), z = zOf(i);
       if (!(yield* go(v, f, x, s.y + 1, z, 1))) { yield 30; return; }
-      f.anim = "sow"; f.act = 1; yield 20;
+      f.anim = "sow"; f.act = 1; yield pace(f, "farmer", 20);
       for (const j of cells.slice(k, k + 6)) {
         const c = v.w.m[j + YS];
         if (c === M.WHEAT) { v.w.clear(j + YS); if (v.w.m[j + 2 * YS] === M.WHEAT) v.w.clear(j + 2 * YS); reaped++; v.cue("reap", xOf(j) + 0.5, s.y + 1.5, zOf(j) + 0.5); }
