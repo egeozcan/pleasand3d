@@ -36,6 +36,12 @@ export class Nav {
     }
     return -1;
   }
+  /* how far somebody could wander from here, up to a point: a small number is a hole, or a roof */
+  roam(x: number, y: number, z: number, most: number) {
+    if (!this.stand(x, y, z)) { y = this.foot(x, y, z, 3, 3); if (y < 0) return 0; } const seen = new Set<number>([at(x, y, z)]), q = [[x, y, z]];
+    for (let k = 0; k < q.length && q.length < most; k++) { const [a, b, c] = q[k]; for (let d = 0; d < 4; d++) { const X = a + DX[d], Z = c + DZ[d]; for (const dy of DY) { if (dy < -3 && this.w.get(X, b, Z) !== M.EMPTY) break; if (!this.stand(X, b + dy, Z)) continue; if (dy > 0 && FLOOR[this.w.get(a, b + TALL + dy - 1, c)]) break; const i = at(X, b + dy, Z); if (!seen.has(i)) { seen.add(i); q.push([X, b + dy, Z]); } break; } } }
+    return q.length;
+  }
   /* on top of whatever is highest here */
   surface(x: number, z: number) { const g = this.w.ground(x, z); return g < 0 ? -1 : this.foot(x, g + 1, z, 2, 3); }
 

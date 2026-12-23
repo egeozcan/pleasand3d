@@ -32,6 +32,8 @@ const SIDES8 = [1, SX, -1, -SX, 1 + SX, SX - 1, -1 - SX, 1 - SX];
 
 export const MAXBITS = 6000;
 
+/* a fire with more than this left in it is oil */
+export const OILY = 128;
 export class World {
   m = new Uint8Array(N); a = new Uint8Array(N); s = new Uint8Array(N); stamp = new Uint8Array(N);
   wake = new Uint8Array(NCH); awake = new Uint8Array(NCH);
@@ -204,7 +206,7 @@ export class World {
     if (c === M.GUNPOWDER) { if (this.a[i] === 0) { this.a[i] = 5; this.stay(i); this.emit("ignite", i, 1, c); } return true; }
     if (c === M.GAS) { this.put(i, M.FIRE, 8); this.emit("gasflash", i); return true; }
     if (c === M.THERMITE) { this.put(i, M.BURNTHERMITE, 60 + irnd(40)); this.emit("thermite", i); return true; }
-    if (c === M.OIL) { this.put(i, M.FIRE, 40 + irnd(40)); this.emit("ignite", i, 1, c); return true; }
+    if (c === M.OIL) { this.put(i, M.FIRE, OILY + 50 + irnd(75)); this.emit("ignite", i, 1, c); return true; }
     if (c === M.HONEY) return false;
     if (!BURN[c]) return false;
     const life = LIFE[c];
@@ -406,7 +408,7 @@ export class World {
     else if (c === M.WATER) {
       for (const d of N6) {
         const q = m[i + d];
-        if (q === M.FIRE) { this.put(i + d, M.EMPTY, 0, 0); this.emit("douse", i + d); if (Math.random() < 0.25) { this.put(i, M.EMPTY, 0, 0); this.emit("steam", i); return; } }
+        if (q === M.FIRE) { /* (water does nothing to burning oil, as anybody with a frying pan can tell you) */ if (this.a[i + d] >= OILY) continue; this.put(i + d, M.EMPTY, 0, 0); this.emit("douse", i + d); if (Math.random() < 0.25) { this.put(i, M.EMPTY, 0, 0); this.emit("steam", i); return; } }
         else if (q === M.EMBER) { this.put(i + d, Math.random() < 0.6 ? M.ASH : M.EMPTY); this.emit("douse", i + d); this.put(i, M.EMPTY, 0, 0); this.emit("steam", i); return; }
       }
     } else if (c === M.MOLTEN) {
@@ -417,7 +419,7 @@ export class World {
     }
     if (RUN[c] < 1 && Math.random() > RUN[c]) { this.stay(i); return; }
     const b = m[i - YS];
-    if (b === M.EMPTY || b === M.FIRE || b === M.GAS) {
+    if (b === M.EMPTY || b === M.FIRE && this.a[i - YS] < OILY || b === M.GAS) {
       if (b === M.EMPTY && m[i - 2 * YS] === M.EMPTY && RUN[c] > 0.7) this.swap(i, i - 2 * YS); else { if (b !== M.EMPTY) this.put(i - YS, M.EMPTY, 0, 0); this.swap(i, i - YS); }
       return;
     }
@@ -507,7 +509,8 @@ export class World {
     const m = this.m;
     this.active++;
     this.stay(i);
-    const left = this.a[i];
+    const left = this.a[i]; if (this.hot.length < 260 && ((this.tick + i) & 15) === 0) this.hot.push(i);
+    if (left >= OILY) { this.slick(i, left); return; }
     if (left <= 1) { this.put(i, M.EMPTY, 0, 0); return; }
     this.a[i] = left - 1;
     const wet = this.raining > 0 ? 0.6 : 1;
@@ -525,6 +528,16 @@ export class World {
       if (fed && Math.random() < 0.6) this.put(u, M.FIRE, 6 + irnd(10));
       else { const j = Math.random() < 0.35 && m[u + SIDE[left & 3]] === M.EMPTY ? u + SIDE[left & 3] : u; const t = this.a[i]; this.swap(i, j); this.a[j] = Math.max(1, t - 3); }
     }
+  }
+
+  /* burning oil lies where it is, and burns for a good while, with a tall flame over it */
+  hot: number[] = [];
+  private slick(i: number, left: number) {
+    const m = this.m; if (left <= OILY + 1) { this.put(i, M.EMPTY, 0, 0); return; } if (this.tick & 1) this.a[i] = left - 1; if (m[i - YS] === M.EMPTY) { this.swap(i, i - YS); return; }
+    for (let k = 0; k < 6; k++) { const j = i + N6[k], q = m[j]; if (q === M.OIL) { if (Math.random() < 0.34) this.ignite(j); } else if (BURN[q] && Math.random() < BURN[q] * 0.1) this.ignite(j); else if ((q === M.SNOW || q === M.ICE) && Math.random() < 0.15) { this.put(j, M.WATER); this.emit("melt", j); } }
+    /* (a film of it on water is all islands. the flames lean over) */
+    if (left & 1) for (let k = 0; k < 2; k++) { const p = irnd(9) - 4, q = irnd(9) - 4, x = xOf(i) + p, z = zOf(i) + q; if (x < 1 || z < 1 || x > W - 2 || z > D - 2) continue; for (const d of [0, YS, -YS]) { const j = i + p + q * SX + d; if (m[j] === M.OIL && Math.random() < 0.6) this.ignite(j); } }
+    if (m[i + YS] === M.EMPTY && Math.random() < 0.3) this.put(i + YS, M.FIRE, 8 + irnd(16));
   }
 
   private gas(i: number, c: number) {

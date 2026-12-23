@@ -46,7 +46,7 @@ export class Hand {
     addEventListener("keydown", e => { if ((e.target as HTMLElement).tagName !== "INPUT") this.keys.add(e.code); }); addEventListener("keyup", e => this.keys.delete(e.code)); addEventListener("blur", () => { this.keys.clear(); this.release(true); });
   }
   setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
-  zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 17, 215); this.tpitch = Math.max(this.tpitch, this.low()); const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q; }
+  zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 22, 215); this.tpitch = Math.max(this.tpitch, this.low()); const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q; }
   /* close by, the eye may lie in the grass. from far off it stays up, or all it would see is the edge of the world */
   private low() { return 0.09 + 0.42 * clamp((this.tdist - 60) / 110, 0, 1); }
   turn(dx: number, dy: number) { this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, this.low(), 1.45); const q = Math.abs(dx) + Math.abs(dy); this.wishes.looked += q * 0.7; this.wishes.turned += q; }
@@ -185,6 +185,7 @@ export class Hand {
       this.panning = true; return;
     }
     if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; }
+    this.snowy = this.tool === "dig" && this.hit?.m === M.SNOW;
     /* however short the click, it counts */
     if (this.hit) this.work();
   }
@@ -215,7 +216,7 @@ export class Hand {
   }
   private cloudUnder(o: THREE.Vector3, d: THREE.Vector3): Cloud | null {
     if (Math.abs(d.y) < 0.02) return null;
-    for (const c of this.v.clouds) { const t = (c.y - o.y) / d.y, R = c.kind === "storm" ? 24 : 11; if (t > 0 && t < (this.hit?.t ?? 400) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
+    for (const c of this.v.clouds) { const t = ((c.kind === "storm" ? c.y + 5 : c.y) - o.y) / d.y, R = c.kind === "storm" ? (c.wee ? 12.5 : 19) : 11; if (t > 0 && t < (this.hit?.t ?? 400) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
     return null;
   }
   private loose(m: number) { return (KINDS[m] === KIND.POWDER || (LIQUID[m] && m !== M.LAVA && m !== M.ACID)) && m !== M.THERMITE; }
@@ -381,11 +382,11 @@ export class Hand {
   }
   private dig(h: Hit) {
     if (this.pressT % 2 === 0 && this.last && Math.hypot(h.x - this.last[0], h.z - this.last[2]) < 1 && this.pressT % 6) return;
-    const w = this.v.w, r = this.radius + 0.35, free = this.wishes.sandbox; let n = 0, theirs = 0, ting = false, rock = 0, wet = 0, gold = 0, hard = 0;
+    const w = this.v.w, r = this.radius + 0.35, free = this.wishes.sandbox; let n = 0, theirs = 0, ting = false, rock = 0, wet = 0, gold = 0, hard = 0, under = 0; const soft = this.snowy || this.v.shut.size > 0;
     this.stroke(h, (cx, cy, cz) => {
       const R = Math.ceil(r); for (let y = R; y >= -R; y--) for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
         if (x * x + y * y + z * z > r * r) continue; const X = cx + x, Y = cy + y, Z = cz + z; if (!w.inside(X, Y, Z) || Y < 1) continue;
-        const m = w.get(X, Y, Z); if (!m || m === M.BEDROCK || KINDS[m] === KIND.GAS) continue; if (LIQUID[m]) { w.clear(at(X, Y, Z)); wet++; continue; }
+        const m = w.get(X, Y, Z); if (!m || m === M.BEDROCK || KINDS[m] === KIND.GAS) continue; /* clearing snow is clearing snow: what is under it stays where it is, until the button goes down again */ if (soft && m !== M.SNOW) { under++; continue; } if (LIQUID[m]) { w.clear(at(X, Y, Z)); wet++; continue; }
         if (!free && this.v.owned(at(X, Y, Z))) { theirs++; continue; }
         /* earth comes away as fast as you like. rock has to be worked at, and gold more than that */
         if (!free && (m === M.STONE || m === M.ORE)) { if (this.arm < 1) { hard++; continue; } this.arm--; } else if (!free && m === M.GOLD) { if (this.nick < 1) { hard++; continue; } this.nick--; }
@@ -396,13 +397,13 @@ export class Hand {
       }
     });
     if (hard && this.pressT % 5 === 0) { this.sfx("pick", { x: h.x, y: h.y, z: h.z }); for (let k = 0; k < 3; k++) this.actors.puff(h.x + 0.5, h.y + 1.2, h.z + 0.5, rnd(-5, 5), rnd(3, 8), rnd(-5, 5), 0.35, 0.22, rgb("#ffe6a0"), 2.4, 16); }
-    if (theirs > 2 && !n) this.telling = "The spade goes round what they have built. To take it down, click it with the HAND."; if (n) { this.dust.x = h.x; this.dust.y = h.y + 3; this.dust.z = h.z; }
+    if (soft && under > 9 && !n && this.pressT > 30 && this.pressT % 40 === 0) this.telling = this.v.shut.size ? "The spade takes only the SNOW, for as long as people are snowed in." : "That was all the snow. Let go, and press again to dig the ground."; if (theirs > 2 && !n) this.telling = "The spade goes round what they have built. To take it down, click it with the HAND."; if (n) { this.dust.x = h.x; this.dust.y = h.y + 3; this.dust.z = h.z; }
     if (gold) { this.v.note("golddug", h.x, h.y, h.z, gold); this.v.seenOf.gold ??= 1; }
     if (n) this.v.note("dug", h.x, h.y, h.z, n); else if (wet && this.pressT % 4 === 1) this.sfx("pourwet", { x: h.x, y: h.y, z: h.z });
     if (n) this.sfx(rock > n / 2 ? "pick" : "dig", { x: h.x, y: h.y, z: h.z }); if (ting && this.pressT % 3 === 1) this.sfx("ting", { x: h.x, y: h.y, z: h.z });
   }
   /* what comes out of the ground goes on the village pile */
-  telling = ""; private arm = 150; private nick = 16;
+  telling = ""; private snowy = false; private arm = 150; private nick = 16;
   private count() {
     const q = this.v.perks.has("spade") ? 2 : 1; this.arm = Math.min(150 * q, this.arm + 9 * q); this.nick = Math.min(16 * q, this.nick + 0.5 * q); const d = this.dust; if (++d.t < 18) return; d.t = 0; /* the more there is on the pile, the less of it anybody bothers to carry home */
     const S0 = this.v.stock, few = (k: "stone" | "gold", n: number) => (this.wishes.sandbox || d[k] < (k === "stone" ? d.s0 : d.g0) ? 1 : 1 / Math.max(1, S0[k] / n)); if (d.stone !== d.s0) { d.stone = d.s0 + (d.stone - d.s0) * few("stone", 40); d.s0 = d.stone; } if (d.gold !== d.g0) { d.gold = d.g0 + (d.gold - d.g0) * few("gold", 30); d.g0 = d.gold; }
@@ -497,7 +498,7 @@ export class Hand {
     /* a target, painted on the grass */
     for (const q of this.wishes.open) if (q.ring && !q.done) { const [x, z, r] = q.ring(), R = Math.ceil(r), up = 1 + Math.sin(t * 3) * 0.12; for (let c = -R; c <= R; c++) for (let a = -R; a <= R; a++) { const d = Math.hypot(a, c); if (d > r + 0.3 || x + a < 0 || z + c < 0 || x + a >= W || z + c >= D) continue; const g = this.v.w.ground(x + a, z + c), red = ((d / r) * 3 | 0) % 2 === 0; b.box(x + a + 0.5, g + 1.08, z + c + 0.5, 0.94, 0.16, 0.94, ...(red ? [0.95, 0.2, 0.16] : [1, 0.96, 0.9]) as [number, number, number], 1.25 * up); } }
     for (const m of this.v.meteors) if (!m.hit && m.gx !== undefined) { const g = this.v.w.ground(clamp(m.gx | 0, 0, W - 1), clamp(m.gz! | 0, 0, D - 1)); this.ring(b, m.gx, g + 1.1, m.gz!, 3 + Math.max(0, (m.y - g) * 0.09), t * 2, [1.6, 0.16, 0.08]); }
-    { const c = this.cloud ?? this.overCloud; if (c) this.ring(b, c.x, this.v.w.ground(clamp(c.x | 0, 0, W - 1), clamp(c.z | 0, 0, D - 1)) + 1.1, c.z, c.kind === "storm" ? 20 : 8, t, [0.8, 0.95, 1.2]); if (this.cloud) return; }
+    { const c = this.cloud ?? this.overCloud; if (c) this.ring(b, c.x, this.v.w.ground(clamp(c.x | 0, 0, W - 1), clamp(c.z | 0, 0, D - 1)) + 1.1, c.z, c.kind === "storm" ? (c.wee ? 10 : 16) : 8, t, [0.8, 0.95, 1.2]); if (this.cloud) return; }
     const w = this.v.w, line = (x: number, y0: number, z: number, y1: number, g = 0.9) => { for (let y = Math.ceil(y1); y < y0; y += 1.4) b.box(x, y, z, 0.16, 0.7, 0.16, 1, 0.9, 0.55, 1 + g); };
     const shadow = (B: { x: number; y: number; z: number }, r: number) => { const g = w.ground(clamp(B.x | 0, 0, W - 1), clamp(B.z | 0, 0, D - 1), clamp(B.y | 0, 0, H - 1)); const y = Math.max(g + 1, 0), k = 1 + 0.12 * Math.sin(t * 6), wet = LIQUID[w.get(clamp(B.x | 0, 0, W - 1), g + 1, clamp(B.z | 0, 0, D - 1))]; this.ring(b, B.x, y, B.z, r * k, t, wet ? [0.5, 0.9, 1.3] : [1.3, 0.95, 0.25]); this.ring(b, B.x, y, B.z, r * k + 0.35, t, [0.12, 0.05, 0.2]); this.ring(b, B.x, y, B.z, 0.5, -t * 2, [1.6, 1.4, 0.7]);
       /* where it will come down, plain to see on sand and on snow as well */

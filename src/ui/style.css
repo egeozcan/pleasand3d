@@ -168,3 +168,12 @@ details summary { cursor: pointer; color: var(--gold); padding: 10px 0 6px; font
 #wishes.bad .wish:not(.trouble) { display: none; } .wish.trouble { background: rgba(66, 14, 28, .86); }
 @media (max-width: 760px), (max-height: 520px) { #ahead { padding: 3px 7px 4px 6px; gap: 6px; } #ahead .px { width: 20px; height: 20px; } #ahead small, #ahead [data-n] { display: none; } #ahead .when { border: 0; padding: 0; } #ahead > div:not(.when) { display: none; } .roll { grid-template-columns: 1fr; max-height: 34vh; } .one > div button { width: 30px; height: 34px; } #site.village p { font-size: .94em; } .help { padding: 4px 8px; } #site .help .px { width: 24px; height: 24px; } }
 @media (max-width: 760px) { #site .acts { flex: 1; } #site .acts .sq { margin-left: auto; } }
+
+/* what is holding them up */
+#town { flex-wrap: wrap; } #town .woe { width: 0; min-width: 100%; display: flex; align-items: center; gap: 7px; text-align: left; padding: 2px 5px 3px; margin: 0 -4px; background: rgba(120, 52, 30, .6); } #town .woe:hover { background: #7a3a20; } #town .woe .px { width: 19px; height: 19px; } #town .woe span { flex: 1; color: #ffd9c0; } #town .woe em { font-style: normal; color: var(--gold); border-bottom: 2px solid currentColor; line-height: 1; white-space: nowrap; }
+.woes { display: grid; gap: 4px; } .woes:empty { display: none; } .woes .help { background: rgba(120, 52, 30, .35); border-color: #7a4a36; } #site .woes b { display: inline; font-size: 1em; color: #ffb08a; } #site .woes .btn { padding: 3px 12px 5px; }
+.work small { font-size: .82em; } .work .lack { color: #ffab9e; } .work .has { color: var(--good); } .work.poor { background: #1f1730 !important; } .work.poor .px, .work.poor > b { opacity: .72; }
+.wish.trouble.old > p.hint { display: none; }
+#rest { width: 26px; font-size: 1.7em; color: var(--gold); background: var(--panel2); flex: none; } #rest:hover { background: var(--hi); }
+@media (max-width: 760px), (max-height: 520px) { #ahead { max-width: 34vw; flex-wrap: wrap; } #ahead > div:not(.when) { display: block; order: 3; flex-basis: 100%; } #ahead b { font-size: .92em; line-height: .95; display: block; } .woes .help ~ .help { display: none; } #town .woe { font-size: .95em; padding: 3px 5px 4px; margin: 0 -2px 2px; } #hud:has(.wish.known, .wish.trouble) #news { display: none; } }
+#site.village { max-height: calc(100vh - 170px); } @media (max-width: 760px) { #site.village { max-height: calc(100vh - 190px); flex-wrap: nowrap; overflow: auto; touch-action: pan-y; } #site.village .roll { flex: none; } }

@@ -5,6 +5,7 @@ import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
 import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
+const TPS = 30;
 import type { Trade } from "./trades.ts";
 import { picnicSpot } from "./extras.ts";
 
@@ -55,7 +56,7 @@ export function think(v: Valley, f: Folk): Task {
   if (f.job === "flee") return flee(v, f);
   if (f.burning) return douse(v, f);
   if (v.nav.stand(X, Y, Z) === 3 || (LIQUID[w.get(X, Y, Z)] && !v.nav.stand(X, Y, Z))) return ashore(v, f);
-  if (f.stuck > 4) return leap(v, f);
+  if (f.stuck > 0 && (f.stuck > 3 || pit(v, X, Y, Z))) return leap(v, f);
   /* a snowdrift in a treetop is no place to stand */
   for (let y = Y - 1; y > Y - 5; y--) { const c = w.get(X, y, Z); if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) { for (let k = y + 1; k < Y; k++) for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (w.get(X + p, k, Z + q) === M.SNOW) w.set(X + p, k, Z + q, M.EMPTY); return leap(v, f); } if (c !== M.SNOW) break; }
   if (f.islander && !f.safe && Math.hypot(f.x - v.land.island[0], f.z - v.land.island[1]) < 8) return picnic(v, f);
@@ -73,7 +74,7 @@ export function think(v: Valley, f: Folk): Task {
   if ((h > 0.88 || h < 0.2) && !alarm) return sleep(v, f);
   if (h > 0.8 && h < 0.9 && v.hearth().lit && Math.random() < 0.55) return campfire(v, f);
   const r = Math.random(), trade = f.kid ? undefined : f.trade;
-  if (trade === "guard" && v.geese.length) return broom(v, f);
+  if (trade === "guard" && v.geese.length && (v.puffed[f.id] ?? 0) < 2) return broom(v, f);
   if (trade === "thinker" && !v.sad && r < 0.85) return ponder(v, f);
   if (trade === "singer" && r < 0.85) return sing(v, f);
   if (f.kid) return r < 0.7 ? frolic(v, f) : r < 0.85 ? chat(v, f) : wander(v, f);
@@ -88,9 +89,9 @@ export function think(v: Valley, f: Folk): Task {
   const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && w.warmth > -0.2 && farmWork(v, s) > 5);
   const jobs: [number, () => Task, Trade?][] = [], own = (t: Trade) => trade === t;
   /* what the hand in the sky wants done first goes to the front of the queue */
-  const on = v.wants, up = (k: "food" | "wood" | "stone" | "build") => (on.has(k) ? 6 / Math.sqrt(on.size) : 1), share = 0.8 / Math.max(1, on.size), told = sites.filter(s => s.urgent).concat(sites.some(s => s.urgent) ? [] : sites.filter(s => s.ordered || s.ruin));
+  const on = v.wants, up = (k: "food" | "wood" | "stone" | "build") => (on.has(k) ? (k !== "build" && v.stock[k] > (k === "food" ? v.folk.length * 2.5 : 60) ? 2.2 : 5) / Math.sqrt(on.size) : 1), share = 0.8 / Math.max(1, on.size), told = sites.filter(s => s.urgent).concat(sites.some(s => s.urgent) ? [] : sites.filter(s => s.ordered || s.ruin));
   /* nothing left to build with, and something waiting to be built: a few always see to that, whatever they were told */
-  const dry = v.sites.some(s => !s.done && s.fails < 6 && s.beds), noWood = dry && v.stock.wood < 6 && !on.has("wood");
+  const dry = v.sites.some(s => !s.done && s.fails < 6 && !waits(v, s) && s.wood > 0), noWood = dry && v.stock.wood < 6 && !on.has("wood");
   if (sites.length) jobs.push([(told.length ? 8 : 5) * up("build"), () => build(v, f, pick(told.length ? told : sites)), "builder"]);
   if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop ? 7 : 4) * up("food"), () => farm(v, f, ripe), "farmer"]);
   if ((v.stock.wood < need.wood + (own("woodcutter") ? 60 : 0) || on.has("wood")) && busy("chop") < Math.max(2, pop * (on.has("wood") ? share : 0.45)) && w.trees.length) jobs.push([noWood ? 24 : 5 * up("wood"), () => chop(v, f), "woodcutter"]);
@@ -98,7 +99,8 @@ export function think(v: Valley, f: Folk): Task {
   if (v.ideas.has("goldwork") && v.stock.gold < need.gold + 2 && busy("mine") < pop * 0.5) jobs.push([5, () => mine(v, f, true), "miner"]);
   if (v.stock.food < pop * (on.has("food") || own("farmer") ? 5 : 1.6) && v.bushes.length && busy("pick") < (on.has("food") ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f), "farmer"]);
   if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || on.has("food") ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f), "farmer"]);
-  if ((v.ideas.has("forestry") || own("woodcutter")) && w.trees.length < (own("woodcutter") ? 60 : 42) && w.warmth > 0 && busy("plant") < 1) jobs.push([1.6, () => sapling(v, f), "woodcutter"]);
+  /* (once the hills begin to look bald anybody can see it) */
+  const bald = w.trees.length < 30; if ((v.ideas.has("forestry") || own("woodcutter") || w.trees.length < 24) && w.trees.length < (own("woodcutter") ? 60 : 44) && w.warmth > 0 && busy("plant") < (bald ? 1 + pop / 9 : 1)) jobs.push([bald ? 5 : 1.6, () => sapling(v, f), "woodcutter"]);
   /* the hand has said which one comes first, and that goes for anybody */
   { const u = sites.filter(s => s.urgent); if (u.length && trade !== "guard" && Math.random() < (trade && trade !== "builder" ? 0.35 : 0.8)) return build(v, f, pick(u)); }
   /* those with a trade stick to it, and only do somebody else's work when there is none of their own */
@@ -207,14 +209,29 @@ function* frolic(v: Valley, f: Folk): Task {
   else { f.doing = "skipping"; const [vx, vz] = v.land.village; for (let n = 0; n < 3; n++) { const x = Math.round(vx + rnd(-16, 16)), z = Math.round(vz + rnd(-16, 16)), y = v.nav.surface(x, z); if (y > 0 && v.nav.stand(x, y, z) === 1) yield* go(v, f, x, y, z, 1, { run: true, max: 2600 }); yield 10; } }
   f.anim = "cheer"; f.joy = Math.min(100, f.joy + 4); yield 40;
 }
+/* at the bottom of a hole. nobody comes: so a spadeful of earth under the feet, and another, until there is a way out */
+function* climb(v: Valley, f: Folk): Task {
+  f.job = "climb"; f.doing = "piling up earth to climb out of a hole"; f.stuck = 0;
+  try {
+    for (let n = 0; n < 24; n++) {
+      f.hole = v.tick; const X = Math.floor(f.x), Y = Math.round(f.y), Z = Math.floor(f.z); if (v.nav.roam(X, Y, Z, 130) >= 130) { if (n) { v.say(f, "phew", true); f.joy = Math.min(100, f.joy + 8); } f.hole = 0; return; }
+      if (n && !pit(v, X, Y, Z)) break;
+      if (n % 4 === 0) v.say(f, "hole", true); if (FLOOR[v.w.get(X, Y + 5, Z)]) { yield 60; return; }
+      f.anim = "chop"; f.act = 1; yield 22; v.w.put(at(X, Y, Z), M.DIRT); f.x = X + 0.5; f.z = Z + 0.5; f.y = Y + 1; v.cue("thud", f.x, f.y, f.z, 0.3); yield 8;
+    }
+  } finally { f.anim = "stand"; }
+}
 /* up on a roof, or on top of a rock, with no way down but the quick one */
 function* leap(v: Valley, f: Folk): Task {
+  { const X = Math.floor(f.x), Y = Math.round(f.y), Z = Math.floor(f.z); if (v.nav.stand(X, Y, Z) !== 3 && v.nav.roam(X, Y, Z, 130) < 130 && pit(v, X, Y, Z)) { yield* climb(v, f); if (pit(v, Math.floor(f.x), Math.round(f.y), Math.floor(f.z))) return; f.hole = 0; if (v.nav.roam(Math.floor(f.x), Math.round(f.y), Math.floor(f.z), 130) >= 130) return; } }
   f.stuck = 0; f.doing = "looking for a way down"; v.say(f, "stuck", true); yield 40;
   let best = f.y - 2, dir = -1;
   for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283; for (const r of [3, 6, 9]) { const g = v.w.ground(clamp(Math.floor(f.x + Math.sin(a) * r), 0, W - 1), clamp(Math.floor(f.z + Math.cos(a) * r), 0, D - 1)); if (g >= 0 && g + r * 0.2 < best) { best = g + r * 0.2; dir = a; } } }
   if (dir < 0) { yield 60; return; }
   v.toss(f, Math.sin(dir) * 0.24, 0.55, Math.cos(dir) * 0.24); f.spin = 0;
 }
+/* walls all round, as far as an arm can reach, and nothing overhead */
+const pit = (v: Valley, X: number, Y: number, Z: number) => { let n = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785; for (let r = 1; r < 9; r++) { const x = Math.floor(X + 0.5 + Math.cos(a) * r), z = Math.floor(Z + 0.5 + Math.sin(a) * r); if (v.w.inside(x, Y + 2, z) && FLOOR[v.w.get(x, Y + 2, z)]) { n++; break; } } } if (n < 6) return false; for (let y = Y + 5; y < Y + 14; y++) if (FLOOR[v.w.get(X, y, Z)]) return false; return true; };
 function* picnic(v: Valley, f: Folk): Task { f.doing = "having a picnic on the island"; f.anim = "sit"; v.say(f, "island"); yield 300; if (Math.random() < 0.3) f.islander = false; }
 function* douse(v: Valley, f: Folk): Task {
   f.job = "burning"; f.doing = "ON FIRE";
@@ -352,7 +369,7 @@ function* chop(v: Valley, f: Folk): Task {
     for (let k = 0; k < 9; k++) { if (t.dead) return; f.anim = "chop"; f.act = 1; yield pace(f, "woodcutter", 17); v.cue("chop", t.x + 0.5, t.y + 1.5, t.z + 0.5); t.chop = k / 9; if (k === 4) v.say(f, "chop"); }
     v.cue("timber", t.x + 0.5, t.y + 6, t.z + 0.5, t.kind); v.say(f, "timber"); const got = v.w.fell(t); v.note("felled", t.x, t.y, t.z);
     yield 24; f.carry = M.WOOD; f.tool = 0;
-    const h = v.hearth(); yield* go(v, f, h.x + 7, h.y + 1, h.z + 3, 3); v.stock.wood += Math.round((9 + Math.min(10, got)) * (v.perks.has("axes") ? 1.5 : 1)); v.deed(f, "axe", 1, 10); v.cue("store", f.x, f.y, f.z);
+    const h = v.hearth(); yield* go(v, f, h.x + 7, h.y + 1, h.z + 3, 3); v.stock.wood += Math.round((13 + Math.min(12, got)) * (v.perks.has("axes") ? 1.5 : 1)); v.deed(f, "axe", 1, 10); v.cue("store", f.x, f.y, f.z);
   } finally { v.claimed.delete(id); f.carry = 0; f.tool = 0; }
 }
 function* mine(v: Valley, f: Folk, gold: boolean): Task {

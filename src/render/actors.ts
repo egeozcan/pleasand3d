@@ -3,10 +3,10 @@
 import { Boxes, rgb } from "./boxes.ts";
 import type { LightBox } from "./light.ts";
 import type { Ship } from "../game/extras.ts";
-import type { Duck, Folk, Giant, Goat, Valley, Site } from "../game/valley.ts";
+import type { Cloud, Duck, Folk, Giant, Goat, Valley, Site } from "../game/valley.ts";
 import type { Body } from "../game/body.ts";
 import { DEF, M, LIQUID, KIND, KINDS } from "../sim/mats.ts";
-import { W, D, H } from "../sim/world.ts";
+import { W, D, H, OILY, xOf, yOf, zOf, type World } from "../sim/world.ts";
 import { clamp, irnd, lerp, pick, rnd, TAU } from "../sim/util.ts";
 
 interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; s: number; grow: number; c: ArrayLike<number>; glow: number; g: number; a: number; spin: number; }
@@ -44,13 +44,15 @@ export class Actors {
   }
   smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(0.9, 2), s * rnd(0.28, 0.58), c, 0, -0.4, 0.26, 0.7); }
 
+  /* from far away they are drawn a little larger than life, or nobody would ever find them */
+  private big = 1;
   folk(b: Boxes, v: Valley, f: Folk, al: number, t: number, near: boolean) {
     const x = lerp(f.ox, f.x, al), z = lerp(f.oz, f.z, al); let y = lerp(f.oy, f.y, al);
     const lying = f.anim === "sleep" && f.mode === "ground", sit = f.anim === "sit", hop = f.moved ? Math.abs(Math.sin(f.gait)) * 0.22 : 0;
     const roll = lying && Math.abs(f.roll) < 0.1 ? 1.45 : f.roll, breathe = 1 + Math.sin(t * 2.4 + f.id) * 0.012;
     let sq = breathe; if (f.anim === "cheer") y += Math.abs(Math.sin(t * 9 + f.id)) * 0.8; if (f.anim === "swim") y -= 0.5;
     if (f.mode === "held") sq = 1.04;
-    const e = frame(x, y + hop - (sit ? 0.75 : 0) + (lying ? 0.35 : 0), z, f.yaw, roll, f.kid ? 0.62 : 1, lying ? 0.6 : 2.4, sq);
+    const e = frame(x, y + hop - (sit ? 0.75 : 0) + (lying ? 0.35 : 0), z, f.yaw, roll, (f.kid ? 0.62 : 1) * (f.inside || lying ? 1 : this.big), lying ? 0.6 : 2.4, sq);
     const skin = rgb(f.burning ? "#4a3a34" : f.skin), shirt = f.burning ? rgb("#3a2a26") : rgb(f.shirt), pants = rgb(f.pants), hat = rgb(f.hatCol), P = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, d, sx, sy, sz, col, g === 1 ? 1.13 : g, rx, py, pz, rz, px);
     const run = f.anim === "run" || f.anim === "panic", air = f.mode !== "ground";
     let sw = f.moved ? Math.sin(f.gait) * (run ? 1 : 0.7) : 0; if (air) sw = Math.sin(t * 13 + f.id) * 0.8; if (f.anim === "swim") sw = Math.sin(t * 7) * 0.7;
@@ -172,16 +174,33 @@ export class Actors {
       if (r > 2) for (let w = 1; w < 3; w++) b.box(hx + ux * (c * r - q * w * 0.9), hy + q * r + c * w * 0.9, hz + uz * (c * r - q * w * 0.9), 0.92, 0.92, 0.92, 0.88, 0.82, 0.68);
     }
   }
+  /* a storm is somebody, and it is in a bad mood */
+  private storm(b: Boxes, c: Cloud, ex: number, ey: number, ez: number, t: number, id: number, light: LightBox) {
+    const n = Math.min(1, c.t / 40), r = (c.wee ? 8.5 : 13) * n, q = clamp((c.y - this.look.y) / Math.max(1, ey - this.look.y), 0, 1), off = Math.hypot(lerp(this.look.x, ex, q) - c.x, lerp(this.look.z, ez, q) - c.z), al = clamp(0.9 + (off - r * 0.8) / r, 0.9, 1);
+    this.cloud(al < 1 ? this.veil! : b, c.x, c.y, c.z, r, 1.16, t, id, al);
+    const yaw = Math.atan2(ex - c.x, ez - c.z), k = c.wee ? 0.62 : 1, dist = Math.hypot(ex - c.x, ez - c.z), up = clamp(Math.atan2(ey - c.y - 4, dist), 0, 1.1), R = r * 0.86, x = c.x + Math.sin(yaw) * R * Math.cos(up), z = c.z + Math.cos(yaw) * R * Math.cos(up) * 0.86, y = c.y + 3.4 * k + Math.sin(up) * r * 0.42 + Math.sin(t * 1.7) * 0.4, e = frame(x, y, z, yaw, Math.sin(t * 1.3) * 0.05 + (c.held ? Math.sin(t * 22) * 0.05 : 0), k * 1.5 * n, 0), Y = [1, 0.86, 0.25], O = [0.07, 0.05, 0.12], P = (a: number, h: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1, rz = 0) => b.part(e, a, h, d, sx, sy, sz, col, g, -up * 0.7, 0, 0, rz, a);
+    const shut = Math.sin(t * 0.9 + id) > 0.98;
+    for (const s of [-1, 1]) { P(s * 2.1, 0.6, 0, 2.3, c.held ? 2.5 : shut ? 0.3 : 1.7, 0.7, Y, 3.2); if (!shut) P(s * 1.75, 0.5, 0.42, 0.8, 0.9, 0.3, O, 1); P(s * 2.1, c.held ? 2.9 : 1.75, 0.3, 3, 0.75, 0.9, O, 1, s * (c.held ? -0.3 : 0.42)); }
+    if (c.held) P(0, -2, 0.1, 1.7, 1.8, 0.6, O, 1); else { P(0, -1.7, 0.1, 2.6, 0.55, 0.6, O, 1); for (const s of [-1, 1]) P(s * 1.6, -2.1, 0.1, 0.8, 0.8, 0.6, O, 1); }
+    light.add(clamp(c.x, 0, W - 1), clamp(c.y - 5, 0, H - 1), clamp(c.z, 0, D - 1), 0.35, 0.35, 0.7);
+  }
+  /* what is alight, with tongues to it */
+  private tongues(w: World, light: LightBox, ex: number, ey: number, ez: number) {
+    const l = w.hot; for (let k = 0; k < l.length; k++) { const i = l[k], x = xOf(i) + 0.5, y = yOf(i), z = zOf(i) + 0.5, d = Math.hypot(x - ex, y - ey, z - ez); if (w.m[i] !== M.FIRE || d > 170 || (l.length > 90 && Math.random() > 90 / l.length)) continue; const oil = w.a[i] >= OILY;
+      this.puff(x + rnd(-0.4, 0.4), y + 0.8, z + rnd(-0.4, 0.4), rnd(-0.5, 0.5), rnd(4, 8) * (oil ? 1.35 : 1), rnd(-0.5, 0.5), rnd(0.35, 0.75) * (oil ? 1.3 : 1), rnd(0.5, 0.95) * (oil ? 1.3 : 1), pick(HOT), 3, -2, -0.9);
+      if (k % 5 === 0) this.smoke(x, y + 4, z, 1, oil ? 1.7 : 1.1, oil ? [0.13, 0.11, 0.15] : [0.36, 0.33, 0.38], 4); if (k % 9 === 0) light.add(x, y + 1, z, 1.3, 0.55, 0.12); }
+    l.length = 0;
+  }
   /* heaps of small blocks, white on top and dark below, with a flat bottom */
   private cloud(b: Boxes, x: number, y: number, z: number, r: number, dark: number, t: number, id: number, a = 1) {
     const solid = 1, st = r > 14 ? 2.3 : 1.7, n = Math.ceil(r / st) + 1, rand = (a: number) => { const q = Math.sin(a * 12.9898 + id * 78.233 + 1.3) * 43758.5453; return q - Math.floor(q); };
-    const flash = dark > 0.9 && Math.sin(t * 13.7) * Math.sin(t * 3.1 + 1) > 0.93 ? 1.6 : 0, B: number[][] = [[0, 0, r * 0.46]];
+    const flash = dark > 0.9 && Math.sin(t * 13.7) * Math.sin(t * 3.1 + 1) > 0.93 ? 0.4 : 0, B: number[][] = [[0, 0, r * 0.46]];
     for (let k = 0; k < 9; k++) { const a = k * 0.698 + rand(k) * 0.4, d = r * (0.5 + rand(k + 20) * 0.16); B.push([Math.cos(a) * d, Math.sin(a) * d * 0.72, r * (0.24 + rand(k + 40) * 0.14)]); }
     for (let q = -n; q <= n; q++) for (let p = -n; p <= n; p++) {
       const px = p * st, pz = q * st; let hh = 0; for (const c of B) { const e = c[2] * c[2] - (px - c[0]) ** 2 - (pz - c[1]) ** 2; if (e > hh) hh = e; } if (hh <= 0) continue;
       const top = Math.max(1, Math.round(Math.sqrt(hh) * 1.1 / st)), bob = Math.sin(t * 0.5 + p * 0.2 + q * 0.3) * 0.2;
       for (let k = Math.max(0, top - 3); k < top; k++) {
-        const f = Math.min(1, k / (r * 0.46 / st)), lo = 0.8 - dark * 0.56, l = lo + (1.1 - dark * 0.68 - lo) * f + (rand(p * 7 + q * 13 + k) - 0.5) * 0.05, g = k === 0 && flash ? flash : 0;
+        const f = Math.min(1, k / (r * 0.46 / st)), lo = 0.8 - dark * 0.56, l = lo + (1.1 - dark * 0.68 - lo) * f + (rand(p * 7 + q * 13 + k) - 0.5) * 0.05, g = flash;
         b.box(x + px, y + k * st + bob, z + pz, st, st, st, l * (1 - dark * 0.08) + g, l * (1 - dark * 0.04) + g, l * (1.04 + dark * 0.12) + g, a);
       }
       if (top > 3 && solid >= 1) b.box(x + px, y + bob, z + pz, st, st, st, 0.8 - dark * 0.56 + flash, 0.8 - dark * 0.55 + flash, 0.84 - dark * 0.52 + flash, a);
@@ -212,7 +231,7 @@ export class Actors {
   /* a frame of everything */
   draw(b: Boxes, bits: Boxes, v: Valley, al: number, t: number, dt: number, light: LightBox, eye: { x: number; y: number; z: number }) {
     const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
-    for (const f of v.folk) { if (f.inside && f.anim === "sleep" && !(f.home && this.lids.has(f.home.id))) continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
+    for (const f of v.folk) { if (f.inside && f.anim === "sleep" && !(f.home && this.lids.has(f.home.id))) continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.big = 1 + 0.5 * clamp((dd - 70) / 90, 0, 1); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
     for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
     this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t); b.alive = b.n;
     for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
@@ -232,8 +251,9 @@ export class Actors {
       bits.box(w.bx[k] - w.vx[k] * q, w.by[k] - w.vy[k] * q, w.bz[k] - w.vz[k] * q, s, s + st, s, m === M.WATER ? 0.3 : c[0], m === M.WATER ? 0.62 : c[1], m === M.WATER ? 0.95 : c[2], m === M.WATER ? 1.12 : gl);
       if (m === M.LAVA && (k & 15) === 0) light.add(w.bx[k], w.by[k], w.bz[k], 0.8, 0.3, 0.06);
     }
+    this.tongues(w, light, ex, ey, ez);
     /* the weather */
-    v.clouds.forEach((c, k) => { const n = Math.min(1, c.t / 40), q = clamp((c.y - this.look.y) / Math.max(1, ey - this.look.y), 0, 1), S = c.kind === "storm" ? 27 : 10, /* (the thinnest it gets is right over whatever is being looked at) */ al = c.held ? 0.3 : clamp(0.1 + (Math.hypot(lerp(this.look.x, ex, q) - c.x, lerp(this.look.z, ez, q) - c.z) - S * 1.15) / (S * 1.3), 0.1, 1); this.cloud(al < 1 ? this.veil! : b, c.x, c.y, c.z, (c.kind === "storm" ? 27 : 10) * n, c.kind === "storm" ? 1 : c.kind === "snow" ? 0.1 : 0.5, t, k * 2, al); });
+    v.clouds.forEach((c, k) => { if (c.kind === "storm") { this.storm(b, c, ex, ey, ez, t, k * 2, light); return; } const n = Math.min(1, c.t / 40), q = clamp((c.y - this.look.y) / Math.max(1, ey - this.look.y), 0, 1), S = 10, /* (the thinnest it gets is right over whatever is being looked at) */ al = c.held ? 0.3 : clamp(0.1 + (Math.hypot(lerp(this.look.x, ex, q) - c.x, lerp(this.look.z, ez, q) - c.z) - S * 1.15) / (S * 1.3), 0.1, 1); this.cloud(al < 1 ? this.veil! : b, c.x, c.y, c.z, 10 * n, c.kind === "snow" ? 0.1 : 0.5, t, k * 2, al); });
     if (v.balloon) { const q = v.balloon, y = q.y + Math.sin(t * 0.9) * 0.6, C = [["#e0523f", "#fff1d8"], ["#4f86d8", "#ffe28a"], ["#4fae78", "#fff1d8"], ["#b05ac8", "#ffd9ea"]][q.hue].map(c => rgb(c) as unknown as [number, number, number]);
       const R = [1.6, 3, 4, 4.6, 4.8, 4.6, 4, 3, 1.6]; for (let k = 0; k < 9; k++) for (let a = 0; a < 8; a++) { const an = a * 0.785 + 0.39, r = R[k] * 0.72; b.box(q.x + Math.cos(an) * r, y + 4 + k * 1.15, q.z + Math.sin(an) * r, R[k] * 0.72, 1.16, R[k] * 0.72, ...C[a & 1], 1.12); }
       for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(q.x + a * 0.9, y + 2, q.z + c * 0.9, 0.14, 3.6, 0.14, 0.4, 0.28, 0.18);

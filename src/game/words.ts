@@ -17,6 +17,7 @@ export const SAY: Record<string, readonly string[]> = {
   summer: ["too hot for a hat", "cold drink, anyone?", "somebody water the wheat", "the sand is HOT", "longest day of the year, this"], autumn: ["is there enough wood in?", "leaves in my soup", "i can smell winter", "conkers!", "the nights are drawing in"],
   winter: ["snow! SNOW!", "my beard froze. it's a scarf now", "is it spring yet", "who left the door open", "skating, anyone?"], spring: ["everything's growing!", "i heard a bird", "spring cleaning. ugh", "smell that? mud", "i love the pink trees"],
   night: ["what was that noise", "look at all the stars", "owls. or ghosts", "bed soon", "mind the step"], full: ["couldn't eat another thing", "we've got bread to spare", "is this what rich feels like"], big: ["i remember when this was all sand", "who ARE all these people", "we'll need a mayor", "it's getting posh round here"],
+  hole: ["HELLO? DOWN HERE!", "who put this here", "a bit of a hole, this", "i can see a small round sky", "SEND A LADDER"], puffed: ["two is my limit", "*puff* *pant*", "your turn"],
   goatless: ["anyone seen my goat", "i miss my goat", "GOAT? GOOOAT?"],
   hello: ["is someone up there?", "hello? who's clicking?", "is that... a god?", "hello up there"],
   spawn: ["hello world", "where am i", "i'm new here", "hi!", "i exist!", "reporting for duty", "nice valley"],
