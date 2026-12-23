@@ -34,7 +34,7 @@ export interface MatDef {
 const D: Record<number, MatDef> = {
   [M.EMPTY]: { name: "air", kind: KIND.AIR, density: 0, cols: ["#000000"], soft: true },
   [M.VOID]: { name: "the edge of the world", kind: KIND.SOLID, density: 99, cols: ["#000000"], tough: 2, proof: true },
-  [M.SAND]: { name: "sand", kind: KIND.POWDER, density: 5, cols: ["#f2c56b", "#eab75c", "#f7d07d", "#dfa94f"], run: 0.85, tough: 0 },
+  [M.SAND]: { name: "sand", kind: KIND.POWDER, density: 5, cols: ["#e3bd78", "#dab16b", "#eac788", "#cfa45f"], run: 0.85, tough: 0 },
   [M.WATER]: { name: "water", kind: KIND.LIQUID, density: 3, cols: ["#2f8fd8"], run: 1, clear: true, proof: true },
   [M.OIL]: { name: "oil", kind: KIND.LIQUID, density: 2, cols: ["#3a2a3c"], run: 0.8, burn: 0.5, life: 50, clear: true },
   [M.HONEY]: { name: "honey", kind: KIND.LIQUID, density: 4, cols: ["#f5a623"], run: 0.16, clear: true },
@@ -50,7 +50,7 @@ const D: Record<number, MatDef> = {
   [M.LEAF]: { name: "leaves", kind: KIND.SOLID, density: 9, cols: ["#5aa845", "#4d9a3f", "#6cb84e", "#438c3a"], burn: 0.45, life: 34, soft: true, tough: 0 },
   [M.PINE]: { name: "pine needles", kind: KIND.SOLID, density: 9, cols: ["#2f7a56", "#286c4e", "#388961", "#225f46"], burn: 0.5, life: 34, soft: true, tough: 0 },
   [M.PLANK]: { name: "boards", kind: KIND.SOLID, density: 9, cols: ["#b57a45", "#a86f3d", "#c0854e", "#9c6536"], burn: 0.2, life: 170, left: M.ASH, tough: 0.12 },
-  [M.THATCH]: { name: "thatch", kind: KIND.SOLID, density: 9, cols: ["#e2a83c", "#d49a32", "#edb74b", "#c78c2a"], burn: 0.42, life: 80, left: M.ASH, tough: 0 },
+  [M.THATCH]: { name: "thatch", kind: KIND.SOLID, density: 9, cols: ["#cf9c4c", "#c28f42", "#dbab5c", "#b38138"], burn: 0.42, life: 80, left: M.ASH, tough: 0 },
   [M.BRICK]: { name: "stonework", kind: KIND.SOLID, density: 9, cols: ["#a59db2", "#988fa6", "#b1a9bd", "#8b8299"], tough: 0.6 },
   [M.GLASS]: { name: "glass", kind: KIND.SOLID, density: 9, cols: ["#c8f0f0", "#b8e8ec"], tough: 0, clear: true, proof: true },
   [M.METAL]: { name: "iron", kind: KIND.SOLID, density: 9, cols: ["#8fa0b4", "#8495aa", "#9aabbe", "#788a9f"], tough: 0.8 },

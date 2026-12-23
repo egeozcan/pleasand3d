@@ -1,9 +1,9 @@
 /* what there is to do up here: wishes from below, things to discover, stars for both, and what the stars unlock.
    also the troubles: a storm, a grumbling hill, a hard winter, something falling out of the sky. */
 import type { Folk, Valley } from "./valley.ts";
-import { TPS } from "./valley.ts";
+import { TPS, YEAR } from "./valley.ts";
 import { at, W, D } from "../sim/world.ts";
-import { M } from "../sim/mats.ts";
+import { FLOOR, M } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 import { LAKE_Y } from "../sim/gen.ts";
 
@@ -48,13 +48,13 @@ export interface Wish {
   id: string; who: string; folk?: number; title: string; text: string; hint: string; stars: number; need: number; have: number; tool?: ToolId;
   where?: () => [number, number, number] | null; check: (n: { k: string; n: number; f?: Folk; x: number; y: number; z: number; s?: string } | null, w: Wish) => void; born: number; done?: number; limit?: number; trouble?: boolean; over?: () => boolean;
   /* how a trouble ended, and where to stand to see it all */
-  verdict?: string; failed?: boolean; frame?: () => [number, number, number, number, number] | null;
+  verdict?: string; failed?: boolean; luck?: boolean; status?: string; frame?: () => [number, number, number, number, number] | null;
 }
 type Maker = { id: string; ready: () => boolean; make: () => Partial<Wish> & Pick<Wish, "title" | "text" | "hint" | "need" | "check"> };
 
 export class Wishes {
   v: Valley; stars = 0; open: Wish[] = []; granted: string[] = []; found = new Set<string>(); unlocked = new Set<ToolId>(); fresh = new Set<ToolId>();
-  sandbox = false; won = false; bag: { k: "star" | "tool" | "found" | "wish" | "trouble" | "win" | "level" | "newwish" | "paces" | "verdict" | "gain"; s: string; n?: number; x?: number; y?: number; z?: number }[] = [];
+  sandbox = false; won = false; bag: { k: "star" | "tool" | "found" | "wish" | "trouble" | "win" | "level" | "newwish" | "paces" | "verdict" | "gain" | "year"; s: string; n?: number; x?: number; y?: number; z?: number }[] = [];
   looked = 0; cool = TPS * 2; troubleT = TPS * 60 * 6; troubles = 0; level = 0; winterDeaths = 0;
   private makers: Maker[]; private gold1 = -1; private record = 0;
   /* the first ten tools have a number each, and keep it. the rest live in the bag */
@@ -81,7 +81,8 @@ export class Wishes {
   }
   get next() { return UNLOCKS.find(u => !this.unlocked.has(u[0])) ?? null; }
   static LEVELS: [number, string][] = [[0, "a camp"], [4, "a hamlet"], [8, "a village"], [13, "a market town"], [18, "a proper town"], [24, "a small kingdom"]];
-  get rank() { let s = "a camp"; for (const [n, k] of Wishes.LEVELS) if (this.v.folk.length >= n) s = k; return s; }
+  /* a town is still a town when two people have gone home. it takes more than that */
+  get rank() { const L = Wishes.LEVELS, n = this.v.folk.length; for (let k = L.length - 1; k > 0; k--) if (n >= L[k][0] * (k < this.level ? 0.6 : 1)) return L[k][1]; return L[0][1]; }
 
   star(n: number, x?: number, y?: number, z?: number) {
     this.stars += n; if (n > 0) this.bag.push({ k: "star", s: "", n, x, y, z }); if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55));
@@ -101,7 +102,7 @@ export class Wishes {
     const self = (id: string) => this.open.find(w => w.id === id);
     const L: Maker[] = [
       { id: "look", ready: () => true, make: () => ({ who: "FIRST THINGS FIRST", folk: -1, title: "Look around", text: "This is your valley. Drag with the right mouse button to turn it, and scroll to get closer.", hint: "WASD and Q, E work as well.", need: 100, where: () => null, check: () => { const w = self("look"); if (w) w.have = Math.min(100, this.looked * 100); } }) },
-      { id: "fire", ready: () => this.granted.includes("look"), make: () => ({ title: "Light the campfire", text: "“Anybody got a light?” Take the MATCH and touch the logs in the middle of the village.", hint: "Pick the match from the bar at the bottom, then click the logs.", need: 1, tool: "match", where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 5, h.z + 3.5]; }, check: () => { const w = self("fire"); const h = v.hearth(); if (w && h.lit && this.near(h.x + 3, h.z + 3, 14, 40)) w.have = 1; } }) },
+      { id: "fire", ready: () => this.granted.includes("look"), make: () => ({ title: "Light the campfire", text: "“Anybody got a light?” Take the MATCH and touch the logs in the middle of the village.", hint: "Pick the match from the bar at the bottom, then click the logs.", need: 1, tool: "match", where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 5, h.z + 3.5]; }, check: () => { const w = self("fire"); const h = v.hearth(); if (w && h.lit && this.near(h.x + 3, h.z + 3, 14, 40, "match", "lava", "lightning", "meteor", "gunpowder", "thermite")) w.have = 1; } }) },
       { id: "lift", ready: () => this.granted.includes("fire"), make: () => { const f = this.who()!; return { who: f?.name, folk: f?.id, title: "The view from up there", text: `“I'd like to see my house from the sky.” Pick ${f?.name ?? "somebody"} up with the HAND, and lift.`, hint: "Hold the mouse button down on them, move the mouse up, and let go when you like. They bounce.", need: 1, tool: "hand" as ToolId, check: n => { if (n && n.k === "lifted" && n.f?.id === self("lift")?.folk && n.n > 9) self("lift")!.have = 1; } }; } },
       { id: "plot", ready: () => this.granted.includes("lift"), make: () => { const f = v.folk.find(q => !q.home) ?? this.who()!; return { who: f?.name, folk: f?.id, title: "Somewhere to live", text: `“I've been sleeping under a duck.” Press BUILD, choose a house, and pick a good spot for ${f?.name ?? "them"}. They do the rest.`, hint: "Flat ground near the trees saves them a walk. T turns the house round.", need: 1, stars: 1, where: () => [vx, v.w.ground(vx, vz) + 8, vz + 10], check: n => { const w = self("plot"); if (w && n?.k === "ordered" && n.s?.includes("house")) w.have = 1; } }; } },
       { id: "pond", ready: () => this.granted.includes("fire"), make: () => ({ who: "THREE DUCKS", folk: -1, title: "The duck pond is dry", text: "“Quack.” (The big lake is full of fish, and fish are rude.) Pour WATER into the small sandy hollow by the village.", hint: "Hold the button down over the hollow. A bigger brush pours faster.", need: 70, tool: "water", where: () => [v.pond[0], v.pond[1] + 5, v.pond[2]], check: () => { const w = self("pond"); if (!w || v.tick % 10) return; const n = this.wetIn(v.pond[0], v.pond[1], v.pond[2], 7); if (this.pond0 < 0) this.pond0 = n; /* what the rain brings does not count */ else if (n - this.pond0 > w.have && !this.near(v.pond[0], v.pond[2], 16, 20)) this.pond0 = n - w.have; w.have = clamp(n - this.pond0, 0, 70); } }) },
@@ -110,7 +111,7 @@ export class Wishes {
       { id: "goat", ready: () => this.granted.includes("trees") || this.granted.includes("island"), make: () => { const f = this.who()!; return { who: f?.name, folk: f?.id, title: "Anyone seen my goat?", text: "“I miss my goat.” It is up on the tall rock at the back of the valley. Nobody knows how. Bring it home.", hint: "Pick the goat up with the HAND and carry it (or lob it) to the campfire.", need: 1, stars: 2, tool: "hand" as ToolId, where: () => [v.goat.x, v.goat.y + 6, v.goat.z], check: () => { const w = self("goat"); if (w && v.goat.home) w.have = 1; } }; } },
       { id: "houses", ready: () => this.granted.includes("trees"), make: () => ({ who: "THE VILLAGE", folk: -1, title: "A roof each", text: "BUILD houses until there are four with a roof on. A house is 45 wood or so, and two beds.", hint: "Short of wood? Click the logs in the top left corner, and everybody goes for wood first.", need: 4, stars: 2, where: () => null, check: () => { const w = self("houses"); if (w) w.have = Math.min(4, v.sites.filter(s => s.beds && s.once).length); } }) },
       { id: "fly", ready: () => this.stars >= 6, make: () => { const f = this.who()!; return { who: f?.name, folk: f?.id, title: "The long jump", text: `“Bet I could fly 60 paces.” Throw ${f?.name ?? "anybody"} (or anybody else) that far.`, hint: "Grab, swing the mouse, let go on the way up. The further the swing, the further they go.", need: 60, stars: 2, tool: "hand" as ToolId, check: n => { const w = self("fly"); if (w && n && n.k === "landed" && n.f && this.mine(n)) w.have = Math.max(w.have, Math.min(60, Math.round(n.n))); } }; } },
-      { id: "gold", ready: () => this.unlocked.has("gunpowder"), make: () => ({ title: "Something glitters", text: "“There's gold in that mountain, my gran said.” DIG, or blast with GUNPOWDER, until 25 lumps of it are out in the open.", hint: "Pour a heap of gunpowder against the rock, then touch it with a match from the edge.", need: 25, stars: 2, tool: "gunpowder", where: () => { const [x, z] = v.land.peak; return [x, v.w.ground(x, z) + 6, z]; }, check: () => { const w = self("gold"); if (w && v.tick % 40 === 0) { const g = this.goldOpen(); if (this.gold1 >= 0 && this.blasting()) w.have = Math.min(25, w.have + Math.max(0, g - this.gold1)); this.gold1 = g; } } }) },
+      { id: "gold", ready: () => this.unlocked.has("gunpowder"), make: () => (this.glint ??= this.vein(), { title: "Something glitters", text: "“There's gold in that mountain, my gran said.” And there it is, shining in the rock. DIG it out, or blast it with GUNPOWDER: fifteen lumps.", hint: "It is right under the arrow. DIG takes it straight to the village. Or pour a heap of gunpowder on it, and touch that with a match.", need: 15, stars: 2, tool: "dig", where: () => { const [x, z] = this.glint ?? this.vein(); return [x + 0.5, v.w.ground(x, z) + 4, z + 0.5]; }, check: n => { const w = self("gold"); if (n && n.k === "golddug" && w) { w.have = Math.min(15, w.have + n.n); return; } if (w && v.tick % 40 === 0) { const g = this.goldOpen(); if (this.gold1 >= 0 && this.blasting()) w.have = Math.min(15, w.have + Math.max(0, g - this.gold1)); this.gold1 = g; } } }) },
       { id: "bounce", ready: () => this.unlocked.has("moss"), make: () => ({ title: "Boing", text: "“What does that green stuff do?” Paint a patch of SPRINGMOSS and drop people on it. Five good bounces.", hint: "The higher you let go, the higher they bounce. Every bounce counts.", need: 5, stars: 2, tool: "moss", check: on("bounce") }) },
       { id: "breakfast", ready: () => this.unlocked.has("honey"), make: () => ({ title: "Breakfast", text: "“Honey. HONEY. Is that too much to ask?” Spill some HONEY where they walk, and let three of them find it.", hint: "Around the campfire is a good place. A little goes a long way.", need: 3, tool: "honey", check: on("honey") }) },
       { id: "wheat", ready: () => v.sites.some(s => s.kind === "farm" && s.once) && this.unlocked.has("rain"), make: () => ({ title: "Rain, please", text: "“The wheat's gone thirsty.” Send a RAIN cloud over the field, and see 30 stalks ripen.", hint: "Rain and wet ground ripen wheat three times as fast.", need: 30, tool: "rain", where: () => { const s = v.sites.find(q => q.kind === "farm" && q.once); return s ? [s.x + s.w / 2, s.y + 7, s.z + s.d / 2] : null; }, check: on("wheat") }) },
@@ -142,13 +143,23 @@ export class Wishes {
     void vx; void vz;
     return L;
   }
+  /* a seam of it, near enough to the top to see, on the side that faces the village (but not where the hill keeps its lava) */
+  glint: [number, number] | null = null;
+  private vein(): [number, number] {
+    const v = this.v, w = v.w, [px, pz] = v.land.peak, [vx, vz] = v.land.village, a = Math.atan2(vx - px, vz - pz); let best = -1e9, X = px, Z = pz;
+    for (let k = 0; k < 260; k++) { const o = (0.55 + Math.random() * 0.7) * (k & 1 ? -1 : 1), r = 6 + Math.random() * 20, x = Math.round(px + Math.sin(a + o) * r), z = Math.round(pz + Math.cos(a + o) * r); if (x < 5 || z < 5 || x > W - 6 || z > D - 6) continue; const y = w.ground(x, z); if (w.get(x, y, z) !== M.STONE || y < 24) continue; const s = -Math.abs(y - 36) - Math.abs(o) * 6 + Math.random() * 4; if (s > best) { best = s; X = x; Z = z; } }
+    const y0 = w.ground(X, Z); for (let y = -5; y <= 3; y++) for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) { const c = w.get(X + x, y0 + y, Z + z); if (Math.hypot(x, (y + 1) * 0.8, z) < 2.9 && (c === M.STONE || c === M.ORE || c === M.COAL) && Math.random() < 0.85) w.set(X + x, y0 + y, Z + z, M.GOLD); }
+    this.gold1 = -1; return (this.glint = [X, Z]);
+  }
   private gold0 = 0; private pond0 = -1;
   private blasting() { const t = this.v.tick - TPS * 25; return this.acts.some(a => a.t >= t && /dig|match|gunpowder|lightning|meteor|nuke|thermite|acid|popseed|gas|lava/.test(a.k)); }
   /* the wishes hold on to all sorts of things, so what is kept is only which they were, and how far along */
-  keep() { return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record,
+  keep() { return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, glint: this.glint, yearNo: this.yearNo, again: this.nowKind,
     open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
   restore(d: ReturnType<Wishes["keep"]>) {
-    const { open, ...rest } = d; Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.gusty = false; this.v.vent = null;
+    const { open, ...rest } = d; Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.gusty = false; this.v.vent = null; this.v.giant = null; this.nowKind = -1; this.v.clouds = this.v.clouds.filter(c => c.kind !== "storm"); this.v.meteors.length = 0;
+    /* going away in the middle of it does not make it go away: it starts again from the beginning */
+    if (this.again >= 0) this.troubleT = TPS * 5;
     for (const o of open) { const m = this.makers.find(q => q.id === o.id); if (!m) continue; const f = this.v.folk.find(q => q.id === o.folk) ?? (o.folk === -1 ? undefined : this.who()); if (o.id === "goat" && this.v.goat.home) continue; this.add({ ...m.make(), who: o.who, text: o.text, have: o.have, folk: o.folk }, o.id, f); const w = this.open[this.open.length - 1]; w.born = o.born; if (f && o.folk !== -1) { w.folk = f.id; w.who = f.name; } }
     this.bag.length = 0;
   }
@@ -172,6 +183,8 @@ export class Wishes {
       }
       if (n.k === "landed" && n.f && n.n >= 12 && this.mine(n)) { this.bag.push({ k: "paces", s: n.n > this.record ? "record" : "", n: Math.round(n.n), x: n.x, y: n.y + 5, z: n.z }); this.record = Math.max(this.record, n.n); }
       if (n.k === "death" && v.winter > 0.4) this.winterDeaths++;
+      if (n.k === "built" && n.s && n.s !== "lamp") this.tale(n.s === "duck" ? "THE GOLDEN DUCK is finished" : n.s === "farm" ? "a new wheat field" : n.s.includes("house") ? "another roof is on" : `the ${n.s === "tower" ? "watchtower" : n.s === "mill" ? "windmill" : n.s} is finished`, "good");
+      if (n.k === "idea" && n.f) this.tale(`${n.f.name} thought of ${n.s === "watch" ? "the watchtower" : n.s}`, "idea"); if (n.k === "death" && n.f) this.tale(`goodbye, ${n.f.name}`, "bad"); if (n.k === "goat") this.tale("the goat came home", "good");
       if (n.k === "built" && n.s === "duck" && !this.won) { this.won = true; this.bag.push({ k: "win", s: "" }); }
     }
     v.notes.length = 0;
@@ -193,60 +206,95 @@ export class Wishes {
       if (m) { const q = m.make(), f = q.folk === -1 ? undefined : v.folk.find(p => p.id === q.folk) ?? this.who(); this.add(q.folk === -1 ? { ...q } : { ...q, who: f?.name, folk: f?.id }, m.id, f); }
       this.cool = TPS * (this.stars < 4 ? 1 : 5);
     }
+    if (this.ending) this.ending();
     if (!this.sandbox) this.trouble();
     let l = 0; for (const [n] of Wishes.LEVELS) if (v.folk.length >= n) l++;
-    if (l > this.level) { this.level = l; if (l > 2) { this.bag.push({ k: "level", s: this.rank }); this.star(1); } }
+    if (l > this.level) { this.level = l; if (l > 2) { this.bag.push({ k: "level", s: this.rank }); this.star(1); this.tale(`this is ${this.rank} now`, "good"); } }
+    const yr = Math.floor(v.year / YEAR); if (yr > this.yearNo) { this.yearNo = yr; if (!this.sandbox) this.bag.push({ k: "year", s: String(yr) }); }
     if (v.ideas.has("rockets") && v.hour > 0.8 && v.hour < 0.86 && v.tick % 200 === 0 && v.folk.length) { const [x, z] = v.land.village; v.rocket(x + rnd(-12, 12), z + rnd(-14, 4)); }
   }
 
   /* ---- trouble ---- */
   /* everybody is delighted, or nobody is */
   private party() { const v = this.v, [vx, vz] = v.land.village; for (const f of v.folk) if (f.mode === "ground" && !f.inside && !f.burning) { v.drop(f); f.job = "cheer"; f.joy = 100; v.say(f, "saved", true); } for (let k = 0; k < 5; k++) v.rocket(clamp(vx + (k - 2) * 9, 4, W - 4), clamp(vz - 6 + (k % 2) * 14, 4, D - 4), true); v.cue("fanfare", vx, v.w.ground(vx, vz) + 12, vz, 2); }
-  private houses() { return this.v.sites.filter(s => s.beds && s.once && s.built > s.cells.length * 0.7).length; }
-  /* three stars for seeing it off, one if it cost a house, none for looking the other way */
-  private over(w: Wish, h0: number, t0: number, ...with_: string[]) {
-    if (w.have >= w.need) return; const acted = this.acts.some(a => a.t > t0 && (!with_.length || with_.includes(a.k))), lost = Math.max(0, h0 - this.houses());
-    this.judge(w, !acted ? 0 : lost ? 1 : 3, !acted ? "Nobody lifted a finger" : lost ? `It cost ${lost === 1 ? "a house" : lost + " houses"}, but the rest still stand` : "Not a straw out of place");
+  private houses() { return this.v.sites.filter(s => s.beds && s.once && s.built >= s.cells.length * 0.55).length; }
+  /* one rule for all of them, and it is on the card while it lasts: three stars, and one off for every house that goes. three houses gone is a disaster, whoever was trying */
+  private tally(h0: number, d0: number) { const lost = Math.max(0, h0 - this.houses()), dead = Math.max(0, this.v.deaths - d0), l = [lost ? (lost === 1 ? "a house" : lost + " houses") : "", dead ? (dead === 1 ? "one of them" : dead + " people") : ""].filter(Boolean).join(" and "); return { lost, dead, list: l, stars: lost > 2 ? 0 : Math.max(1, 3 - lost - (dead ? 1 : 0)) }; }
+  private sofar(w: Wish, h0: number, d0: number, most = 3, more = "") { if (this.v.tick % 10 || this.ending) return; const t = this.tally(h0, d0); w.stars = Math.min(most, t.stars); w.status = (t.list ? `Lost so far: ${t.list}.` : "Nothing lost so far.") + (more ? " " + more : ""); }
+  private ending: (() => void) | null = null; private endT = 0;
+  private over(w: Wish, h0: number, d0: number, t0: number, with_: string[], good = "Not a straw out of place", most = 3) {
+    if (w.done || w.have >= w.need && w.verdict || this.ending && this.v.tick % 15) return;
+    /* it isn't over while something is still burning: what is counted is what is left when the smoke clears */
+    this.endT ||= this.v.tick; if (this.v.sites.some(s => s.beds && s.alarm) && this.v.tick - this.endT < TPS * 40) { this.ending = () => this.over(w, h0, d0, t0, with_, good, most); if (this.v.tick % 15 === 0 || !w.status?.includes("smoke")) { const t = this.tally(h0, d0); w.stars = Math.min(most, t.stars); w.status = `It is over, but there are still fires. ${t.list ? `Lost so far: ${t.list}.` : "Put them out!"} Waiting for the smoke to clear.`; } return; }
+    this.ending = null; this.endT = 0; const acted = this.acts.some(a => a.t > t0 && with_.includes(a.k)), t = this.tally(h0, d0);
+    if (!acted) { if (t.list) this.judge(w, 0, `Nobody lifted a finger. It cost ${t.list}`); else { w.luck = true; this.judge(w, 0, "It missed. That was luck, not judgement"); } }
+    else if (!t.stars) this.judge(w, 0, `You tried. It cost ${t.list} all the same`);
+    else this.judge(w, Math.min(most, t.stars), t.list ? `It cost ${t.list}, but the rest still stand` : good);
   }
   private judge(w: Wish, stars: number, verdict: string) {
-    const v = this.v; w.stars = stars; w.have = w.need; w.verdict = verdict; w.failed = stars === 0; this.bag.push({ k: "verdict", s: verdict, n: stars });
-    if (stars > 1) this.party(); else if (!stars) { const l = v.folk.filter(f => f.mode === "ground" && !f.dead); for (const f of v.folk) f.joy = Math.max(0, f.joy - 40); if (l.length > 4) v.leave(pick(l)); }
+    const v = this.v; w.stars = stars; w.have = w.need; w.verdict = verdict; w.status = undefined; w.failed = stars === 0 && !w.luck; this.nowKind = -1; this.bag.push({ k: "verdict", s: verdict, n: w.luck ? -1 : stars }); this.tale(`${w.title}: ${verdict[0].toLowerCase() + verdict.slice(1)}`, stars > 1 ? "good" : stars ? "plain" : "bad"); if (stars) this.seenOff++;
+    if (stars > 1) this.party(); else if (w.failed) { const l = v.folk.filter(f => f.mode === "ground" && !f.dead); for (const f of v.folk) f.joy = Math.max(0, f.joy - 40); if (l.length > 4) v.leave(pick(l)); }
+    /* time to put things right before the next one */
+    this.troubleT = Math.max(this.troubleT, TPS * 60 * (stars > 1 ? 4.5 : 5.5));
+  }
+  /* what will go in the book about all this */
+  story: { y: number; se: string; s: string; k: string }[] = []; seenOff = 0; private nowKind = -1; private again = -1; private waited = 0; private yearNo = 0;
+  tale(s: string, k = "plain") { const v = this.v; this.story.push({ y: Math.floor(v.year / YEAR) + 1, se: v.season, s, k }); if (this.story.length > 90) this.story.shift(); }
+  /* how much of a windbreak there is round the fire: in how many of sixteen directions something three high stands in the way */
+  shelter() { const v = this.v, h = v.hearth(); let n = 0; for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283; for (let r = 4.2; r < 14; r += 0.8) { const x = Math.floor(h.x + 3.5 + Math.cos(a) * r), z = Math.floor(h.z + 3.5 + Math.sin(a) * r); let c = 0; for (let y = 1; y <= 4; y++) if (FLOOR[v.w.get(x, h.y + y, z)]) c++; if (c >= 3) { n++; break; } } } return n; }
+  private brew() {
+    const v = this.v, [vx, vz] = v.land.village, far = this.acts.filter(a => a.k === "hand").at(-1), a0 = far ? Math.atan2(far.z - vz, far.x - vx) + 1.6 + Math.random() * 1.6 : 0.5; let x = vx, z = vz; for (let r = 20; r < 62; r += 2) { const X = vx + Math.cos(a0) * r, Z = vz + Math.sin(a0) * r; if (X < 14 || Z < 14 || X > W - 14 || Z > D - 14) break; x = X; z = Z; }
+    v.cloud(x, z, "storm", TPS * 90); const c = v.clouds[v.clouds.length - 1]; c.dx = (vx - c.x) / 620; c.dz = (vz - c.z) / 620; return c;
   }
   private trouble() {
-    const v = this.v;
+    const v = this.v, [vx, vz] = v.land.village;
     if (this.open.some(w => w.trouble)) return;
-    const wid = "winter" + Math.floor(v.year / (TPS * 840));
+    const wid = "winter" + Math.floor(v.year / YEAR), d0 = v.deaths;
     if (v.season === "winter" && v.winter > 0.9 && v.seasonLeft > 100 && !this.granted.includes(wid)) {
-      const d0 = this.winterDeaths, t0 = v.tick, need = 60; let lit = 0, gust = TPS * 12;
-      this.add({ who: "TROUBLE", folk: -1, title: "A hard frost", text: "The wind keeps blowing the campfire out, and people freeze without it. Keep it burning, for a minute all told, before the thaw.", hint: "Touch the logs with a MATCH each time it goes out. Stone or wood walls make no difference: this wind means it.", stars: 3, need, trouble: true, tool: "match", where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 6, h.z + 3.5]; }, frame: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 2, h.z + 3.5, 48, 0.75]; },
-        check: () => {
-          const w = this.open.find(q => q.id === wid); if (!w || w.done) return; const h = v.hearth(); v.gusty = true;
-          if (h.lit) { lit++; if (--gust <= 0) { gust = TPS * (11 + irnd(8)); h.lit = 0; for (let y = 1; y < 4; y++) for (let z = 1; z < 6; z++) for (let x = 1; x < 6; x++) if (v.w.get(h.x + x, h.y + y, h.z + z) === M.FIRE) v.w.set(h.x + x, h.y + y, h.z + z, 0); v.cue("whoosh", h.x + 3, h.y + 4, h.z + 3); v.cue("steam", h.x + 3, h.y + 2, h.z + 3); v.tell("the wind has blown the campfire out!", "bad"); } }
-          w.have = Math.min(need, Math.floor(lit / TPS));
-          if (w.have >= need || v.season !== "winter") { v.gusty = false; const k = w.have / need, acted = this.near(h.x + 3, h.z + 3, 16, (v.tick - t0) / TPS, "match", "lava", "lightning"); const dead = this.winterDeaths - d0, st = !acted ? 0 : dead ? 1 : k >= 1 ? 3 : k > 0.5 ? 2 : 1; w.have = Math.min(w.have, need - 1); this.judge(w, st, !acted ? "The fire went out, and nobody came" : dead ? `${dead} froze, but the rest are warm` : k >= 1 ? "Everybody is warm" : "Spring came just in time"); }
+      const t0 = v.tick, need = 60, half = 9; let lit = 0, gust = TPS * 12, last = v.hearth().lit > 0;
+      this.add({ who: "TROUBLE", folk: -1, title: "A hard frost", text: "A wind is getting up, and it blows the campfire out. People freeze without it. Keep it burning for a minute before the thaw.", hint: "A MATCH lights it again. Better: put WOOD or STONE walls three high around it, and the wind can't get in. Houses close by count.", stars: 3, need, trouble: true, tool: "match", where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 6, h.z + 3.5]; }, frame: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 2, h.z + 3.5, 48, 0.75]; },
+        check: n => {
+          const w = this.open.find(q => q.id === wid); if (n || !w || w.done) return; const h = v.hearth(), calm = v.tick % 15 === 0 ? (this.calm = this.shelter()) : this.calm; v.gusty = calm < half;
+          if (h.lit) { lit++; if (!last) this.act("match", h.x + 3, h.z + 3); if (calm < half && --gust <= 0) { gust = TPS * (15 + irnd(9)); h.lit = 0; for (let y = 1; y < 4; y++) for (let z = 1; z < 6; z++) for (let x = 1; x < 6; x++) if (v.w.get(h.x + x, h.y + y, h.z + z) === M.FIRE) v.w.set(h.x + x, h.y + y, h.z + z, 0); v.cue("whoosh", h.x + 3, h.y + 4, h.z + 3); v.cue("steam", h.x + 3, h.y + 2, h.z + 3); v.tell("the wind has blown the campfire out!", "bad"); } }
+          last = h.lit > 0; w.have = Math.min(need, Math.floor(lit / TPS)); const dead = v.deaths - d0, k = w.have / need, st = Math.max(k > 0.25 ? 1 : 0, (k >= 1 ? 3 : k >= 0.6 ? 2 : k > 0.25 ? 1 : 0) - (dead ? 1 : 0));
+          w.stars = dead ? 2 : 3; w.status = calm >= half ? "Out of the wind. It will stay lit now." : `Windbreak: ${calm} of ${half} parts. ${h.lit ? "" : "THE FIRE IS OUT."}`;
+          if (w.have >= need || v.season !== "winter") { v.gusty = false; const acted = this.near(h.x + 3, h.z + 3, 18, (v.tick - t0) / TPS, "match", "lava", "lightning", "wood", "stone", "glass", "ice", "snow", "build", "sand"); this.judge(w, acted ? st : 0, !acted ? "The fire went out, and nobody came" : !st ? "The fire was out nearly all winter" : dead ? `${dead === 1 ? "One" : dead} of them froze, but the rest are warm` : k >= 1 ? "Everybody is warm" : "Spring came just in time"); }
         } }, wid);
       return;
     }
     if (--this.troubleT > 0 || v.folk.length < 5 || v.season === "winter") return;
-    const early = v.ideas.has("watch"), h0 = this.houses(), kind = this.troubles++ % 3;
+    /* not while they are still picking up the pieces of the last one */
+    if (this.again < 0 && v.sites.filter(s => s.ruin).length > 1 && this.waited < TPS * 200) { this.troubleT = TPS * 10; this.waited += TPS * 10; return; }
+    const early = v.sites.some(s => s.kind === "tower" && s.once) || v.ideas.has("watch"), h0 = this.houses(), kind = this.again >= 0 ? this.again : (this.troubles + (this.troubles++ >> 2)) % 4; this.again = -1; this.waited = 0; this.nowKind = kind;
     this.troubleT = TPS * 60 * 4; v.note("disaster");
-    const warn = TPS * (early ? 50 : 28), t0 = v.tick; v.cue("bell", v.hearth().x, v.hearth().y, v.hearth().z, early ? 1 : 0);
-    if (kind === 0) {
+    const warn = TPS * (early ? 50 : 28), t0 = v.tick, find = (id: string) => { const w = this.open.find(q => q.id === id); return w && !w.done ? w : null; }; v.cue("bell", v.hearth().x, v.hearth().y, v.hearth().z, early ? 1 : 0);
+    if (kind === 3) {
       /* the hill */
-      const [px, pz] = v.land.peak, [vx, vz] = v.land.village, a = Math.atan2(vx - px, vz - pz); let x = px, z = pz;
+      const [px, pz] = v.land.peak, a = Math.atan2(vx - px, vz - pz); let x = px, z = pz;
       for (let r = 10; r < 30; r++) { const X = Math.round(px + Math.sin(a) * r), Z = Math.round(pz + Math.cos(a) * r); if (v.w.ground(X, Z) < 36) break; x = X; z = Z; }
-      const last = warn + TPS * 46; v.vent = { x: x + 0.5, y: v.w.ground(x, z) + 1, z: z + 0.5, t: last, warn };
-      this.add({ who: "TROUBLE", folk: -1, title: "The hill is grumbling", text: "Lava is coming out of the mountain, on the village side. Turn it aside with a wall or a ditch, or meet it with water. Don't lose a house.", hint: "Water turns lava to stone, and that stone makes a fine wall. RAIN works. So does digging a trench.", stars: 3, need: 100, trouble: true, tool: "water", where: () => [x, v.w.ground(x, z) + 7, z], frame: () => [(x * 2 + vx) / 3, 30, (z * 2 + vz) / 3, 104, 0.6],
-        check: () => { const w = this.open.find(q => q.id === "lava"); if (!w || w.done) return; const gone = (v.tick - t0) / (last + TPS * 12); w.have = Math.min(99, Math.round(gone * 100)); if (gone >= 1) this.over(w, h0, t0, ...WET); } }, "lava");
+      const last = warn + TPS * 46; v.vent = { x: x + 0.5, y: v.w.ground(x, z) + 1, z: z + 0.5, t: last, warn }; v.flow = [x, z];
+      this.add({ who: "TROUBLE", folk: -1, title: "The hill is grumbling", text: "Lava is coming out of the mountain, on the village side. Turn it aside with a wall or a ditch, meet it with water, or put a cork in it: bury the hole in STONE.", hint: "Water and RAIN turn lava to stone, and that stone makes a fine wall. Work at the arrow, where it comes out.", stars: 3, need: 100, trouble: true, tool: "water", where: () => [x, v.w.ground(x, z) + 7, z], frame: () => [(x * 2 + vx) / 3, 30, (z * 2 + vz) / 3, 104, 0.6],
+        check: n => { const w = find("lava"); if (!w) return; if (n) { if (n.k === "corked") this.over(w, h0, d0, t0, WET, "Corked! It never got out"); return; } const gone = (v.tick - t0) / (last + TPS * 12); w.have = Math.min(99, Math.round(gone * 100)); this.sofar(w, h0, d0, 3, v.vent && v.vent.warn <= 0 && v.cork > 0.12 ? `The hole is ${Math.min(99, Math.round(v.cork * 100))}% stopped up.` : v.vent && v.vent.warn > 0 ? "It has not come out yet." : ""); if (gone >= 1) this.over(w, h0, d0, t0, WET); } }, "lava");
+    } else if (kind === 2) {
+      let next = 0; this.brew();
+      this.add({ who: "TROUBLE", folk: -1, title: "A thunderstorm", text: "It is making for the village, and thatch burns. Grab the CLOUD with the HAND and throw it off the edge of the valley. It will be back, twice.", hint: "Drag it all the way to the edge and let go. WATER or RAIN puts out what it lights.", stars: 3, need: 3, trouble: true, tool: "hand", where: () => { const s = v.clouds.find(q => q.kind === "storm"); return s ? [s.x, s.y - 2, s.z] : null; }, frame: () => { const s = v.clouds.find(q => q.kind === "storm"); return s ? [(s.x + vx) / 2, 42, (s.z + vz) / 2, 150, 0.6] : null; },
+        check: n => {
+          const w = find("storm"); if (!w) return; if (n) { if (n.k === "blown") { if (w.have + 1 >= w.need) this.over(w, h0, d0, t0, ["hand", ...WET], "Three times thrown out, and it has got the message"); else { w.have++; next = v.tick + TPS * 5; v.tell(w.have === 1 ? "gone! no, wait, it's coming back" : "once more!", "good"); } } return; }
+          if (next && v.tick >= next) { next = 0; this.brew(); } this.sofar(w, h0, d0, 3, next ? "It is coming round again." : "");
+          if (!next && !v.clouds.some(c => c.kind === "storm") || v.tick - t0 > TPS * 125) { for (const c of v.clouds) if (c.kind === "storm") c.t = Math.min(c.t, 60); this.over(w, h0, d0, t0, ["hand", ...WET], "It has rained itself out"); }
+        } }, "storm");
     } else if (kind === 1) {
-      const [vx, vz] = v.land.village; v.cloud(clamp(vx + (vx < W / 2 ? 58 : -58), 8, W - 8), clamp(vz + 30, 8, D - 8), "storm", warn + TPS * 40);
-      const c = v.clouds[v.clouds.length - 1]; c.dx = (vx - c.x) / 700; c.dz = (vz - c.z) / 700;
-      this.add({ who: "TROUBLE", folk: -1, title: "A thunderstorm", text: "It is making for the village, and thatch burns. Get hold of the CLOUD with the HAND, and shove it away over the hills.", hint: "It keeps coming back, so keep shoving. WATER or RAIN puts out what it lights.", stars: 3, need: 100, trouble: true, tool: "hand", where: () => { const s = v.clouds.find(q => q.kind === "storm"); return s ? [s.x, s.y - 2, s.z] : null; }, frame: () => { const s = v.clouds.find(q => q.kind === "storm"); return s ? [(s.x + vx) / 2, 42, (s.z + vz) / 2, 150, 0.6] : null; },
-        check: () => { const w = this.open.find(q => q.id === "storm"); if (!w || w.done) return; const gone = (v.tick - t0) / (warn + TPS * 42), burning = v.sites.some(s => s.alarm); w.have = Math.min(99, Math.round(gone * 90)); if (gone >= 1 && (!burning || gone > 1.1)) this.over(w, h0, t0, "hand", ...WET); } }, "storm");
+      const g = v.hatch(); let boo = 0;
+      this.add({ who: "TROUBLE", folk: -1, title: "A very large duck", text: "It wants a nest, and it likes the look of the roofs. Ducks will do anything for SEEDS: lay a trail, and feed it up well away from the village.", hint: "It goes for whatever seeds are nearest. Pour a good heap. Bangs and FIREWORKS send it packing for a while.", stars: 3, need: g.need, trouble: true, tool: "seed", where: () => v.giant ? [v.giant.x, v.giant.y + 19, v.giant.z] : null, frame: () => v.giant ? [(v.giant.x * 2 + vx) / 3, 26, (v.giant.z * 2 + vz) / 3, 96, 0.5] : null,
+        check: n => {
+          const w = find("giant"); if (!w) return; const A = ["seed", "firework", "gunpowder", "match", "lightning", "meteor", "popseed", "thermite"]; if (n) { if (n.k === "egg") this.over(w, h0, d0, t0, A, "Full to the beak, and it paid in gold"); else if (n.k === "shooed" && ++boo >= 5) { if (v.giant) v.giant.fly = 1; this.over(w, h0, d0, t0, A, "It has had enough of you", 2); } return; }
+          const q = v.giant; if (q) { w.have = Math.min(w.need - 1, q.fed); this.sofar(w, h0, d0, 3, q.scared ? "It has taken fright." : q.seed ? "It has seen the seeds." : "It is making for a roof."); } if (!q || v.tick - t0 > TPS * 150) { if (q) q.fly = 1; this.over(w, h0, d0, t0, A, "It got bored and flew away", 2); }
+        } }, "giant");
     } else {
-      const [vx, vz] = v.land.village; let n = 0; const N = 6;
+      let n = 0, hit = 0; const N = 6;
       this.add({ who: "TROUBLE", folk: -1, title: "Falling stars", text: "They are coming down on the village! Swat them out of the sky: click on a falling star with the HAND before it lands. Four will do.", hint: "Look towards the hills: they come in slowly. A red ring shows where each one will land.", stars: 3, need: 4, trouble: true, tool: "hand", where: () => { const m = v.meteors.find(q => !q.hit); return m ? [m.x, m.y + 3, m.z] : null; }, frame: () => [vx, 28, vz, 118, 0.6],
-        check: (q) => { const w = this.open.find(o => o.id === "stars"); if (!w || w.done) return; if (q?.k === "swat") { if (w.have < 3) w.have++; else this.judge(w, this.houses() < h0 ? 2 : 3, this.houses() < h0 ? "Four swatted. One of them got a roof" : "Four out of the sky, and nobody singed"); return; } if (q) return; const k = Math.floor((v.tick - t0 - warn * 0.6) / (TPS * 8)); if (k >= 0 && n < N && k >= n) { n++; const a = Math.random() * 6.28, r = 6 + Math.random() * 24; v.star(clamp(vx + Math.cos(a) * r, 8, W - 9), clamp(vz + Math.sin(a) * r, 8, D - 9), 3.4); } if (n >= N && !v.meteors.length && w.have < 4) this.judge(w, w.have ? 1 : 0, w.have ? `${w.have} swatted, and the rest landed` : "They all came down"); } }, "stars");
+        check: q => { const w = find("stars"); if (!w) return; if (q) { if (q.k === "swat") { hit++; if (hit < 4) w.have = hit; else this.over(w, h0, d0, t0, ["hand"], "Four out of the sky, and nobody singed"); } return; } this.sofar(w, h0, d0, 3, n ? `${N - n} still to come.` : "The first is on its way."); const k = Math.floor((v.tick - t0 - warn * 0.6) / (TPS * 8)); if (k >= 0 && n < N && k >= n) { n++; const a = Math.random() * 6.28, r = 6 + Math.random() * 24; v.star(clamp(vx + Math.cos(a) * r, 8, W - 9), clamp(vz + Math.sin(a) * r, 8, D - 9), 2.5); } if (n >= N && !v.meteors.length) this.over(w, h0, d0, t0, hit ? ["hand"] : [], `${hit} swatted, and the rest missed the roofs`, 2); } }, "stars");
     }
   }
+  private calm = 0;
 }

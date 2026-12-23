@@ -50,7 +50,9 @@ void main(){
   vAO = vec4(mod(a1.x,4.), mod(floor(a1.x/4.),4.), mod(floor(a1.x/16.),4.), floor(a1.x/64.))/3.;
   vMat=a0.z; vSky=a1.z/255.; vX=a1.w;
   float sh = a0.w;
-  vec4 pal = texelFetch(uPal, ivec2(int(mod(sh,4.)), int(a0.z)), 0);
+  /* flowers grow in drifts, all of a colour, and not as confetti */
+  float pk = abs(a0.z-${M.FLOWER}.)<.5 ? floor(min(3.99, hash2(floor(cell.xz/11.+vnoise(cell.xz*.13)*1.4))*4.)) : mod(sh,4.);
+  vec4 pal = texelFetch(uPal, ivec2(int(pk), int(a0.z)), 0);
   vCol = pal.rgb*(.93+.14*fract(sh*.137));
   vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;
   /* the big slow patches in the colour of the ground, the bands in the rock, and how soon snow settles here */
@@ -79,6 +81,8 @@ void main(){
     float hide = smoothstep(.34,.2,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
     if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide*.95 > d) discard; }
   }
+  /* and whatever is right up against the eye is not worth looking at */
+  { float e = length(vP-uEye); if (e < 15.) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (smoothstep(15.,8.,e) > d) discard; } }
   float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
   ao = 1.-(1.-ao)*.74;
   vec3 c = vCol;
@@ -87,6 +91,8 @@ void main(){
   vec2 g = vUV*4.; float w = max(fwidth(g.x),fwidth(g.y));
   float px = (hash3(vec3(floor(g), dot(vCell,vec3(1.,57.,113.))+vN.x*3.+vN.y*5.))-.5)*smoothstep(1.1,.35,w);
   c *= 1.+px*.16;
+  /* and closer still, finer ones */
+  float w8 = w*2.5, fine = smoothstep(1.1,.3,w8); if (fine>.0) c *= 1.+(hash3(vec3(floor(vUV*10.), dot(vCell,vec3(13.,41.,7.))+vN.x*3.+vN.z*5.))-.5)*.15*fine;
   /* the big slow patches in the colour of the ground, and the bands in the rock */
   float land = vLand.x;
   if (IS(${M.TURF}.)||IS(${M.TUFT}.)) {
@@ -103,10 +109,18 @@ void main(){
     c *= .86 + .3*smoothstep(.0,.12,b)*smoothstep(1.,.45,b);
     c = mix(c, c*vec3(1.16,.98,.9), step(.62,fract(vLand.z))*.7);
     if (top && !IS(${M.DIRT}.)) c *= 1.13;
+    /* cracks */
+    float ck = abs(vnoise((vP.xz+vP.yx*.7)*.9)-.5); c *= 1.-.30*smoothstep(.035,.0,ck)*smoothstep(.9,.3,w*.6);
   } else if (IS(${M.ORE}.)) { c = mix(vec3(.17,.13,.2), c*1.1, step(.42,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.)))))); }
   else if (IS(${M.GOLD}.)) { float gl = step(.93,hash3(vec3(floor(g),floor(uTime*2.+hash3(vCell)*20.)))); c = c*1.08+gl*.9; }
   else if (IS(${M.COAL}.)) { c += .05*step(.86,hash3(vec3(floor(g),dot(vCell,vec3(3.,5.,7.))))); }
   else if (IS(${M.PLANK}.)||IS(${M.WOOD}.)) { c *= .9+.16*step(.25,fract(vUV.y*2.+vCell.y*.5))*step(.1,fract(vUV.y*2.)); }
+  else if (IS(${M.THATCH}.)) {
+    /* straw: strands down the slope, and a dark lip under each layer */
+    float st = hash2(vec2(floor((vUV.x+vCell.x+vCell.z)*7.), vCell.y)); c *= 1.+(st-.5)*.34*smoothstep(1.4,.5,w*1.7);
+    c *= top ? .97+.09*step(.2,vUV.y) : .80+.24*smoothstep(.0,.35,vUV.y);
+  }
+  else if (IS(${M.PLASTER}.)) { c *= .965+.05*vnoise((vP.xz+vP.yy)*1.7); }
   else if (IS(${M.BRICK}.)||IS(${M.TILE}.)) {
     vec2 q = vec2(vUV.x+(vCell.x+vCell.z)*1. + mod(vCell.y,2.)*.5, vUV.y);
     c *= (fract(q.y)<.14||fract(q.x*1.)<.1) ? .78 : 1.04;
@@ -122,11 +136,15 @@ void main(){
   }
   if (uWet>0. && vSky>.5 && top) c *= 1.-uWet*.22;
   vec3 l = lit(c, vP, vN, ao, IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);
-  if (IS(${M.FIRE}.)) { float h = clamp((vP.y-vCell.y)*.8,0.,1.); l = mix(vec3(2.6,1.55,.42), vec3(2.2,.42,.06), h)*1.15; }
+  if (IS(${M.FIRE}.)) { float h = clamp((vP.y-vCell.y)*.8,0.,1.); l = mix(vec3(2.1,1.12,.26), vec3(1.75,.30,.04), h); }
   else if (IS(${M.LAVA}.)) {
-    vec2 q = floor((vP.xz+vP.y*.7)*3.)/3.;
-    float n = fbm(q*.45+vec2(uTime*.13,-uTime*.09)), n2 = vnoise(q*1.3-uTime*.25);
-    l = mix(vec3(.42,.05,.02), vec3(2.7,.72,.08), smoothstep(.3,.62,n+n2*.16)); l += vec3(1.2,.8,.2)*smoothstep(.66,.75,n+n2*.12);
+    /* one skin over all of it, whatever steps it runs down: dark plates that drift, and the light in the cracks between them */
+    vec2 q = floor((vP.xz+vec2(vP.y*.9,vP.y*.6))*4.)/4.; vec2 wv = vec2(vnoise(q*.21+uTime*.05), vnoise(q*.21-uTime*.04+9.))*1.2;
+    float a = vnoise(q*.17+wv+vec2(uTime*.07,-uTime*.05)), b = vnoise(q*.41-wv*.5+uTime*.06), vein = abs(a*.68+b*.32-.5)*2.6;
+    float hot = 1.-smoothstep(.0,.42,vein);
+    l = mix(vec3(.78,.095,.014), vec3(1.75,.40,.035), hot); l += vec3(.6,.42,.08)*smoothstep(.70,1.,hot);
+    l = mix(l, vec3(.27,.045,.03), smoothstep(.55,.95,vein)*.8);
+    l *= top ? 1. : .78;
   }
   else if (IS(${M.EMBER}.)) { float p = .55+.45*sin(uTime*3.+hash3(vCell)*30.); l += c*1.5*p; }
   else if (IS(${M.MOLTEN}.)) l += c*1.3;

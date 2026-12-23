@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { TPS, Valley } from "../src/game/valley.ts";
 import { DISCOVERIES, UNLOCKS, Wishes } from "../src/game/wishes.ts";
 import { pack, unpack } from "../src/save.ts";
+import { PER } from "../src/game/plans.ts";
 import { M } from "../src/sim/mats.ts";
 const light = (v: Valley) => { const h = v.hearth(); v.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); };
 const run = (v: Valley, w: Wishes | null, s: number) => { for (let k = 0; k < s * TPS; k++) { v.step(); v.w.events.length = 0; v.cues.length = 0; if (w) w.step(); else v.notes.length = 0; } };
@@ -34,9 +35,14 @@ test("an order is checked, paid for and built", () => {
   /* knocked flat, it is a ruin: nobody lives there, and it has to be built all over again */
   for (const i of s.cells) if (v.w.m[i] !== M.EMPTY) v.w.clear(i); run(v, null, 12); assert.equal(s.once, false); assert.ok(!v.folk.some(f => f.home === s));
 });
-test("everybody goes for stone when told to", () => { const dig = (first: "stone" | null) => { const v = new Valley(9); light(v); v.stock.food = 200; v.stock.stone = 0; v.first = first; run(v, null, 120); return v.stock.stone; }; const a = dig("stone"), b = dig(null); assert.ok(a > b + 8, `told: ${a}, not told: ${b}`); });
+test("everybody goes for stone when told to", () => { const dig = (first: "stone" | null) => { const v = new Valley(9); light(v); v.stock.food = 200; v.stock.stone = 0; if (first) v.wants.add(first); run(v, null, 120); return v.stock.stone; }; const a = dig("stone"), b = dig(null); assert.ok(a > b + 8, `told: ${a}, not told: ${b}`); });
 test("the big one is not forgotten by lunchtime", () => { const v = new Valley(5), [x, z] = v.land.village; light(v); const n = v.folk.length; run(v, null, 5); const at0 = v.sites.filter(s => s.once && s.beds).length; v.nuke(x + 14, z); run(v, null, 25); let coal = 0; for (const c of v.w.m) if (c === M.COAL) coal++; assert.ok(v.sites.filter(s => s.once && s.beds).length < at0, "a house still stands"); assert.ok(v.folk.length <= n); assert.ok(coal > 300, `black ground: ${coal}`); });
 test("spills dry up and the lake does not", () => {
   const v = new Valley(4), [x, z] = v.land.village, wet = (m: number) => { let n = 0; for (const c of v.w.m) if (c === m) n++; return n; }; const lake = wet(M.WATER);
   for (let k = 0; k < 400; k++) v.w.throwBit(x + (k % 9) - 4, 40 + k * 0.03, z + 8 + (((k / 9) | 0) % 9), 0, -0.4, 0, M.HONEY); run(v, null, 10); const h = wet(M.HONEY); assert.ok(h > 100, `honey ${h}`); run(v, null, 170); assert.ok(wet(M.HONEY) < h * 0.35, `honey ${h} then ${wet(M.HONEY)}`); assert.ok(wet(M.WATER) > lake * 0.93, `lake ${lake} then ${wet(M.WATER)}`);
 });
+
+test("told to go for stone, they still fetch enough wood to build with", () => { const v = new Valley(9); light(v); v.stock.food = 300; v.stock.wood = 0; v.wants.add("stone"); const w0 = () => v.sites.filter(s => s.beds).reduce((a, s) => a + s.built, 0), b0 = w0(); run(v, null, 240); assert.ok(w0() > b0 + 150, `laid ${w0() - b0}`); assert.ok(v.stock.stone > 0); });
+test("a priority is let go of when there is plenty", () => { const v = new Valley(9); light(v); v.stock.food = 300; v.stock.stone = 400; v.wants.add("stone"); v.wants.add("wood"); run(v, null, 12); assert.ok(!v.wants.has("stone")); assert.ok(v.wants.has("wood")); });
+test("a building can be taken down, and half of it comes back", () => { const v = new Valley(7); light(v); v.stock.wood = 200; houses(v); const s = v.sites.at(-1)!; run(v, null, 110); assert.ok(s.once); const w = v.stock.wood; v.pull(s); assert.ok(!v.sites.includes(s)); assert.ok(v.stock.wood - w > s.wood * 0.25 && v.stock.wood - w < s.wood * 0.6, `${v.stock.wood - w} of ${s.wood}`); void PER; });
+test("a house goes to the nearest place that will have it", () => { const v = new Valley(7), h = v.hearth(), f = v.nearest("house", h.x + 3, h.z + 13); assert.ok(f.ok, f.why); assert.equal(v.nearest("house", -20, -20).ok, false); });

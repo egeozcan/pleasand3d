@@ -150,7 +150,7 @@ export function generate(w: World, seed: number): Land {
     if (c === M.TURF) {
       const patch = noise2(x / 7, z / 7, s + 95);
       if (patch > 0.42 && r() < 0.62) w.set(x, y + 1, z, M.TUFT);
-      else if (patch < 0.27 && r() < 0.42) { w.set(x, y + 1, z, M.FLOWER); }
+      else if (patch < 0.21 && r() < 0.5) { w.set(x, y + 1, z, M.FLOWER); }
     } else if (c === M.SAND && y >= LAKE_Y && y <= LAKE_Y + 1 && r() < 0.3 && noise2(x / 6, z / 6, s + 97) > 0.6) {
       const n = 1 + ((r() * 3) | 0); for (let q = 1; q <= n; q++) w.set(x, y + q, z, M.REED);
     }

@@ -27,7 +27,7 @@ const actors = new Actors(), hand = new Hand(engine.cam, canvas, actors);
 let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0, starsAt = 0;
 
 function use(nv: Valley, nw: Wishes) {
-  v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; v.w.dirty.fill(1);
+  v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; hand.forget(); v.w.dirty.fill(1);
   engine.light.scanAll(v.w); for (let k = 0; k < 40; k++) engine.light.spread();
 }
 const host = {
@@ -53,7 +53,7 @@ for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => wake(), { 
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing) save(v, wishes, view()); sleepAudio(); } else wake(); });
 addEventListener("pagehide", () => { if (playing) save(v, wishes, view()); }); addEventListener("blur", () => { if (playing) { savedAt = clock; save(v, wishes, view()); } });
 
-const CUE: Record<string, string> = { place: "place", chop: "chop", timber: "timber", pick: "pick", thud: "thud", splash: "splash", steam: "steam", boing: "boing", idea: "idea", feathers: "feathers", fanfare: "fanfare", bigboom: "bigboom", nuke: "nuke", firework: "firework", store: "store", reap: "reap", pluck: "eat", eat: "eat", yelp: "scream", peck: "eat", munch: "eat", quack: "quack", peep: "peep", bleat: "bleat", ghost: "ghost", bell: "bell", alarm: "alarm", whoosh: "whoosh", whistle: "whistle", bolt: "bolt", rumble: "rumble", chute: "chute", hammer: "place" };
+const CUE: Record<string, string> = { place: "place", chop: "chop", timber: "timber", pick: "pick", thud: "thud", splash: "splash", steam: "steam", boing: "boing", idea: "idea", feathers: "feathers", fanfare: "fanfare", bigboom: "bigboom", nuke: "nuke", firework: "firework", store: "store", reap: "reap", pluck: "eat", eat: "eat", yelp: "scream", peck: "eat", munch: "eat", quack: "quack", honk: "honk", peep: "peep", bleat: "bleat", ghost: "ghost", bell: "bell", alarm: "alarm", whoosh: "whoosh", whistle: "whistle", bolt: "bolt", rumble: "rumble", chute: "chute", hammer: "place" };
 const EV: Record<string, string> = { boom: "boom", steam: "steam", obsidian: "sizzle", bloom: "bloom", moss: "bloom", tree: "tree", pop: "pop", splash: "drip", ignite: "sizzle", gasflash: "boom", thermite: "sizzle", glass: "glass", zap: "bolt" };
 const flashAt = (x: number, y: number, z: number, n: number) => { const u = engine.u; u.uFlash.value = Math.max(u.uFlash.value as number, n); (u.uFlashPos.value as THREE.Vector3).set(x, y, z); };
 
@@ -81,6 +81,7 @@ function frame(now: number) {
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
   e.boxes.begin(); e.bits.begin();
+  actors.glint = playing && wishes.open.some(o => o.id === "gold" && !o.done) ? wishes.glint : null;
   const L = e.light; L.windows = v.night ? 1 : 0.15; L.scan(w, e.frame % NCH);
   actors.draw(e.boxes, e.bits, v, al, clock, busy ? dt * Math.min(2, busy) : 0, L, e.cam.position); if (playing) hand.draw(e.boxes, e.bits, clock, al);
   for (let k = bolts.length - 1; k >= 0; k--) { const b = bolts[k]; b.t -= dt; if (b.t < 0) { bolts.splice(k, 1); continue; } let x = b.x, z = b.z, s = Math.floor(b.x * 7 + b.z * 13 + Math.floor(b.t * 20) * 91); for (let y = b.y; y < 76; y += 2) { s = (s * 16807 + 11) % 2147483647; x += ((s % 100) / 100 - 0.5) * 2.4; z += (((s >> 8) % 100) / 100 - 0.5) * 2.4; e.bits.box(x, y + 1, z, 0.55, 2.3, 0.55, 0.8, 0.88, 1, 7); if (s % 9 === 0) for (let q = 1; q < 6; q++) e.bits.box(x + q * 1.2, y - q * 1.1, z + (s % 2 ? q : -q) * 0.7, 0.3, 1.5, 0.3, 0.7, 0.8, 1, 4); } }

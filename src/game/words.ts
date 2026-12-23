@@ -7,7 +7,12 @@ export const SAY: Record<string, readonly string[]> = {
   leave: ["RIGHT. THAT'S IT.", "I'M OFF", "GOODBYE, ALL"], homeless: ["my HOUSE", "where will i put my hat?", "it had a chimney"], saved: ["HOORAY!", "WE'RE SAVED!", "THREE CHEERS!", "still here!", "thank you, big hand!"],
   idle: ["nice weather", "i love sand", "lovely day for it", "what's a voxel", "my back hurts", "taxes again", "i should start a farm", "hm", "*whistles*", "the king smells", "sand gets everywhere",
     "la la la", "i forgot why i came here", "did i leave the oven on", "i'm walking here", "nice hat", "what's for dinner", "is it tuesday", "the sky is big today", "so much sand", "life is good",
+    "have you seen my other shoe", "one day i'll see the sea", "i had a dream about a duck", "do you think it can hear us", "i counted the sand once. lots", "my gran built a bridge once", "that cloud looks like a turnip", "knees. can't trust them", "somebody should invent wheels", "i owe {n} a chicken",
     "there's more depth to things lately", "i can see round corners now", "has that always been behind us?"],
+  duck: ["THAT'S A DUCK?", "it's looking at my roof", "nice ducky. NICE DUCKY", "it ate my chimney", "who fed it?", "bread! somebody get bread!", "it's bigger than the house", "QUACK, it said. QUACK."],
+  summer: ["too hot for a hat", "cold drink, anyone?", "somebody water the wheat", "the sand is HOT", "longest day of the year, this"], autumn: ["is there enough wood in?", "leaves in my soup", "i can smell winter", "conkers!", "the nights are drawing in"],
+  winter: ["snow! SNOW!", "my beard froze. it's a scarf now", "is it spring yet", "who left the door open", "skating, anyone?"], spring: ["everything's growing!", "i heard a bird", "spring cleaning. ugh", "smell that? mud", "i love the pink trees"],
+  night: ["what was that noise", "look at all the stars", "owls. or ghosts", "bed soon", "mind the step"], full: ["couldn't eat another thing", "we've got bread to spare", "is this what rich feels like"], big: ["i remember when this was all sand", "who ARE all these people", "we'll need a mayor", "it's getting posh round here"],
   goatless: ["anyone seen my goat", "i miss my goat", "GOAT? GOOOAT?"],
   hello: ["is someone up there?", "hello? who's clicking?", "is that... a god?", "hello up there"],
   spawn: ["hello world", "where am i", "i'm new here", "hi!", "i exist!", "reporting for duty", "nice valley"],
@@ -41,7 +46,7 @@ export const SAY: Record<string, readonly string[]> = {
   sleep: ["zzz", "zzZZ", "five more minutes"], bounce: ["BOING", "AGAIN!", "WHEEE", "up we go"], honey: ["honey!", "breakfast in my boots", "my socks taste amazing", "sticky. good, but sticky", "who left this here? thank you", "second breakfast", "bees are my favourite"],
   bucket: ["BUCKETS!", "coming through!", "mind the drips", "to the pond!"], island: ["i'm on an ISLAND", "didn't even get my socks wet", "best picnic ever"],
   idea: ["i have an idea", "EUREKA", "hang on...", "what if we..."], rain: ["my washing!", "good for the wheat", "wet socks"], launch: ["SPACE IS COLD", "I'M BACK", "WHAT GOES UP..."],
-  foam: ["squeaky clean", "bath time!", "i smell lovely"], nohands: ["it's a long way up", "i can see the edge of the world"], stuck: ["how did i get here", "hello? anybody?", "a little help?"],
+  foam: ["squeaky clean", "bath time!", "i smell lovely"], nohands: ["it's a long way up", "i can see the edge of the world"], stuck: ["how did i get here", "hello? anybody?", "a little help?", "is there a ladder", "well. this is me now", "i'll just wait here then", "nobody look down", "could somebody fetch me", "i meant to do that"],
 };
 export const DEATH: Record<string, readonly string[]> = {
   fire: ["{n} is extra crispy now", "{n} got toasted", "{n} became a campfire", "{n} was too hot to handle"],

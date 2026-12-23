@@ -17,7 +17,7 @@ class Draft {
 const count = (c: Cell[], f: (m: number) => boolean) => c.filter(q => f(q[3])).length;
 function done(d: Draft, w: number, dd: number, h: number, door: [number, number], per = PER): Plan {
   const cells = sorted(d.c), st = count(cells, m => m === M.BRICK || m === M.TILE), au = count(cells, m => m === M.GOLD);
-  return { w, d: dd, h, cells, door, stone: Math.ceil(st / per), gold: Math.ceil(au / 9), wood: Math.ceil((cells.length - st - au) / per) };
+  return { w, d: dd, h, cells, door, stone: Math.ceil(st / per), gold: Math.ceil(au / 5), wood: Math.ceil((cells.length - st - au) / per) };
 }
 
 export function house(stone: boolean, look: number): Plan {
@@ -53,7 +53,10 @@ export function house(stone: boolean, look: number): Plan {
   return done(p, W, D, T + 9, [mid, D + 1]);
 }
 
-export function of(kind: SiteKind, look = 0, len = 9): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : hearth(); }
+/* (drawn once, and looked at a great many times) */
+const drawn = new Map<string, Plan>();
+export function of(kind: SiteKind, look = 0, len = 9): Plan { const k = kind + look + "," + len; let p = drawn.get(k); if (!p) drawn.set(k, (p = draw(kind, look, len))); return p; }
+function draw(kind: SiteKind, look: number, len: number): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : hearth(); }
 export function farm(): Plan {
   const p = new Draft(), W = 13, D = 11;
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {

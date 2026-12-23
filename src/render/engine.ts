@@ -28,7 +28,7 @@ void main(){
   o = vec4(c,1.);
 }`;
 const DOWN = /* glsl */ `precision highp float; in vec2 uv; uniform sampler2D t; uniform vec2 px; uniform float first; out vec4 o;
-vec3 s(vec2 d){ vec3 c = min(texture(t,uv+d*px).rgb, vec3(24.)); if(first>.5){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(1.15,2.6,l); } return c; }
+vec3 s(vec2 d){ vec3 c = min(texture(t,uv+d*px).rgb, vec3(9.)); if(first>.5){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(1.5,3.6,l); } return c; }
 void main(){ o=vec4((s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*.1875 + s(vec2(0))*.25,1.); }`;
 const UP = /* glsl */ `precision highp float; in vec2 uv; uniform sampler2D t, hi; uniform vec2 px; uniform float k; out vec4 o;
 void main(){ vec3 c=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) c+=texture(t,uv+vec2(x,y)*px).rgb*float((2-abs(x))*(2-abs(y))); o=vec4(c/16.*k+texture(hi,uv).rgb,1.); }`;
@@ -45,8 +45,8 @@ void main(){
   c = aces(c*.86);
   c = pow(c,vec3(1./2.2));
   float l = dot(c,vec3(.3,.6,.1));
-  c = mix(vec3(l),c,1.16);
-  c = mix(c, c*c*(3.-2.*c), .22);
+  c = mix(vec3(l),c,1.09);
+  c = mix(c, c*c*(3.-2.*c), .20);
   c += (vec3(.05,.015,.075)*(1.-l)*(1.-l))*.55;
   vec2 q = uv-.5; c *= 1.-dot(q,q)*.62;
   c = mix(c, uTint, uFade);
@@ -192,7 +192,7 @@ export class Engine {
     this.mips.forEach((t, i) => { down.uniforms.t.value = src.texture; (down.uniforms.px.value as THREE.Vector2).set(1 / src.width, 1 / src.height); down.uniforms.first.value = i === 0 ? 1 : 0; this.pass(down, t); src = t; });
     for (let i = this.ups.length - 1; i >= 0; i--) { up.uniforms.t.value = src.texture; up.uniforms.hi.value = this.mips[i].texture; (up.uniforms.px.value as THREE.Vector2).set(1 / src.width, 1 / src.height); up.uniforms.k.value = 0.86; this.pass(up, this.ups[i]); src = this.ups[i]; }
     final.uniforms.t.value = this.rt1.texture; final.uniforms.b.value = src.texture; (final.uniforms.res.value as THREE.Vector2).set(this.w, this.h);
-    final.uniforms.bloom.value = 0.30; final.uniforms.uFade.value = clamp(this.fade, 0, 1);
+    final.uniforms.bloom.value = 0.22; final.uniforms.uFade.value = clamp(this.fade, 0, 1);
     this.pass(final, null);
   }
 }

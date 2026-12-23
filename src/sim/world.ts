@@ -690,8 +690,9 @@ export class World {
       else if (c === M.ASH && Math.random() < 0.25) this.clear(i);
       else if (c === M.DIRT && this.warmth > -0.2 && Math.random() < 0.3) {
         for (const d of SIDES8) if (m[i + d] === M.TURF || m[i + d - YS] === M.TURF || m[i + d + YS] === M.TURF) { this.put(i, M.TURF); break; }
-      } else if (c === M.TURF && this.warmth > 0.1 && Math.random() < 0.012 && y < H - 2) {
-        this.put(i + YS, Math.random() < 0.82 ? M.TUFT : M.FLOWER);
+      } else if (c === M.TURF && this.warmth > 0.1 && Math.random() < 0.012 && y < H - 2 && ((x * 7 + z * 13 + (x * z) % 11) & 7) < 2) {
+        /* (grass comes up in one place in four and no more, and flowers next to flowers: a meadow, not a carpet of confetti) */
+        let fl = 0; for (const d of SIDES8) if (m[i + YS + d] === M.FLOWER) fl++; this.put(i + YS, Math.random() < (fl ? 0.6 : 0.03) ? M.FLOWER : M.TUFT);
       } else if ((c === M.TUFT || c === M.FLOWER) && this.warmth < -0.5 && Math.random() < 0.03) this.clear(i);
       else if (c === M.SPRINGMOSS && this.warmth > -0.2 && Math.random() < 0.2) {
         const j = i + SIDES8[irnd(8)] + (irnd(3) - 1) * YS;

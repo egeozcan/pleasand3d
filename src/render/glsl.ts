@@ -48,7 +48,8 @@ vec3 lit(vec3 albedo, vec3 p, vec3 n, float ao, float wrap){
   float d = clamp((dot(n,uSun)+wrap)/(1.+wrap),0.,1.);
   float sh = d>0. ? shadowAt(p,n) : 0.;
   vec3 l = uSunCol*d*sh*.62 + skyLight(n)*sky*mix(ao,1.,.08)*(.76+.42*uNight) + vec3(.012,.011,.024);
-  l += g.rgb*(.35+.65*ao)*1.25*edge;
+  /* a great deal of light is still only light: past a point it stops getting brighter, so that what it falls on can be seen */
+  l += g.rgb/(1.+.42*max(g.r,max(g.g,g.b)))*(.35+.65*ao)*1.3*edge;
   l += vec3(1.,.96,.85)*uFlash*exp(-distance(p,uFlashPos)*.02)*uFlashOn*(.4+.6*ao);
   return albedo*l;
 }

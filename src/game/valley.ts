@@ -9,6 +9,7 @@ import { type Body, fly, hurtAt, newBody, settle } from "./body.ts";
 import { DEATH, NAMES, SAY } from "./words.ts";
 import { think, type Task } from "./tasks.ts";
 import * as plans from "./plans.ts";
+const PER = plans.PER;
 import { IDEAS, type IdeaId } from "./ideas.ts";
 
 export const TPS = 30;
@@ -28,15 +29,17 @@ export interface Goat extends Body { gait: number; moved: number; t: number; tx:
 export interface Site {
   id: number; kind: plans.SiteKind; name: string; x: number; y: number; z: number; rot: number; w: number; d: number; h: number;
   cells: Int32Array; mats: Uint8Array; next: number; built: number; done: boolean; once: boolean; door: [number, number, number]; workers: number; wood: number; stone: number; gold: number;
-  paid: { wood: number; stone: number; gold: number }; beds: number; alarm: number; born: number; lit: number; look: number; fails: number; repair: boolean; owner: string; ordered?: boolean;
+  paid: { wood: number; stone: number; gold: number }; beds: number; alarm: number; born: number; lit: number; look: number; fails: number; repair: boolean; owner: string; ordered?: boolean; urgent?: number; ruin?: boolean;
 }
+/* twelve times the size of a duck, and with all of its table manners */
+export interface Giant { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; gait: number; moved: number; fed: number; need: number; t: number; tx: number; tz: number; seed: boolean; peck: number; fly: number; scared: number; honk: number; }
 export type Want = "food" | "wood" | "stone" | "build";
 export interface Fit { ok: boolean; why: string; x: number; y: number; z: number; w: number; d: number; rot: number; plan: plans.Plan; }
 export interface Cue { t: string; x: number; y: number; z: number; n?: number; s?: string; }
 export interface News { t: number; s: string; k: "good" | "bad" | "plain" | "idea"; }
 export interface Grave { x: number; y: number; z: number; name: string; }
 export interface Ghost { x: number; y: number; z: number; t: number; hat: string; }
-export interface Cloud { x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; }
+export interface Cloud { x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; pushed?: number; }
 export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; }
 export interface Rocket { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hue: number; nuke?: boolean; gift?: boolean; }
 
@@ -58,7 +61,9 @@ export class Valley {
   vent: { x: number; z: number; y: number; t: number; warn: number } | null = null; fishers = 0; bushes: [number, number, number][] = []; pond: [number, number, number, number]; freeze = false;
   /* how many people have heard that this is a good place to live; and whether the wind is putting fires out */
   /* what everybody has been told to see to first; and when the last building was marked out */
-  first: Want | null = null; sited = -1e9; fallout = 0;
+  wants = new Set<Want>(); sited = -1e9; fallout = 0; giant: Giant | null = null;
+  /* where houses have been lost to the hill: nobody builds there again unless they are told to */
+  flow: [number, number] | null = null;
   room = 26; gusty = false; lately: string[] = [];
   /* which way the player is looking, so that what falls out of the sky falls where it can be seen */
   ahead: [number, number, number] | null = null;
@@ -109,11 +114,15 @@ export class Valley {
   cue(t: string, x: number, y: number, z: number, n = 1, s = "") { if (this.cues.length < 300) this.cues.push({ t, x, y, z, n, s }); }
   note(k: string, x = 0, y = 0, z = 0, n = 1, f?: Folk, s?: string) { this.seenOf[k] = (this.seenOf[k] ?? 0) + n; this.notes.push({ k, n, f, x, y, z, s }); }
   tell(s: string, k: News["k"] = "plain") { this.news.push({ t: this.tick, s, k }); if (this.news.length > 40) this.news.shift(); }
+  private wailed = -9999;
   say(f: Folk, k: string, force = false, who?: string) {
     if (!force && (f.sayCD > 0 || (f.sayT > 0) || this.folk.filter(q => q.sayT > 0).length > 3)) return;
+    /* one cry for help at a time, and now and then something to suit the day */
+    if (k === "stuck") { if (this.tick - this.wailed < TPS * 25) return; this.wailed = this.tick; }
+    if (k === "idle" && Math.random() < 0.4) k = pick([this.season, this.season, this.night ? "night" : this.season, this.stock.food > this.folk.length * 5 ? "full" : "idle", this.folk.length > 12 ? "big" : "idle"]);
     /* not what somebody else said a moment ago */
-    let line = k; if (SAY[k]) { const fresh = SAY[k].filter(s => !this.lately.includes(s)); if (!fresh.length && !force) return; line = pick(fresh.length ? fresh : SAY[k]); this.lately.push(line); if (this.lately.length > 26) this.lately.shift(); }
-    f.say = line.replace("{n}", who ?? "you"); f.sayT = 75 + f.say.length * 2; f.sayCD = 240 + irnd(500);
+    let line = k; if (SAY[k]) { const fresh = SAY[k].filter(s => !this.lately.includes(s)); if (!fresh.length && !force) return; line = pick(fresh.length ? fresh : SAY[k]); this.lately.push(line); if (this.lately.length > 60) this.lately.shift(); }
+    f.say = line.replace("{n}", who ?? (this.folk.length > 1 ? pick(this.folk.filter(q => q !== f)).name : "you")); f.sayT = 75 + f.say.length * 2; f.sayCD = 240 + irnd(500);
   }
 
   /* ---- people and beasts ---- */
@@ -159,6 +168,7 @@ export class Valley {
   }
   /* everybody near a bang goes with it */
   blast(x: number, y: number, z: number, r: number) {
+    this.shoo(x, z, r * 3 + 14);
     this.shake = Math.max(this.shake, Math.min(2.4, r * 0.17));
     const go = (b: Body) => {
       const dx = b.x - x, dy = b.y + 2 - y, dz = b.z - z, d = Math.hypot(dx, dy, dz) || 1, R = r * 2.1 + 3;
@@ -202,7 +212,7 @@ export class Valley {
     if (this.tick % 240 === 0) this.findShores(120);
     if (this.tick % 4 === 0) this.fields();
     this.dry(); this.ashfall();
-    this.keepHearth();
+    this.keepHearth(); if (this.giant) this.stepGiant(this.giant);
     if (this.shake > 0) this.shake *= 0.93;
   }
 
@@ -212,6 +222,8 @@ export class Valley {
     for (let k = 0; k < 70; k++) {
       const x = irnd(W), z = irnd(D), y = w.top(x, z); if (y < 2) continue; const i = at(x, y, z), c = w.m[i], u = w.m[i - YS];
       if (c === M.SNOW && u === M.SPRINGMOSS) { w.clear(i); continue; }
+      /* and people sweep up after themselves: loose rubble goes, scorched ground heals */
+      if (Math.hypot(x - this.land.village[0], z - this.land.village[1]) < 46) { if (c === M.RUBBLE && Math.random() < 0.22) { w.clear(i); continue; } if (c === M.COAL && u !== M.COAL && w.warmth > -0.2 && Math.random() < 0.05) { w.put(i, M.DIRT); continue; } }
       if (!LIQUID[c] || c === M.LAVA) continue;
       if (c === M.HONEY) { if (Math.random() < 0.3) w.clear(i); continue; }
       if (u === c || y <= LAKE_Y || Math.random() > 0.3) continue;
@@ -393,6 +405,8 @@ export class Valley {
     const w = this.w;
     for (let k = this.clouds.length - 1; k >= 0; k--) {
       const c = this.clouds[k]; c.t--; if (c.kind === "storm" && !c.held) { c.dx = c.dx * 0.985 + (this.land.village[0] - c.x) * 0.00002; c.dz = c.dz * 0.985 + (this.land.village[1] - c.z) * 0.00002; } c.x = clamp(c.x + c.dx, 4, W - 4); c.z = clamp(c.z + c.dz, 4, D - 4);
+      /* over the edge, and going the right way: that is somebody else's weather now */
+      if (c.kind === "storm" && !c.held && (c.x < 9 || c.z < 9 || c.x > W - 9 || c.z > D - 9) && this.tick - (c.pushed ?? -9999) < TPS * 6) { this.cue("whoosh", c.x, c.y, c.z); this.note("blown", c.x, c.y, c.z); this.clouds.splice(k, 1); continue; }
       if (c.t <= 0) { this.clouds.splice(k, 1); continue; }
       const cold = c.kind === "snow" || (w.warmth < -0.4), n = c.kind === "storm" ? 5 : 3, r = c.kind === "storm" ? 26 : 9;
       for (let q = 0; q < n; q++) if (w.nb < 2600) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r; w.throwBit(clamp(c.x + Math.cos(a) * d, 0.5, W - 0.5), c.y - 2, clamp(c.z + Math.sin(a) * d * 0.75, 0.5, D - 0.5), 0, cold ? -0.12 : -0.7, 0, cold ? M.SNOW : (c.kind === "storm" && Math.random() < 0.6) ? M.EMPTY : M.WATER); }
@@ -402,7 +416,7 @@ export class Valley {
     if (this.tick % (TPS * 30) === 0 && this.clouds.length === 0 && !this.freeze) { if (this.winter > 0.4) { if (Math.random() < 0.6) this.cloud(rnd(20, 120), rnd(20, 120), "snow", TPS * 16); } else if (this.tick > TPS * 90 && Math.random() < 0.3) this.cloud(rnd(20, 120), rnd(20, 120), "rain", TPS * 12); }
   }
   bolt(x: number, z: number) {
-    const y = this.w.strike(x, z); this.cue("bolt", x + 0.5, y, z + 0.5); this.shake = Math.max(this.shake, 0.8);
+    const y = this.w.strike(x, z); this.cue("bolt", x + 0.5, y, z + 0.5); this.shake = Math.max(this.shake, 0.8); this.shoo(x, z, 24);
     for (const f of [...this.folk]) { const d = Math.hypot(f.x - x, f.z - z); if (d < 2.6) { this.drop(f); this.toss(f, rnd(-0.3, 0.3), 0.9, rnd(-0.3, 0.3)); this.say(f, "zap", true); this.hurt(f, 45, "zap"); this.note("zapped", f.x, f.y, f.z, 1, f); } else if (d < 20) this.scare(f, x, z); }
   }
   private stepSky() {
@@ -428,17 +442,62 @@ export class Valley {
       if (r.nuke) { r.vy -= 0.02; if (r.y < H && (FLOOR[w.get(r.x | 0, r.y | 0, r.z | 0)] || r.y < 2)) { this.cue("nuke", r.x, r.y, r.z); this.shake = 3; w.explode(r.x, r.y + 2, r.z, 19, 0.6); for (let q = 0; q < 14; q++) w.explode(r.x + rnd(-16, 16), r.y + rnd(0, 5), r.z + rnd(-16, 16), rnd(4, 7), 0.8); this.aftermath(r.x, r.y, r.z); this.note("nuke", r.x, r.y, r.z); this.rockets.splice(k, 1); } continue; }
       r.vy += 0.004; r.vx += rnd(-0.01, 0.01); r.vz += rnd(-0.01, 0.01);
       if (r.t <= 0) {
-        this.cue("firework", r.x, r.y, r.z, r.hue); this.rockets.splice(k, 1); if (!r.gift) this.note("firework", r.x, r.y, r.z);
+        this.cue("firework", r.x, r.y, r.z, r.hue); this.rockets.splice(k, 1); if (!r.gift) this.note("firework", r.x, r.y, r.z); this.shoo(r.x, r.z, 30);
         for (const f of this.folk) if (f.mode === "ground" && Math.hypot(f.x - r.x, f.z - r.z) < 50) { if (Math.random() < 0.4) this.say(f, "ooh"); f.joy = Math.min(100, f.joy + 8); if (!f.safe && !f.burning && f.job !== "cheer" && Math.random() < 0.6 && f.anim !== "sleep") { this.drop(f); f.job = "cheer"; f.yaw = Math.atan2(r.x - f.x, r.z - f.z); } }
       }
     }
     if (this.vent) {
       const v = this.vent; v.t--;
-      if (v.warn > 0) { v.warn--; if (v.warn % 12 === 0) { this.cue("rumble", v.x, v.y, v.z); this.shake = Math.max(this.shake, 0.35); } if (v.warn === 0) { w.explode(v.x, v.y, v.z, 4.5, 0.3); this.cue("bigboom", v.x, v.y, v.z, 6); } }
-      else if (v.t > 0) { for (let q = 0; q < (v.t % 2) + 1; q++) w.throwBit(v.x + rnd(-1, 1), v.y + 2, v.z + rnd(-1, 1), rnd(-0.1, 0.16), rnd(0.4, 0.95), rnd(0.02, 0.24), M.LAVA); }
+      if (v.warn <= 0 && v.t > 0 && this.tick % 30 === 0) {
+        /* a cork: enough that is solid piled on top of the hole, and it has nowhere to come out */
+        let n = 0; for (let y = 1; y <= 4; y++) for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) if (FLOOR[w.get((v.x | 0) + x, Math.round(v.y) + y, (v.z | 0) + z)]) n++;
+        this.cork = n / 62; if (n >= 62) { this.vent = null; this.shake = 1; this.cue("thud", v.x, v.y + 4, v.z, 3); this.cue("steam", v.x, v.y + 5, v.z); this.note("corked", v.x, v.y, v.z); return; }
+      }
+      if (v.warn > 0) { v.warn--; this.cork = 0; if (v.warn % 12 === 0) { this.cue("rumble", v.x, v.y, v.z); this.shake = Math.max(this.shake, 0.35); } if (v.warn === 0) { w.explode(v.x, v.y, v.z, 4.5, 0.3); this.cue("bigboom", v.x, v.y, v.z, 6); } }
+      else if (v.t > 0) { /* mostly it wells up and runs; now and then it spits */ for (let q = 0; q < (v.t % 2) + 1; q++) w.throwBit(v.x + rnd(-1, 1), v.y + 1.5, v.z + rnd(-1, 1), rnd(-0.03, 0.03), rnd(0.05, 0.25), rnd(-0.03, 0.03), M.LAVA); if (v.t % 40 < 5) w.throwBit(v.x, v.y + 2, v.z, rnd(-0.14, 0.14), rnd(0.6, 1), rnd(-0.14, 0.14), M.LAVA); }
       else { this.vent = null; this.note("ventover"); }
     }
   }
+  /* how well stopped up the hole in the hill is, 0 .. 1 */
+  cork = 0;
+  /* ---- the very large duck ---- */
+  hatch() {
+    const [vx, vz] = this.land.village; let best = 0, X = 8, Z = 8;
+    for (const [x, z] of [[8, D / 2], [W - 9, D / 2], [W / 2, D - 9], [9, D - 10], [W - 10, D - 10]]) { const d = Math.hypot(x - vx, z - vz) + Math.random() * 30; if (d > best) { best = d; X = x; Z = z; } }
+    const y = this.w.ground(X | 0, Z | 0) + 1; this.giant = { x: X, y: y + 50, z: Z, ox: X, oy: y + 50, oz: Z, yaw: Math.atan2(vx - X, vz - Z), gait: 0, moved: 0, fed: 0, need: 130, t: 0, tx: vx, tz: vz, seed: false, peck: 0, fly: 0, scared: 0, honk: 60 }; return this.giant;
+  }
+  private stepGiant(g: Giant) {
+    const w = this.w; g.ox = g.x; g.oy = g.y; g.oz = g.z; g.moved = 0; if (g.peck > 0) g.peck--; if (--g.honk < 0) { g.honk = 140 + irnd(200); this.cue("honk", g.x, g.y + 14, g.z); }
+    if (g.fly) { g.fly++; g.y += Math.min(0.9, g.fly * 0.02); g.x += Math.sin(g.yaw) * 0.5; g.z += Math.cos(g.yaw) * 0.5; if (g.y > 130) this.giant = null; return; }
+    /* it stands on whatever is under its feet, and what is under its feet does not stand for long */
+    let floor = 0; const cs = Math.sin(g.yaw), cc = Math.cos(g.yaw); for (const s of [-1, 1]) floor = Math.max(floor, w.ground(clamp(g.x + cc * 2 * s | 0, 0, W - 1), clamp(g.z - cs * 2 * s | 0, 0, D - 1), clamp(Math.round(g.y) + 2, 1, H - 1)) + 1, LAKE_Y - 1);
+    g.y += clamp(floor - g.y, -0.8, 0.25); if (g.y > floor + 3) { if (g.y < floor + 4) { this.shake = 1.4; this.cue("thud", g.x, floor, g.z, 5); } return; }
+    if (g.scared > 0) g.scared--;
+    if (--g.t < 0) {
+      g.t = 24; let best = 1e9; g.seed = false;
+      if (!g.scared) for (let k = 0; k < 900; k++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 52, x = g.x + Math.cos(a) * r | 0, z = g.z + Math.sin(a) * r | 0; if (x < 1 || z < 1 || x > W - 2 || z > D - 2 || r > best) continue; const y = w.top(x, z); if (y > 0 && w.get(x, y, z) === M.SEED) { best = r; g.tx = x; g.tz = z; g.seed = true; } }
+      if (!g.seed && !g.scared) { /* straw. nothing makes a nest like somebody's roof */ let s: Site | null = null, d = 1e9; for (const q of this.sites) if (q.beds && q.once) { const e = Math.hypot(q.x + q.w / 2 - g.x, q.z + q.d / 2 - g.z); if (e < d) { d = e; s = q; } } if (s) { g.tx = s.x + s.w / 2; g.tz = s.z + s.d / 2; } else { g.tx = this.land.village[0]; g.tz = this.land.village[1]; } }
+    }
+    const dx = g.tx - g.x, dz = g.tz - g.z, r = Math.hypot(dx, dz), a = Math.atan2(dx, dz); let t = a - g.yaw; t = Math.atan2(Math.sin(t), Math.cos(t)); g.yaw += clamp(t, -0.05, 0.05);
+    if (r > (g.seed ? 5.5 : 8)) {
+      const sp = (g.scared ? 0.26 : 0.1) * Math.max(0.2, Math.cos(t)); g.x = clamp(g.x + Math.sin(g.yaw) * sp, 4, W - 4); g.z = clamp(g.z + Math.cos(g.yaw) * sp, 4, D - 4); g.moved = sp; const was = Math.floor(g.gait / Math.PI); g.gait += sp * 1.1;
+      if (Math.floor(g.gait / Math.PI) !== was) { this.shake = Math.max(this.shake, 0.4); this.cue("thud", g.x, g.y, g.z, 2); this.tread3(g.x + cc * (was & 1 ? 2 : -2), g.y, g.z - cs * (was & 1 ? 2 : -2), 2.2); for (const f of this.folk) if (Math.hypot(f.x - g.x, f.z - g.z) < 15) this.scare(f, g.x, g.z); }
+    } else if (g.seed) {
+      if (g.t % 8 === 0) { g.peck = 8; let n = 0; for (let q = -6; q <= 6 && n < 5; q++) for (let p = -6; p <= 6 && n < 5; p++) { const x = clamp(g.tx + p, 1, W - 2), z = clamp(g.tz + q, 1, D - 2), y = w.top(x, z); if (y > 0 && w.get(x, y, z) === M.SEED) { w.clear(at(x, y, z)); n++; } } g.fed += n; if (n) this.cue("peck", g.tx, g.y, g.tz); else g.t = 0; if (g.fed >= g.need) this.contented(g); }
+    } else if (this.tick % 34 === 0) {
+      g.peck = 14; this.cue("place", g.tx, g.y + 8, g.tz, M.THATCH); let n = 0;
+      for (let k = 0; k < 500 && n < 9; k++) { const x = clamp(g.tx + rnd(-6, 6) | 0, 1, W - 2), z = clamp(g.tz + rnd(-6, 6) | 0, 1, D - 2), y = w.ground(x, z), c = w.get(x, y, z); if (y < g.y + 3 || (c !== M.THATCH && c !== M.PLANK && c !== M.PLASTER && c !== M.WOOD && c !== M.WINDOW && !(c === M.TILE && Math.random() < 0.4))) continue; w.clear(at(x, y, z)); n++; if (n % 4 === 0) w.throwBit(x + 0.5, y + 1, z + 0.5, rnd(-0.3, 0.3), rnd(0.3, 0.7), rnd(-0.3, 0.3), M.ASH); }
+      for (const f of this.folk) if (Math.hypot(f.x - g.x, f.z - g.z) < 16) { this.scare(f, g.x, g.z); if (Math.random() < 0.3) this.say(f, "duck", true); }
+    }
+  }
+  private tread3(x: number, y: number, z: number, r: number) { const w = this.w; for (let q = -3; q <= 3; q++) for (let p = -3; p <= 3; p++) for (let k = 0; k < 4; k++) { if (Math.hypot(p, q) > r) continue; const X = x + p | 0, Y = Math.round(y) + k, Z = z + q | 0; if (!w.inside(X, Y, Z)) continue; const c = w.get(X, Y, Z); if (c && !LIQUID[c] && TOUGH[c] < 0.2 && c !== M.DIRT && c !== M.TURF && c !== M.SAND && c !== M.SEED) w.clear(at(X, Y, Z)); } }
+  private contented(g: Giant) {
+    g.fly = 1; this.cue("honk", g.x, g.y + 14, g.z, 2); this.cue("feathers", g.x, g.y + 6, g.z); const w = this.w, y0 = Math.round(g.y);
+    for (let y = 0; y < 5; y++) for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) if (Math.hypot(x / 1.9, (y - 2) / 2.5, z / 1.9) < 1) { const X = g.x + x | 0, Z = g.z + z | 0; if (w.inside(X, y0 + y, Z)) w.set(X, y0 + y, Z, M.GOLD); }
+    this.note("egg", g.x, g.y, g.z); this.tell("it has left something behind. it's an egg. it's GOLD", "good");
+  }
+  /* a bang, a rocket, a bolt: it does not care for any of them */
+  shoo(x: number, z: number, r: number) { const g = this.giant; if (!g || g.fly || Math.hypot(g.x - x, g.z - z) > r) return; const a = Math.atan2(g.x - x, g.z - z), [vx, vz] = this.land.village, b = Math.hypot(g.x - vx, g.z - vz) > 14 ? Math.atan2(g.x - vx, g.z - vz) : a; g.scared = TPS * 9; g.t = TPS * 9; g.seed = false; g.tx = clamp(g.x + Math.sin(b) * 60, 6, W - 6); g.tz = clamp(g.z + Math.cos(b) * 60, 6, D - 6); g.honk = 0; this.note("shooed", g.x, g.y, g.z); }
   rocket(x: number, z: number, gift = false) { const y = this.w.top(x | 0, z | 0) + 1; this.rockets.push({ x, y, z, vx: rnd(-0.04, 0.04), vy: 0.35, vz: rnd(-0.04, 0.04), t: 62 + irnd(16), hue: Math.random(), gift }); this.cue("whistle", x, y, z); }
   /* one that comes in low over the far hills, and takes its time */
   star(x: number, z: number, r: number) {
@@ -510,7 +569,9 @@ export class Valley {
         if (hi - lo > 3) { bad = true; break; }
       }
       if (bad || this.w.trees.some(t => t.x > x - 4 && t.x < x + W2 + 4 && t.z > z - 4 && t.z < z + D2 + 4)) continue;
-      const score = r + (hi - lo) * 6;
+      let score = r + (hi - lo) * 6;
+      /* once bitten: not in the way the lava came */
+      if (this.flow) { const [fx, fz] = this.flow, dx = vx - fx, dz = vz - fz, L = dx * dx + dz * dz || 1, t = clamp(((cx - fx) * dx + (cz - fz) * dz) / L, 0, 1); if (t < 0.8 && Math.hypot(cx - fx - dx * t, cz - fz - dz * t) < 12) score += 60; }
       if (score < best) { best = score; out = { x, z, rot, y: Math.round((lo + hi) / 2) }; }
     }
     return out;
@@ -523,11 +584,29 @@ export class Valley {
     let lo = 99, hi = 0, wet = false, odd = false; const hs: number[] = [];
     for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const g = this.w.ground(x + p, z + q), c = this.w.get(x + p, g, z + q); hs.push(g); if (g < lo) lo = g; if (g > hi) hi = g; if (LIQUID[this.w.get(x + p, g + 1, z + q)] || g < LAKE_Y) wet = true; if (c === M.PLANK || c === M.THATCH || c === M.TILE || c === M.BRICK || c === M.BEDROCK) odd = true; }
     hs.sort((a, b) => a - b); out.y = hs[hs.length >> 1];
-    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 1)) out.why = "something is there already"; else if (wet) out.why = "too wet"; else if (hi - lo > 5) out.why = "too steep"; else if (odd) out.why = "there is something in the way";
-    else if (this.w.trees.some(t => !t.dead && t.x > x - 2 && t.x < x + w + 1 && t.z > z - 2 && t.z < z + d + 1)) out.why = "a tree is in the way"; else out.ok = true;
+    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 1)) out.why = "something is there already"; else if (wet) out.why = "too wet"; else if (hi - lo > (kind === "duck" ? 9 : 7)) out.why = "too steep"; else if (odd) out.why = "there is something in the way";
+    else out.ok = true;
     return out;
   }
+  /* here, or as near to here as it will go */
+  nearest(kind: plans.SiteKind, cx: number, cz: number, turn = 0, look = 0): Fit {
+    const f = this.fit(kind, cx, cz, turn, look); if (f.ok || f.why === "too near the edge" && (cx < -4 || cz < -4 || cx > W + 4 || cz > D + 4)) return f;
+    for (const r of [2, 4, 6, 9, 12]) { let best = 1e9, out: Fit | null = null; for (let k = 0; k < 8 + r; k++) { const a = (k / (8 + r)) * TAU, q = this.fit(kind, cx + Math.cos(a) * r, cz + Math.sin(a) * r, turn, look), d = Math.abs(q.y - f.y); if (q.ok && d < best) { best = d; out = q; } } if (out) return out; }
+    return f;
+  }
+  /* see to this one before anything else */
+  mend(s: Site) { s.urgent = s.urgent ? undefined : this.tick; s.fails = 0; if (s.urgent) { this.tell(`${s.name} comes first`, "good"); for (const f of this.folk) if (f.mode === "ground" && !f.inside && !["eat", "warm", "burning"].includes(f.job) && Math.random() < 0.6) this.drop(f); } return !!s.urgent; }
+  /* down it comes, and half of what it was made of goes back on the pile */
+  pull(s: Site) {
+    const back = { wood: 0, stone: 0, gold: 0 }, w = this.w;
+    for (let k = 0; k < s.cells.length; k++) { const i = s.cells[k], c = w.m[i], m = s.mats[k]; if (yOf(i) <= s.y) { if (c === M.PLANK || c === M.SOIL || c === M.BRICK || c === M.PATH || c === M.COAL) w.put(i, M.TURF); continue; } if (!c || LIQUID[c]) continue; if (c === m) { if (c === M.GOLD) back.gold += 1 / 5; else if (c === M.BRICK || c === M.TILE) back.stone += 1 / PER; else back.wood += 1 / PER; } w.clear(i); if (k % 9 === 0) this.cue("place", xOf(i) + 0.5, yOf(i) + 0.5, zOf(i) + 0.5, c); }
+    for (let z = -1; z <= s.d; z++) for (let x = -1; x <= s.w; x++) for (let y = s.y + 1; y < s.y + 4; y++) { const c = w.get(s.x + x, y, s.z + z); if (c === M.RUBBLE || c === M.ASH || c === M.COAL || c === M.EMBER || c === M.CROP || c === M.WHEAT) w.set(s.x + x, y, s.z + z, M.EMPTY); }
+    this.stock.wood += Math.floor(back.wood / 2); this.stock.stone += Math.floor(back.stone / 2); this.stock.gold += Math.floor(back.gold);
+    this.sites = this.sites.filter(q => q !== s); for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 15); } this.tell(`${s.name} has been taken down`); this.cue("thud", s.x + s.w / 2, s.y + 2, s.z + s.d / 2, 2); this.sited = this.tick;
+  }
   order(kind: plans.SiteKind, f: Fit, look = 0) {
+    /* whatever is growing there is so much firewood */
+    for (const t of [...this.w.trees]) if (!t.dead && t.x > f.x - 3 && t.x < f.x + f.w + 2 && t.z > f.z - 3 && t.z < f.z + f.d + 2) { this.cue("timber", t.x + 0.5, t.y + 6, t.z + 0.5, t.kind); this.stock.wood += 6 + Math.min(8, this.w.fell(t)); }
     const s = this.raise(kind, f.x, f.z, f.rot, false, look, f.y); s.ordered = true; this.tell(`marking out ${s.name}`, "good"); this.cue("place", s.x + s.w / 2, s.y + 2, s.z + s.d / 2, M.PLANK); this.note("ordered", s.x + s.w / 2, s.y, s.z + s.d / 2, 1, undefined, kind); return s;
   }
   /* mark out a site; done at once if it was always there */
@@ -584,13 +663,21 @@ export class Valley {
     else if (s.alarm && this.tick - s.alarm > 120) { s.alarm = 0; this.note("firesout", s.x, s.y, s.z); }
     if (s.done && first >= 0 && s.cells.length - ok > 2) { s.done = false; s.repair = true; s.next = first; }
     /* past mending: it has to be built again from the ground up, and paid for again, and nobody sleeps there until it is */
-    if (s.once && s.beds && !fire && ok < s.cells.length * 0.55) { s.once = false; s.repair = false; s.done = false; s.born = this.tick; for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 50); this.say(f, "homeless", true); } this.tell(`${s.name} is in ruins`, "bad"); this.note("ruin", s.x + s.w / 2, s.y, s.z + s.d / 2); }
-    if (!fire && !s.once && !s.ordered && ok < s.cells.length * 0.12 && this.tick - s.born > TPS * 90 && s.beds) { this.sites = this.sites.filter(q => q !== s); return; }
+    if (s.once && s.beds && !fire && ok < s.cells.length * 0.55) { s.once = false; s.repair = false; s.done = false; s.born = this.tick; for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 50); this.say(f, "homeless", true); } this.fallen(s); this.tell(`${s.name} is in ruins`, "bad"); this.note("ruin", s.x + s.w / 2, s.y, s.z + s.d / 2); }
+    if (!fire && !s.once && !s.ordered && !s.ruin && ok < s.cells.length * 0.12 && this.tick - s.born > TPS * 90 && s.beds) { this.sites = this.sites.filter(q => q !== s); return; }
     if (!s.done && first >= 0) s.next = Math.min(s.next, first);
     if (!s.done && first < 0) this.finish(s);
   }
+  /* what is left of a house: black stumps inside a fence, not a cloud of loose straw. the neighbours chip in half, and once bitten they build it back in stone */
+  private fallen(s: Site) {
+    const w = this.w; s.ruin = true; s.fails = 0;
+    for (let k = 0; k < s.cells.length; k++) { const i = s.cells[k], y = yOf(i) - s.y, c = w.m[i]; if (y <= 0 || !c || LIQUID[c]) continue; const x = xOf(i) - s.x, z = zOf(i) - s.z, corner = (x < 1 || x > s.w - 2) && (z < 1 || z > s.d - 2); if (corner && y < 4 && BURN[c]) w.put(i, M.COAL); else if (y > 2 || Math.random() < 0.6) { if (y > 3 && k % 11 === 0) w.throwBit(xOf(i) + 0.5, yOf(i) + 0.5, zOf(i) + 0.5, rnd(-0.1, 0.1), 0, rnd(-0.1, 0.1), M.ASH); w.clear(i); } }
+    this.cue("thud", s.x + s.w / 2, s.y + 2, s.z + s.d / 2, 4);
+    if (s.kind === "house" && this.ideas.has("masonry")) { const n = this.sites.length, q = this.raise("stonehouse", s.x, s.z, s.rot, false, s.look, s.y); this.sites.length = n; Object.assign(s, { kind: "stonehouse", cells: q.cells, mats: q.mats, h: q.h, wood: q.wood, stone: q.stone }); this.tell("this time they will build it in stone"); }
+    s.next = 0; s.paid = { wood: Math.ceil(s.wood * PER * 0.5), stone: Math.ceil(s.stone * PER * 0.5), gold: 0 };
+  }
   finish(s: Site) {
-    s.done = true; s.fails = 0; if (s.once) { s.repair = false; this.tell(`${s.name} is as good as new`, "good"); this.note("repaired", s.x, s.y, s.z); return; }
+    s.done = true; s.fails = 0; s.ruin = false; s.urgent = undefined; if (s.once) { s.repair = false; this.tell(`${s.name} is as good as new`, "good"); this.note("repaired", s.x, s.y, s.z); return; }
     s.once = true; this.tell(`${s.name} is finished!`, "good"); this.cue("fanfare", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.kind === "duck" ? 3 : 1); this.note("built", s.x, s.y, s.z, 1, undefined, s.kind);
     for (const f of this.folk) if (Math.hypot(f.x - s.x, f.z - s.z) < 26) f.joy = Math.min(100, f.joy + 10);
   }
@@ -615,6 +702,11 @@ export class Valley {
       if (idea && awake.length) { this.thought = 0; this.learn(idea.id, pick(awake)); } else this.thought = cost;
     }
     if (this.tick % 1500 === 0) for (const s of this.sites) if (s.fails > 0) s.fails -= 2;
+    /* enough is enough: nobody goes on quarrying for a year because they were told to once */
+    if (this.wants.size && this.tick % 150 < 75) {
+      const n = { wood: 0, stone: 0 }; for (const s of this.sites) if (!s.done) { const k = 1 - s.built / s.cells.length; n.wood += s.wood * k; n.stone += s.stone * k; }
+      for (const k of [...this.wants]) if (k === "food" ? this.stock.food >= this.folk.length * 5 + 10 : k === "build" ? false : this.stock[k] >= n[k] + 90) { this.wants.delete(k); this.tell(`plenty of ${k} now: back to normal`, "good"); }
+    }
     /* what next */
     const open = this.sites.filter(s => !s.done && s.fails < 6);
     if (open.length >= 2 || this.folk.length === 0) return;

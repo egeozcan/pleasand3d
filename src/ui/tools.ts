@@ -4,8 +4,8 @@ import type { ToolId } from "../game/wishes.ts";
 export interface Tool { id: ToolId; name: string; icon: string; group: "HAND" | "POUR" | "GROW" | "BUILD" | "FIRE & BANG" | "SKY" | "LIFE" | "ODD"; how: "hand" | "dig" | "pour" | "paint" | "skin" | "match" | "click"; mat?: number; rate?: number; text: string; tip: string; every?: number; }
 const T = (id: ToolId, name: string, icon: string, group: Tool["group"], how: Tool["how"], text: string, tip: string, o: Partial<Tool> = {}): Tool => ({ id, name, icon, group, how, text, tip, ...o });
 export const TOOLS: Tool[] = [
-  T("hand", "Hand", "hand", "HAND", "hand", "Picks up people, ducks, goats, sand, even clouds. Flick to throw.", "drag somebody · SPACE lifts · drag the ground to move"),
-  T("dig", "Dig", "dig", "HAND", "dig", "Scoops out earth and rock, and mops up spills. Leaves the gold for you to find.", "hold and drag"),
+  T("hand", "Hand", "hand", "HAND", "hand", "Picks up people, ducks, goats, sand, even clouds. Flick to throw. Click a building to see to it.", "drag somebody · SPACE lifts · drag the ground to move"),
+  T("dig", "Dig", "dig", "HAND", "dig", "Scoops out earth and rock, and mops up spills. Stone, wood and gold go straight on the village pile.", "hold and drag · Z puts it back"),
   T("sand", "Sand", "sand", "POUR", "pour", "Pours, piles up and slides. Heap enough of it and you have an island.", "hold to pour", { mat: M.SAND, rate: 1.9 }),
   T("water", "Water", "water", "POUR", "pour", "Runs downhill, fills hollows, puts out fires, waters seeds, and freezes in winter.", "hold to pour", { mat: M.WATER, rate: 1.05 }),
   T("honey", "Honey", "honey", "POUR", "pour", "Slow, sticky and delicious. Whoever walks through it has had breakfast.", "hold to pour", { mat: M.HONEY, rate: 0.28 }),

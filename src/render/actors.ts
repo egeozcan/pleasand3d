@@ -2,7 +2,7 @@
    by the campfire, the windmill's sails, and the ghost of what the hand is about to do. */
 import { Boxes, rgb } from "./boxes.ts";
 import type { LightBox } from "./light.ts";
-import type { Duck, Folk, Goat, Valley, Site } from "../game/valley.ts";
+import type { Duck, Folk, Giant, Goat, Valley, Site } from "../game/valley.ts";
 import type { Body } from "../game/body.ts";
 import { DEF, M, LIQUID, KIND, KINDS } from "../sim/mats.ts";
 import { W, D, H } from "../sim/world.ts";
@@ -116,6 +116,20 @@ export class Actors {
     P(-1.0, 1.05, -0.05, d.flap || d.mode !== "ground" ? 1.2 : 0.25, 0.25 + (w < 0.1 ? 0.4 : 0), 1.3, body, -w, -0.6); P(1.0, 1.05, -0.05, d.flap || d.mode !== "ground" ? 1.2 : 0.25, 0.25 + (w < 0.1 ? 0.4 : 0), 1.3, body, w, 0.6);
     const g = Math.sin(d.gait * 3) * 0.25; P(-0.3, 0.2, g, 0.2, 0.5, 0.3, ORANGE); P(0.3, 0.2, -g, 0.2, 0.5, 0.3, ORANGE);
   }
+  /* the same duck again, seen from much nearer than anybody would like */
+  giant(b: Boxes, g: Giant, al: number, t: number) {
+    const x = lerp(g.ox, g.x, al), y = lerp(g.oy, g.y, al), z = lerp(g.oz, g.z, al), s = Math.sin(g.gait), air = g.fly > 0 || g.oy - g.y > 0.3, e = frame(x, y + (air ? 0 : Math.abs(s) * 0.7), z, g.yaw, s * 0.06, 5.4, 0.9), nod = g.peck > 0 ? Math.sin((g.peck / 14) * Math.PI) * 1.25 : g.scared ? -0.25 : Math.sin(t * 1.4) * 0.05;
+    const W0 = rgb("#fbf6ea"), W1 = rgb("#ece2cc"), W2 = rgb("#dccfb4"), P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1, rx, py, pz, rz, px);
+    P(0, 1.0, 0, 1.3, 0.95, 1.9, W0); P(0, 0.62, 0.05, 1.05, 0.4, 1.5, W1); P(0, 1.42, -0.15, 1.05, 0.3, 1.3, W0); P(0, 1.35, -1.02, 0.85, 0.5, 0.5, W0); P(0, 1.62, -1.28, 0.6, 0.35, 0.34, W1); P(0, 1.1, 0.95, 0.95, 0.7, 0.3, W0);
+    for (let k = 0; k < 5; k++) P((k - 2) * 0.24, 1.6, -0.6 + (k & 1) * 0.2, 0.18, 0.07, 0.34, W1);
+    const H = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>) => P(a, c, q, sx, sy, sz, col, nod, 1.5, 0.7);
+    H(0, 1.9, 0.75, 0.7, 1.1, 0.65, W0); H(0, 1.62, 0.77, 0.78, 0.22, 0.72, rgb("#6cb7e8")); H(0, 2.5, 0.82, 0.98, 0.86, 0.98, W0); H(0, 2.96, 0.78, 0.7, 0.14, 0.7, W0); H(0, 3.1, 0.7, 0.12, 0.24, 0.12, W1); H(0.12, 3.14, 0.62, 0.1, 0.26, 0.1, W1);
+    const open = g.honk < 12 || g.honk > 330 || g.peck > 4 ? 0.12 : 0; H(0, 2.42 + open, 1.5, 0.64, 0.17, 0.62, ORANGE); H(0, 2.27 - open, 1.44, 0.56, 0.12, 0.5, rgb("#d9701c")); H(-0.13, 2.53 + open, 1.66, 0.06, 0.04, 0.08, DARK); H(0.13, 2.53 + open, 1.66, 0.06, 0.04, 0.08, DARK);
+    const shut = Math.sin(t * 0.8) > 0.985; for (const q of [-1, 1]) { H(q * 0.5, 2.64, 1.02, 0.05, shut ? 0.05 : 0.26, 0.24, DARK); if (!shut) H(q * 0.53, 2.7, 1.07, 0.03, 0.09, 0.08, WHITE); H(q * 0.485, 2.46, 1.1, 0.05, 0.1, 0.18, rgb("#ffb8a0")); }
+    const f = air || g.scared ? Math.sin(t * (g.fly ? 11 : 17)) * 0.9 + 0.4 : 0.06; for (const q of [-1, 1]) { const wide = air || g.scared ? 1.3 : 0.22; P(q * (0.68 + wide / 2), 1.1, -0.1, wide, 0.55 - (wide > 1 ? 0.35 : 0), 1.35, W1, 0, 0, 0, q * f, q * 0.65); P(q * (0.7 + wide / 2), 0.98, -0.5, wide * 0.9, 0.4 - (wide > 1 ? 0.22 : 0), 0.8, W2, 0, 0, 0, q * f, q * 0.65); }
+    for (const q of [-1, 1]) { const st = q * s * 0.34; P(q * 0.34, 0.32, st, 0.2, 0.62, 0.2, ORANGE); P(q * 0.34, 0.06, st + 0.18, 0.5, 0.11, 0.62, ORANGE); }
+    if (g.scared && Math.random() < 0.3) this.puff(x + rnd(-4, 4), y + rnd(4, 9), z + rnd(-4, 4), rnd(-3, 3), rnd(0, 3), rnd(-3, 3), 2.2, 0.7, WHITE, 0, 1.6);
+  }
   goat(b: Boxes, g: Goat, al: number, t: number) {
     const x = lerp(g.ox, g.x, al), y = lerp(g.oy, g.y, al), z = lerp(g.oz, g.z, al), e = frame(x, y, z, g.yaw, g.roll, 1, 1.5), C = rgb("#f2ece0"), P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rx = 0, py = 0, pz = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1, rx, py, pz);
     const s = g.moved ? Math.sin(g.gait * 3) * 0.6 : g.mode !== "ground" ? Math.sin(t * 14) * 0.8 : 0, nod = g.chew > 0 ? 0.9 : Math.sin(t * 1.3) * 0.08;
@@ -150,12 +164,14 @@ export class Actors {
     }
   }
 
+  /* where there is gold to be seen, if somebody is asking for it */
+  glint: [number, number] | null = null;
   /* a frame of everything */
   draw(b: Boxes, bits: Boxes, v: Valley, al: number, t: number, dt: number, light: LightBox, eye: { x: number; y: number; z: number }) {
     const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
     for (const f of v.folk) { if (f.inside && f.anim === "sleep") continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
     for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
-    this.goat(b, v.goat, al, t);
+    this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t);
     for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
     /* bits in flight */
     const ex = eye.x, ey = eye.y, ez = eye.z;
@@ -163,7 +179,7 @@ export class Actors {
       /* (a drop right in front of the eye is a bar across the picture) */
       if (Math.abs(w.bx[k] - ex) < 22 && Math.abs(w.by[k] - ey) < 22 && Math.abs(w.bz[k] - ez) < 22) continue;
       const m = w.bm[k]; if (!m) { bits.box(w.bx[k], w.by[k] - w.vy[k] * (1 - al), w.bz[k], 0.1, 1.8, 0.1, 0.5, 0.65, 0.9, 1.2); continue; }
-      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : liq ? 0.62 - Math.min(0.36, Math.abs(w.vy[k]) * 0.42) : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 1.6 : 1, st = liq ? Math.min(2.2, Math.abs(w.vy[k]) * 1.1) : 0;
+      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : m === M.LAVA ? 1.05 : liq ? 0.62 - Math.min(0.36, Math.abs(w.vy[k]) * 0.42) : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 0.8 : 1, st = liq ? Math.min(2.2, Math.abs(w.vy[k]) * 1.1) : 0;
       bits.box(w.bx[k] - w.vx[k] * q, w.by[k] - w.vy[k] * q, w.bz[k] - w.vz[k] * q, s, s + st, s, m === M.WATER ? 0.3 : c[0], m === M.WATER ? 0.62 : c[1], m === M.WATER ? 0.95 : c[2], m === M.WATER ? 1.12 : gl);
       if (m === M.LAVA && (k & 15) === 0) light.add(w.bx[k], w.by[k], w.bz[k], 0.8, 0.3, 0.06);
     }
@@ -190,9 +206,12 @@ export class Actors {
           const X1 = s.x + s.w, Z1 = s.z + s.d, Y = s.y + 1; for (const [a, c] of [[s.x, s.z], [X1, s.z], [s.x, Z1], [X1, Z1]]) { b.box(a, Y + 0.9, c, 0.34, 2.2, 0.34, ...(WOODC as unknown as [number, number, number])); b.box(a, Y + 2.2, c, 0.5, 0.4, 0.5, 0.88, 0.24, 0.2); }
           b.box((s.x + X1) / 2, Y + 1.5, s.z, s.w, 0.1, 0.1, 1, 0.95, 0.8, 1.2); b.box((s.x + X1) / 2, Y + 1.5, Z1, s.w, 0.1, 0.1, 1, 0.95, 0.8, 1.2); b.box(s.x, Y + 1.5, (s.z + Z1) / 2, 0.1, 0.1, s.d, 1, 0.95, 0.8, 1.2); b.box(X1, Y + 1.5, (s.z + Z1) / 2, 0.1, 0.1, s.d, 1, 0.95, 0.8, 1.2);
         }
+        /* what is left of a house has a sign over it that says how far along it is */
+        if (s.ruin || s.urgent) { const X = s.x + s.w / 2, Z = s.z + s.d / 2, Y = s.y + 9.5 + Math.sin(t * 2 + s.id) * 0.3, a = t * 0.8, k = clamp(s.built / s.cells.length, 0, 1), C = s.urgent ? rgb("#ffd23f") : rgb("#f3ecff"); const e = frame(X, Y, Z, a, 0, 1, 0), Q = (p: number, q: number, w: number, h: number, c: ArrayLike<number>, gl = 1.5) => b.part(e, p, q, 0, w, h, 0.5, c, gl); Q(0, 0, 0.5, 2.6, rgb("#8a5a36"), 1.2); Q(0, 1.5, 2.2, 0.95, C); for (let q = 0; q < 8; q++) { const an = q * 0.785; b.box(X + Math.cos(an) * 2.4, Y - 2.2, Z + Math.sin(an) * 2.4, 0.5, 0.35, 0.5, ...(q / 8 < k ? [0.45, 1, 0.5] : [0.25, 0.2, 0.32]) as [number, number, number], q / 8 < k ? 1.9 : 1); } }
         const pulse = 0.34 + Math.sin(t * 4) * 0.07; for (let k = s.next, q = 0; k < s.cells.length && q < 26; k++) { const m = s.mats[k], i = s.cells[k]; if (m === M.EMPTY || m === M.DIRT || w.m[i] === m) continue; q++; const p = v.xyz(i); b.box(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, pulse, pulse, pulse, 0.45, 0.8, 1.0, 1.7); }
       }
     }
+    if (this.glint && Math.random() < dt * 9) { const [x, z] = this.glint, X = x + irnd(5) - 2, Z = z + irnd(5) - 2, g = w.ground(clamp(X, 0, W - 1), clamp(Z, 0, D - 1)); if (w.get(X, g, Z) === M.GOLD) this.puff(X + rnd(0, 1), g + 1.2, Z + rnd(0, 1), 0, rnd(0.6, 1.6), 0, rnd(0.5, 1), 0.34, rgb("#fff0a0"), 3.4, 0); }
     if (v.vent && v.vent.warn > 0 && Math.random() < 0.6) this.smoke(v.vent.x, v.vent.y, v.vent.z, 1, 2, [0.2, 0.17, 0.2], 5);
     /* small life: fireflies after dark, butterflies by day, blown leaves, snow */
     if (Math.random() < dt * (night && v.winter < 0.3 ? 9 : 0)) { const x = rnd(4, W - 4), z = rnd(4, D - 4), g = w.ground(x | 0, z | 0); this.puff(x, g + rnd(2, 6), z, rnd(-0.6, 0.6), rnd(-0.2, 0.3), rnd(-0.6, 0.6), rnd(3, 6), 0.26, [0.8, 1, 0.35], 3.4, 0); }

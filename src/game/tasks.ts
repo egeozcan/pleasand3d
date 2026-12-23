@@ -66,20 +66,22 @@ export function think(v: Valley, f: Folk): Task {
   if (r < 0.2) return chat(v, f);
   /* work, most pressing first, but not all on the same thing */
   const pop = v.folk.length, busy = (k: string) => v.folk.filter(q => q.job === k).length;
-  const sites = v.sites.filter(s => !s.done && s.fails < 6 && s.workers < 3 && can(v, s));
+  const sites = v.sites.filter(s => !s.done && s.fails < 6 && s.workers < (s.urgent ? 7 : s.ruin ? 4 : 3) && can(v, s));
   const need = { wood: 6, stone: 0, gold: 0 };
   for (const s of v.sites) if (!s.done) { const k = 1 - s.built / s.cells.length; need.wood += Math.ceil(s.wood * k); need.stone += Math.ceil(s.stone * k); need.gold += Math.ceil(s.gold * k); }
   const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && w.warmth > -0.2 && farmWork(v, s) > 5);
   const jobs: [number, () => Task][] = [];
   /* what the hand in the sky wants done first goes to the front of the queue */
-  const top = v.first, up = (k: string) => (top === k ? 6 : 1), told = sites.filter(s => s.ordered);
+  const on = v.wants, up = (k: "food" | "wood" | "stone" | "build") => (on.has(k) ? 6 / Math.sqrt(on.size) : 1), share = 0.8 / Math.max(1, on.size), told = sites.filter(s => s.urgent).concat(sites.some(s => s.urgent) ? [] : sites.filter(s => s.ordered || s.ruin));
+  /* nothing left to build with, and something waiting to be built: a few always see to that, whatever they were told */
+  const dry = v.sites.some(s => !s.done && s.fails < 6 && s.beds), noWood = dry && v.stock.wood < 6 && !on.has("wood");
   if (sites.length) jobs.push([(told.length ? 8 : 5) * up("build"), () => build(v, f, pick(told.length ? told : sites))]);
   if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop ? 7 : 4) * up("food"), () => farm(v, f, ripe)]);
-  if ((v.stock.wood < need.wood || (top === "wood" && v.stock.wood < 160)) && busy("chop") < Math.max(2, pop * (top === "wood" ? 0.85 : 0.45)) && w.trees.length) jobs.push([5 * up("wood"), () => chop(v, f)]);
-  if ((v.ideas.has("masonry") || top === "stone") && v.stock.stone < need.stone + (top === "stone" ? 120 : 10) && busy("mine") < Math.max(1, pop * (top === "stone" ? 0.85 : 0.3))) jobs.push([(need.stone ? 4 : 1.5) * up("stone"), () => mine(v, f, false)]);
+  if ((v.stock.wood < need.wood || on.has("wood")) && busy("chop") < Math.max(2, pop * (on.has("wood") ? share : 0.45)) && w.trees.length) jobs.push([noWood ? 24 : 5 * up("wood"), () => chop(v, f)]);
+  if ((v.ideas.has("masonry") || on.has("stone")) && v.stock.stone < need.stone + (on.has("stone") ? 120 : 10) && busy("mine") < Math.max(1, pop * (on.has("stone") ? (noWood ? 0.5 : share) : 0.3))) jobs.push([(need.stone ? 4 : 1.5) * up("stone"), () => mine(v, f, false)]);
   if (v.ideas.has("goldwork") && v.stock.gold < need.gold + 2 && busy("mine") < pop * 0.5) jobs.push([5, () => mine(v, f, true)]);
-  if (v.stock.food < pop * (top === "food" ? 5 : 1.6) && v.bushes.length && busy("pick") < (top === "food" ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f)]);
-  if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || top === "food" ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f)]);
+  if (v.stock.food < pop * (on.has("food") ? 5 : 1.6) && v.bushes.length && busy("pick") < (on.has("food") ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f)]);
+  if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || on.has("food") ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f)]);
   if (v.ideas.has("forestry") && w.trees.length < 42 && w.warmth > 0 && busy("plant") < 1) jobs.push([1.6, () => sapling(v, f)]);
   if (jobs.length) { let t = Math.random() * jobs.reduce((a, b) => a + b[0], 0); for (const [k, j] of jobs) if ((t -= k) <= 0) return j(); }
   return Math.random() < 0.4 ? chat(v, f) : wander(v, f);
@@ -209,7 +211,7 @@ function* sleep(v: Valley, f: Folk): Task {
 
 /* ---- work ---- */
 function* build(v: Valley, f: Folk, s: Site): Task {
-  f.job = "build"; f.doing = (s.repair ? "mending " : "building ") + s.name; s.workers++; f.tool = 1;
+  f.job = "build"; f.doing = (s.repair ? "mending " : s.ruin ? "rebuilding " : "building ") + s.name; s.workers++; f.tool = 1;
   try {
     for (let spell = 0; spell < 5 && !s.done; spell++) {
       const side = irnd(4), t = Math.random();
@@ -231,7 +233,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
           const i = s.cells[s.next];
           if (m !== M.EMPTY && m !== M.DIRT && m !== M.SOIL && m !== M.PATH) {
             const kind = m === M.GOLD ? "gold" : isStone(m) && (v.stock.stone > 0 || s.paid.stone > 0) ? "stone" : "wood";
-            if (s.paid[kind] <= 0) { if (v.stock[kind] <= 0) { if (blow === 0) { yield 20; } return; } v.stock[kind]--; s.paid[kind] += kind === "gold" ? 9 : PER; }
+            if (s.paid[kind] <= 0) { if (v.stock[kind] <= 0) { if (blow === 0) { yield 20; } return; } v.stock[kind]--; s.paid[kind] += kind === "gold" ? 5 : PER; }
             s.paid[kind]--;
           }
           const c = v.w.m[i];
