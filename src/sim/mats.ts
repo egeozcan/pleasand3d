@@ -9,6 +9,7 @@ export const M = {
   FLOWER: 30, TUFT: 31, SPRINGMOSS: 32, COAL: 33, ORE: 34, GOLD: 35, SOIL: 36, CROP: 37, WHEAT: 38, FAUCET: 39,
   DRAIN: 40, CLONER: 41, GAS: 42, BERRY: 43, PLASTER: 44, CLOTH: 45, WINDOW: 46, TILE: 47, BLOSSOM: 48, THERMITE: 49,
   BURNTHERMITE: 50, GLOWCAP: 51, RUBBLE: 52, PATH: 53, PUFFBALL: 54, FOAM: 55, SOAP: 56, REED: 57, MOLTEN: 58,
+  SLATE: 59, SHINGLE: 60, OCHRE: 61, BLUSH: 62,
 } as const;
 export type Mat = (typeof M)[keyof typeof M];
 
@@ -80,6 +81,10 @@ const D: Record<number, MatDef> = {
   [M.CLOTH]: { name: "cloth", kind: KIND.SOLID, density: 9, cols: ["#e0574f", "#4f86d9", "#f0c04a", "#5cb56a"], burn: 0.45, life: 30, tough: 0 },
   [M.WINDOW]: { name: "window", kind: KIND.SOLID, density: 9, cols: ["#ffd884", "#ffcf6c"], glow: [0.8, 0.5, 0.2], tough: 0 },
   [M.TILE]: { name: "roof tile", kind: KIND.SOLID, density: 9, cols: ["#d3603f", "#c25336", "#df7050", "#ae4630"], tough: 0.3 },
+  [M.SLATE]: { name: "slate", kind: KIND.SOLID, density: 9, cols: ["#5577a8", "#4b6a98", "#6487b9", "#425e88"], tough: 0.3 },
+  [M.SHINGLE]: { name: "shingle", kind: KIND.SOLID, density: 9, cols: ["#5e9a78", "#528a6a", "#6cab88", "#487b5e"], tough: 0.3 },
+  [M.OCHRE]: { name: "ochre plaster", kind: KIND.SOLID, density: 9, cols: ["#f0cf8e", "#e6c27e", "#f7da9f", "#dbb46f"], burn: 0.05, life: 90, left: M.ASH, tough: 0.15 },
+  [M.BLUSH]: { name: "pink plaster", kind: KIND.SOLID, density: 9, cols: ["#efc0ae", "#e6b3a0", "#f6cfbf", "#daa591"], burn: 0.05, life: 90, left: M.ASH, tough: 0.15 },
   [M.BLOSSOM]: { name: "blossom", kind: KIND.SOLID, density: 9, cols: ["#ffa8c8", "#ff94ba", "#ffc0d8", "#ff7fae"], burn: 0.45, life: 24, soft: true, tough: 0 },
   [M.THERMITE]: { name: "thermite", kind: KIND.POWDER, density: 7, cols: ["#a8574a", "#8c8c98", "#bb6a55", "#6f6f7c"], run: 0.7, tough: 0.3 },
   [M.BURNTHERMITE]: { name: "burning thermite", kind: KIND.POWDER, density: 7, cols: ["#ffffff", "#fff2c8"], glow: [2.4, 2.1, 1.6], run: 0.6, tough: 0.3, proof: true },
@@ -93,7 +98,10 @@ const D: Record<number, MatDef> = {
   [M.MOLTEN]: { name: "molten glass", kind: KIND.LIQUID, density: 6, cols: ["#ffb05a", "#ff9440"], run: 0.1, glow: [0.8, 0.4, 0.1], proof: true },
 };
 
-export const NMAT = 59;
+export const NMAT = 63;
+/* the same stuff in other colours, so that a street is not all one house */
+export const tiled = (m: number) => m === M.TILE || m === M.SLATE || m === M.SHINGLE;
+export const plastered = (m: number) => m === M.PLASTER || m === M.OCHRE || m === M.BLUSH;
 export const DEF: MatDef[] = [];
 for (let i = 0; i < NMAT; i++) DEF.push(D[i]);
 

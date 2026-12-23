@@ -78,13 +78,13 @@ void main(){
   /* leaves that hang between the eye and what it is looking at get out of the way */
   if (IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.)) {
     vec3 a = uFocus-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
-    float hide = smoothstep(.34,.2,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
+    float hide = smoothstep(.31,.26,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
     if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide*.95 > d) discard; }
   }
   /* a roof that hides what somebody is wishing about has a window in it */
-  if (uPeek.w > .01 && (IS(${M.THATCH}.)||IS(${M.TILE}.)||IS(${M.PLANK}.)||IS(${M.WOOD}.)||IS(${M.BRICK}.)||IS(${M.PLASTER}.)||IS(${M.WINDOW}.)||IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.))) {
+  if (uPeek.w > .01 && (IS(${M.THATCH}.)||(IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.))||IS(${M.PLANK}.)||IS(${M.WOOD}.)||IS(${M.BRICK}.)||(IS(${M.PLASTER}.)||IS(${M.OCHRE}.)||IS(${M.BLUSH}.))||IS(${M.WINDOW}.)||IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.))) {
     vec3 a = uPeek.xyz-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
-    float R = 1.6+3.7*t, hide = smoothstep(R+.7,R-.7,r)*step(t,1.-5./L)*uPeek.w;
+    float R = 1.6+3.7*t, hide = smoothstep(R+.35,R-.35,r)*step(t,1.-5./L)*uPeek.w;
     if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide > d) discard; }
   }
   /* and whatever is right up against the eye is not worth looking at */
@@ -126,8 +126,8 @@ void main(){
     float st = hash2(vec2(floor((vUV.x+vCell.x+vCell.z)*7.), vCell.y)); c *= 1.+(st-.5)*.34*smoothstep(1.4,.5,w*1.7);
     c *= top ? .97+.09*step(.2,vUV.y) : .80+.24*smoothstep(.0,.35,vUV.y);
   }
-  else if (IS(${M.PLASTER}.)) { c *= .965+.05*vnoise((vP.xz+vP.yy)*1.7); }
-  else if (IS(${M.BRICK}.)||IS(${M.TILE}.)) {
+  else if ((IS(${M.PLASTER}.)||IS(${M.OCHRE}.)||IS(${M.BLUSH}.))) { c *= .965+.05*vnoise((vP.xz+vP.yy)*1.7); }
+  else if (IS(${M.BRICK}.)||(IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.))) {
     vec2 q = vec2(vUV.x+(vCell.x+vCell.z)*1. + mod(vCell.y,2.)*.5, vUV.y);
     c *= (fract(q.y)<.14||fract(q.x*1.)<.1) ? .78 : 1.04;
   } else if (IS(${M.SAND}.)) { 

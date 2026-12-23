@@ -1,10 +1,10 @@
 /* what the village builds, as lists of voxels in the order they are laid. x across the front, z out of the front door,
    y up from the floor (y 0 is the ground itself). */
-import { M } from "../sim/mats.ts";
+import { M, tiled } from "../sim/mats.ts";
 
 export type Cell = [number, number, number, number];
 export interface Plan { w: number; d: number; h: number; cells: Cell[]; door: [number, number]; wood: number; stone: number; gold: number; }
-export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mill" | "jetty" | "duck" | "hearth";
+export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mill" | "jetty" | "duck" | "hearth" | "hall" | "market";
 
 /* one log, or one block of stone, makes this many voxels of house */
 export const PER = 12;
@@ -18,13 +18,14 @@ class Draft {
 }
 const count = (c: Cell[], f: (m: number) => boolean) => c.filter(q => f(q[3])).length;
 function done(d: Draft, w: number, dd: number, h: number, door: [number, number], per = PER): Plan {
-  const cells = sorted(d.c), st = count(cells, m => m === M.BRICK || m === M.TILE), au = count(cells, m => m === M.GOLD);
+  const cells = sorted(d.c), st = count(cells, m => m === M.BRICK || tiled(m)), au = count(cells, m => m === M.GOLD);
   return { w, d: dd, h, cells, door, stone: Math.ceil(st / per), gold: Math.ceil(au / AU), wood: Math.ceil((cells.length - st - au) / per) };
 }
 
 export function house(stone: boolean, look: number): Plan {
-  const p = new Draft(), W = look % 3 === 1 ? 11 : 9, D = 9, T = 6;
-  const wall = stone ? M.BRICK : M.PLASTER, beam = M.WOOD, roof = stone || look % 3 === 2 ? M.TILE : M.THATCH, mid = (W - 1) / 2;
+  /* what colour it is painted, and then the shape.  a cottage, a long house, a tiled one, one with a floor on top, one with a porch, and one that thinks it is a tower */
+  const hue = Math.floor(look / 6) % 4; look %= 6; const p = new Draft(), W = look % 3 === 1 ? 11 : 9, D = 9, T = look === 3 ? 11 : 6, slab = [M.TILE, M.SLATE, M.SHINGLE, M.TILE][hue];
+  const wall = stone ? M.BRICK : [M.PLASTER, M.PLASTER, M.OCHRE, M.BLUSH][hue], beam = M.WOOD, roof = stone || look % 3 === 2 || look === 3 ? slab : M.THATCH, mid = (W - 1) / 2;
   p.fill(0, 0, 0, W - 1, 0, D - 1, M.PLANK);
   for (let y = 1; y <= T; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const ex = x === 0 || x === W - 1, ez = z === 0 || z === D - 1;
@@ -44,21 +45,32 @@ export function house(stone: boolean, look: number): Plan {
   for (let z = -1; z <= D; z++) for (let x = -1; x <= W; x++) {
     const y = top(z);
     p.put(x, y, z, roof);
-    if (y - 1 > T || z < 0 || z >= D) p.put(x, y - 1, z, x === -1 || x === W ? (stone ? M.TILE : M.PLANK) : roof);
+    if (y - 1 > T || z < 0 || z >= D) p.put(x, y - 1, z, x === -1 || x === W ? (stone ? slab : M.PLANK) : roof);
   }
   for (const x of [0, W - 1]) for (let z = 0; z < D; z++) for (let y = T + 1; y < top(z) - 1; y++) p.put(x, y, z, y === T + 2 && z === (D - 1) / 2 ? M.WINDOW : wall);
+  if (look === 3) { /* upstairs: a beam all round, and windows to look down on people from */
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (x === 0 || z === 0 || x === W - 1 || z === D - 1) p.put(x, 6, z, beam);
+    for (const x of [mid - 2, mid + 2]) p.fill(x, 8, D - 1, x, 9, D - 1, M.WINDOW); p.put(mid, 9, D - 1, M.WINDOW); for (const x of [0, W - 1]) p.fill(x, 8, 3, x, 9, 5, M.WINDOW); p.fill(mid - 1, 8, 0, mid + 1, 9, 0, M.WINDOW);
+  }
+  if (look === 4) { /* an awning over the door, on two posts, and a flower box under each window */
+    for (const x of [0, W - 1]) { p.fill(x, 1, D + 1, x, 4, D + 1, M.WOOD); } for (let z = D; z <= D + 2; z++) p.fill(-1, 5 - (z > D + 1 ? 1 : 0), z, W, 5 - (z > D + 1 ? 1 : 0), z, z & 1 ? M.CLOTH : M.TILE);
+  }
+  if (look === 5) { /* a gable over the door, and a second chimney because the first one was lonely */
+    for (let k = 0; k <= 2; k++) p.fill(mid - 2 + k, T + 2 + k, D - 2, mid + 2 - k, T + 2 + k, D, roof); p.put(mid, T + 2, D, M.WINDOW); p.fill(W - 3, T + 2, 2, W - 2, top(1) + 2, 3, M.BRICK);
+  }
+  if (look === 1 || look === 5) for (const x of [1, W - 2]) { p.put(x, 2, D, M.PLANK); }
   /* a chimney up the back */
   p.fill(1, 1, 1, 2, top(1) + 3, 2, M.BRICK);
   /* two beds, and a lantern over the door */
   p.fill(W - 3, 1, 1, W - 2, 1, 3, M.CLOTH); p.fill(1, 1, 4, 1, 1, 6, M.CLOTH);
   p.put(mid, T, D, M.LAMP);
-  return done(p, W, D, T + 9, [mid, D + 1]);
+  return done(p, W, D, T + 9, [mid, D + (look === 4 ? 3 : 1)]);
 }
 
 /* (drawn once, and looked at a great many times) */
 const drawn = new Map<string, Plan>();
 export function of(kind: SiteKind, look = 0, len = 9): Plan { const k = kind + look + "," + len; let p = drawn.get(k); if (!p) drawn.set(k, (p = draw(kind, look, len))); return p; }
-function draw(kind: SiteKind, look: number, len: number): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : hearth(); }
+function draw(kind: SiteKind, look: number, len: number): Plan { return kind === "house" || kind === "stonehouse" ? house(kind === "stonehouse", look) : kind === "farm" ? farm() : kind === "lamp" ? lamp() : kind === "tower" ? tower() : kind === "mill" ? mill() : kind === "jetty" ? jetty(len) : kind === "duck" ? duck() : kind === "hall" ? hall() : kind === "market" ? market() : hearth(); }
 export function farm(): Plan {
   const p = new Draft(), W = 13, D = 11;
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
@@ -84,8 +96,37 @@ export function tower(): Plan {
   for (let k = 0; k < S; k++) for (const [x, z] of [[k, 0], [k, S - 1], [0, k], [S - 1, k]]) if (k % 2 === 0) p.put(x, T + 1, z, M.BRICK);
   for (const [x, z] of [[1, 1], [S - 2, 1], [1, S - 2], [S - 2, S - 2]]) p.fill(x, T + 1, z, x, T + 5, z, M.WOOD);
   for (let k = 0; k < 5; k++) p.fill(k, T + 6 + k, k, S - 1 - k, T + 6 + k, S - 1 - k, M.TILE);
-  p.fill(c - 1, T + 2, c - 1, c + 1, T + 4, c + 1, M.GOLD); p.put(c, T + 5, c, M.WOOD); p.put(1, T, c, M.LAMP);
+  p.fill(c - 1, T + 2, c - 1, c + 1, T + 4, c + 1, M.METAL); p.put(c, T + 5, c, M.WOOD); p.put(1, T, c, M.LAMP);
   const q = done(p, S, S, T + 12, [c, S + 1]); q.gold = 0; q.wood += 6; return q;
+}
+/* where they hold meetings about the last meeting: two floors, a stair up to the door, and a clock with no hands */
+export function hall(): Plan {
+  const p = new Draft(), W = 17, D = 11, T = 10, m = 8;
+  p.fill(0, 0, 0, W - 1, 0, D - 1, M.BRICK);
+  for (let y = 1; y <= T; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const ex = x === 0 || x === W - 1, ez = z === 0 || z === D - 1; if (ex || ez) p.put(x, y, z, (ex && ez) || (ez && x % 4 === 0) || y === 6 || y === T ? (y === 6 || y === T ? M.WOOD : M.BRICK) : y < 3 ? M.BRICK : M.PLASTER); }
+  for (const z of [0, D - 1]) for (const x of [2, 6, 10, 14]) { p.fill(x, 3, z, x, 4, z, M.WINDOW); p.fill(x, 8, z, x, 8, z, M.WINDOW); } for (const x of [0, W - 1]) for (const z of [3, 7]) { p.fill(x, 3, z, x, 4, z, M.WINDOW); p.put(x, 8, z, M.WINDOW); }
+  p.fill(m - 1, 1, D - 1, m + 1, 5, D - 1, 0);
+  for (let z = -1; z <= D; z++) { const y = T + 1 + Math.min(z + 1, D - z); p.fill(-1, y, z, W, y, z, M.SLATE); if (y > T + 1) p.fill(0, y - 1, z, W - 1, y - 1, z, M.SLATE); }
+  for (const x of [0, W - 1]) for (let z = 1; z < D - 1; z++) for (let y = T + 1; y < T + Math.min(z + 1, D - z); y++) p.put(x, y, z, M.PLASTER);
+  /* the clock tower */
+  for (let y = T + 1; y <= T + 14; y++) for (let z = 3; z <= 7; z++) for (let x = m - 2; x <= m + 2; x++) { const e = x === m - 2 || x === m + 2 || z === 3 || z === 7; if (e) p.put(x, y, z, y === T + 13 || y === T + 8 ? M.WOOD : M.PLASTER); else p.put(x, y, z, 0); }
+  for (const z of [3, 7]) { p.fill(m - 1, T + 9, z, m + 1, T + 11, z, M.WINDOW); p.put(m, T + 10, z, M.LAMP); } for (const x of [m - 2, m + 2]) { p.fill(x, T + 9, 4, x, T + 11, 6, M.WINDOW); p.put(x, T + 10, 5, M.LAMP); }
+  for (let k = 0; k < 4; k++) p.fill(m - 3 + k, T + 15 + k, 2 + k, m + 3 - k, T + 15 + k, 8 - k, M.SLATE); p.fill(m, T + 19, 5, m, T + 21, 5, M.WOOD); p.put(m, T + 22, 5, M.CLOTH); p.put(m + 1, T + 22, 5, M.CLOTH);
+  p.put(m - 2, 5, D, M.LAMP); p.put(m + 2, 5, D, M.LAMP);
+  const q = done(p, W, D, T + 23, [m, D + 1]); return q;
+}
+/* four stalls with striped awnings, round a post with a light on it */
+export function market(): Plan {
+  const p = new Draft(), S = 13;
+  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) if (Math.hypot(x - 6, z - 6) < 6.9) p.put(x, 0, z, M.PATH);
+  for (const [a, b] of [[0, 0], [8, 0], [0, 8], [8, 8]]) {
+    for (const [x, z] of [[a, b], [a + 4, b], [a, b + 4], [a + 4, b + 4]]) p.fill(x, 1, z, x, 5, z, M.WOOD);
+    p.fill(a + 1, 1, b + 2, a + 3, 1, b + 2, M.PLANK); p.fill(a + 1, 2, b + 2, a + 3, 2, b + 2, M.PLANK);
+    const wares = [M.BERRY, M.WHEAT, M.HONEY, M.CLOTH][(a ? 1 : 0) + (b ? 2 : 0)]; if (wares !== M.WHEAT && wares !== M.HONEY) p.fill(a + 1, 3, b + 2, a + 3, 3, b + 2, wares === M.BERRY ? M.TILE : wares); else p.put(a + 2, 3, b + 2, wares === M.WHEAT ? M.THATCH : M.GLASS);
+    for (let z = 0; z < 5; z++) for (let x = 0; x < 5; x++) p.put(a + x, z === 0 || z === 4 ? 5 : 6, b + z, x & 1 ? M.PLASTER : a === b ? M.TILE : M.CLOTH);
+  }
+  p.fill(6, 1, 6, 6, 8, 6, M.WOOD); p.put(6, 9, 6, M.LAMP); for (const [x, z] of [[5, 6], [7, 6], [6, 5], [6, 7]]) p.put(x, 8, z, M.LAMP); p.put(6, 10, 6, M.CLOTH);
+  return done(p, S, S, 11, [6, S + 1]);
 }
 export function mill(): Plan {
   const p = new Draft(), S = 9;

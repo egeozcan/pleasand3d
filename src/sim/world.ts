@@ -731,4 +731,4 @@ export class World {
 /* these never do anything of their own accord, so a turn skips straight over them */
 const QUIET = new Uint8Array(64);
 for (const q of [M.STONE, M.BEDROCK, M.DIRT, M.TURF, M.WOOD, M.LEAF, M.PINE, M.PLANK, M.THATCH, M.BRICK, M.GLASS, M.METAL, M.LAMP,
-  M.SPRINGMOSS, M.COAL, M.ORE, M.GOLD, M.SOIL, M.BERRY, M.PLASTER, M.CLOTH, M.WINDOW, M.TILE, M.BLOSSOM, M.PATH]) QUIET[q] = 1;
+  M.SPRINGMOSS, M.COAL, M.ORE, M.GOLD, M.SOIL, M.BERRY, M.PLASTER, M.CLOTH, M.WINDOW, M.TILE, M.SLATE, M.SHINGLE, M.OCHRE, M.BLUSH, M.BLOSSOM, M.PATH]) QUIET[q] = 1;

@@ -3,7 +3,7 @@
 import type { Valley, Folk, Site } from "./valley.ts";
 import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
 import { AU, PER } from "./plans.ts";
-import { FLOOR, LIQUID, M, HURTS, SOFT } from "../sim/mats.ts";
+import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 
 export type Task = Generator<number, void, void>;
@@ -52,10 +52,13 @@ export function think(v: Valley, f: Folk): Task {
   if (f.burning) return douse(v, f);
   if (v.nav.stand(X, Y, Z) === 3 || (LIQUID[w.get(X, Y, Z)] && !v.nav.stand(X, Y, Z))) return ashore(v, f);
   if (f.stuck > 4) return leap(v, f);
+  /* a snowdrift in a treetop is no place to stand */
+  for (let y = Y - 1; y > Y - 5; y--) { const c = w.get(X, y, Z); if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) { for (let k = y + 1; k < Y; k++) for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (w.get(X + p, k, Z + q) === M.SNOW) w.set(X + p, k, Z + q, M.EMPTY); return leap(v, f); } if (c !== M.SNOW) break; }
   if (f.islander && !f.safe && Math.hypot(f.x - v.land.island[0], f.z - v.land.island[1]) < 8) return picnic(v, f);
   const alarm = v.alarm && v.tick - v.alarm.t < 160 ? v.alarm : null;
   if (alarm && v.ideas.has("buckets") && Math.hypot(alarm.x - f.x, alarm.z - f.z) < 90) return bucket(v, f);
   if (alarm && Math.hypot(alarm.x - f.x, alarm.z - f.z) < 9) { f.job = "flee"; v.watch = { x: alarm.x, z: alarm.z, t: 0 }; return flee(v, f); }
+  if (v.tick < v.feast && !alarm && v.hearth().lit) return owl(v, f);
   if (f.hunger > 62 && (v.stock.food > 0 || v.bushes.length)) return eat(v, f);
   if (f.cold > 45) return warm(v, f);
   const h = v.hour;
@@ -95,7 +98,7 @@ const can = (v: Valley, s: Site) => {
   if (m === M.GOLD) return v.stock.gold > 0 || s.paid.gold > 0;
   return isStone(m) ? v.stock.stone > 0 || v.stock.wood > 6 || s.paid.stone > 0 : v.stock.wood > 0 || s.paid.wood > 0;
 };
-const isStone = (m: number) => m === M.BRICK || m === M.TILE;
+const isStone = (m: number) => m === M.BRICK || tiled(m);
 function nextMat(v: Valley, s: Site) { while (s.next < s.cells.length && v.right(s, s.next)) s.next++; return s.next < s.cells.length ? s.mats[s.next] : -1; }
 
 /* ---- pastimes ---- */
@@ -199,7 +202,7 @@ function* campfire(v: Valley, f: Folk): Task {
 }
 /* staying up: a bit of sitting, a bit of singing, a bit of dancing */
 function* owl(v: Valley, f: Folk): Task {
-  const h = v.hearth(), a = (f.id * 2.4) % 6.28; f.job = "owl"; f.doing = "staying up late";
+  const h = v.hearth(), a = (f.id * 2.4) % 6.28; f.job = "owl"; f.doing = v.tick < v.feast ? "at the feast" : "staying up late";
   if (!(yield* go(v, f, Math.round(h.x + 3 + Math.cos(a) * 5.4), h.y + 1, Math.round(h.z + 3 + Math.sin(a) * 5.4), 1))) { yield 30; return; }
   face(f, h.x + 3.5, h.z + 3.5); const dance = Math.random() < 0.5; f.anim = dance ? "cheer" : "sit"; if (dance) f.doing = "dancing round the fire"; v.say(f, dance ? "dance" : "owl");
   for (let k = 0; k < 24; k++) { if (dance) f.yaw += 0.7; f.cold = Math.max(0, f.cold - 2); f.joy = Math.min(100, f.joy + 0.2); yield 10; }

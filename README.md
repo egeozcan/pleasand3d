@@ -8,7 +8,9 @@ You are the hand in the sky above a small valley made of 1.3 million voxels, and
 - **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left (or two of them), and most people go for that first. Click a building to have it mended first, or taken down.
 - **Look after them.** They chop, build, farm, fish, get cold in winter and have ideas once something puts one in their heads.
 - **Grant wishes.** Fill the pond, find the goat, get somebody to the island (a bridge is polite, throwing is quicker).
-- **Weather trouble.** Lava from the hill, thunderstorms, falling stars, hard frosts and a very large duck. Save the village and there is a party. Do nothing and houses fall, and somebody leaves by rocket.
+- **Weather trouble.** Lava from the hill, thunderstorms, falling stars, hard frosts and a very large duck. Save the village and there is a party. Do nothing and houses fall, and somebody leaves by rocket. Every house with a hole in it is counted, by name.
+- **Build something they would never think of.** A bath on stilts, a lighthouse, a road up the tall rock, a roof over the campfire.
+- **Look up.** Balloons drift over now and then with a parcel underneath. Cut it down.
 - **Work up to THE GOLDEN DUCK.** Or play in the sandbox with every tool and no wishes.
 
 ## Playing
