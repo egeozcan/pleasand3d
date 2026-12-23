@@ -80,7 +80,8 @@ function frame(now: number) {
   /* the hand keeps working when the world is stopped */
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
-  e.boxes.begin(); e.bits.begin(); actors.look = hand.f;
+  e.boxes.begin(); e.bits.begin(); e.veil.begin(); actors.veil = e.veil; actors.look = hand.f;
+  { const p = playing ? wishes.open.find(o => o.trouble && !o.done && !o.verdict && o.posts) : null; actors.posts = p ? p.posts!() : []; }
   actors.glint = playing && wishes.open.some(o => o.id === "gold" && !o.done) ? wishes.glint : null;
   const L = e.light; L.windows = v.night ? 1 : 0.15; L.scan(w, e.frame % NCH);
   actors.draw(e.boxes, e.bits, v, al, clock, busy ? dt * Math.min(2, busy) : 0, L, e.cam.position); if (playing) hand.draw(e.boxes, e.bits, clock, al);

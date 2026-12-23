@@ -71,7 +71,7 @@ export type Quality = "low" | "medium" | "high";
 export class Engine {
   gl: THREE.WebGLRenderer; cam = new THREE.PerspectiveCamera(36, 1, 1, 1600);
   u: Uniforms; vox: Voxels; light = new LightBox();
-  boxes: Boxes; bits: Boxes; far: Boxes;
+  boxes: Boxes; bits: Boxes; far: Boxes; veil: Boxes; private veilM: THREE.Material[]; private veilScene = new THREE.Scene();
   private boxScene = new THREE.Scene(); private farScene = new THREE.Scene(); private boxDepth: THREE.RawShaderMaterial;
   private edge!: THREE.Mesh; private shade!: THREE.Mesh;
   private sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
@@ -94,6 +94,7 @@ export class Engine {
     this.vox = new Voxels(this.u);
     const bm = Boxes.material(this.u); this.boxDepth = Boxes.depth(this.u);
     this.boxes = new Boxes(bm, 9000); this.bits = new Boxes(bm, 9000); this.far = new Boxes(bm, 9000);
+    this.veil = new Boxes(Boxes.veil(this.u, true), 2600); this.veilM = [this.veil.mesh.material as THREE.Material, Boxes.veil(this.u, false)]; this.veilScene.add(this.veil.mesh); this.veilScene.matrixWorldAutoUpdate = false;
     this.boxScene.add(this.boxes.mesh, this.bits.mesh); this.edge = this.boxes.outlined(this.u); this.shade = this.boxes.shaded(this.u); this.farScene.add(this.far.mesh);
     for (const s of [this.vox.solidScene, this.vox.clearScene, this.boxScene, this.farScene, this.fsScene]) s.matrixWorldAutoUpdate = false;
     const tri = new THREE.BufferGeometry(); tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -180,7 +181,7 @@ export class Engine {
     this.hour = setHour(hour, u, gloom, winter);
     for (let k = 0; k < (this.quality === "low" ? 1 : 2); k++) this.light.spread();
     this.light.upload();
-    this.boxes.end(); this.bits.end();
+    this.boxes.end(); this.veil.end(); this.bits.end();
     /* from the sun */
     if (this.quality !== "low" || this.frame % 2 === 0) {
       const s = this.sun, dir = u.uSun.value as THREE.Vector3, R = 106;
@@ -209,6 +210,7 @@ export class Engine {
     this.pass(this.m.copy, this.rt1);
     u.tScene.value = this.rt0.texture; u.tDepth.value = this.rt0.depthTexture;
     gl.render(this.vox.clearScene, cam);
+    if (this.veil.n) for (const m of this.veilM) { this.veil.mesh.material = m; gl.render(this.veilScene, cam); }
     u.tScene.value = null; u.tDepth.value = null;
     /* the glow */
     const { down, up, final } = this.m; let src = this.rt1;

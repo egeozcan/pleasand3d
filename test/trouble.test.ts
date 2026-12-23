@@ -14,6 +14,17 @@ const trouble = (kind: number, seed: number, play: (v: Valley, w: Wishes, t: num
 };
 const idle = () => {};
 test("a trouble left alone earns nothing, however it ends", () => { for (const k of [0, 1, 2, 3, 4]) { const { o, lost } = trouble(k, 11, idle); assert.equal(o.stars, 0, o.title); assert.equal(!!o.failed, !o.luck, o.title); if (lost > 0) assert.ok(o.failed, `${o.title}: lost ${lost}, ${o.verdict}`); } });
+/* the ones that come later: which index in the list brings them, and what time of day they like */
+const later = (kind: 5 | 6, seed: number, play: (v: Valley, w: Wishes) => void) => {
+  const v = new Valley(seed), w = new Wishes(v); w.stars = 12; v.room = 6; light(v); v.stock.food = 400; v.stock.wood = 400; w.troubleT = 1e9; for (let k = 0; k < 10; k++) { houses(v, 5); run(v, null, 14); } w.cool = 1e9; w.open.length = 0; v.freeze = true; v.year = 30 * TPS; if (kind === 6) v.clock = Math.round(9000 * 0.84);
+  w.troubles = kind === 5 ? 5 : 7; w.troubleT = 1; run(v, w, 0.2); const o = w.open.find(q => q.trouble)!; assert.ok(o, "no trouble came"); assert.equal(o.id, kind === 5 ? "blaze" : "spooks"); w.troubleT = 1e9; for (let k = 0; k < 200 * 6 && !o.verdict; k++) { play(v, w); run(v, w, 1 / 6); } assert.ok(o.verdict, "it never ended"); return { v, w, o };
+};
+test("a fire in the grass: water in front of it stops it", () => {
+  const { v, o } = later(5, 11, (v, w) => { for (const L of v.blaze) if (!L.out) { const x = Math.round(L.x), z = Math.round(L.z), g = v.w.ground(x, z); for (let q = -2; q <= 2; q++) for (let p = -2; p <= 2; p++) if (!v.w.get(x + p, g + 1, z + q)) v.w.set(x + p, g + 1, z + q, M.WATER); w.act("water", x, z); } }); assert.ok(o.stars >= 2, `${o.stars}: ${o.verdict}`); assert.equal(v.blaze.length, 0);
+});
+test("ghosts: a match held up to them sends them home, and left alone they wake everybody", () => {
+  const a = later(6, 11, (v, w) => { const s = v.spooks.find(q => !q.gone); if (s) w.act("match", s.x, s.z); }); assert.ok(a.o.stars >= 2, `${a.o.stars}: ${a.o.verdict}`); const b = later(6, 11, () => {}); assert.equal(b.o.stars, 0, b.o.verdict); assert.ok(b.o.failed); run(b.v, b.w, 4); assert.equal(b.v.spooks.length, 0);
+});
 test("the very large duck can be bought", () => {
   const { v, o } = trouble(1, 11, (v, w, t) => { const g = v.giant; if (!g || t < 3 || t % 1 > 0.17) return; const [vx, vz] = v.land.village, x = g.x + Math.sign(g.x - vx) * 3, z = g.z + Math.sign(g.z - vz) * 3; for (let k = 0; k < 14; k++) v.w.throwBit(Math.min(140, Math.max(3, x)) + (k % 4), v.w.ground(Math.min(140, Math.max(3, x)) | 0, Math.min(140, Math.max(3, z)) | 0) + 6, Math.min(138, Math.max(3, z)) + (k >> 2), 0, -0.3, 0, M.SEED); w.act("seed", x, z); });
   assert.ok(o.stars >= 2, `${o.stars}: ${o.verdict}`); let gold = 0; for (const c of v.w.m) if (c === M.GOLD) gold++; assert.ok(gold > 20);

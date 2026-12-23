@@ -6,6 +6,7 @@ import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 import type { Trade } from "./trades.ts";
+import { picnicSpot } from "./extras.ts";
 
 export type Task = Generator<number, void, void>;
 type Go = Generator<number, boolean, void>;
@@ -97,6 +98,8 @@ export function think(v: Valley, f: Folk): Task {
   if (v.stock.food < pop * (on.has("food") || own("farmer") ? 5 : 1.6) && v.bushes.length && busy("pick") < (on.has("food") ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f), "farmer"]);
   if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || on.has("food") ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f), "farmer"]);
   if ((v.ideas.has("forestry") || own("woodcutter")) && w.trees.length < (own("woodcutter") ? 60 : 42) && w.warmth > 0 && busy("plant") < 1) jobs.push([1.6, () => sapling(v, f), "woodcutter"]);
+  /* the hand has said which one comes first, and that goes for anybody */
+  { const u = sites.filter(s => s.urgent); if (u.length && trade !== "guard" && Math.random() < (trade && trade !== "builder" ? 0.35 : 0.8)) return build(v, f, pick(u)); }
   /* those with a trade stick to it, and only do somebody else's work when there is none of their own */
   if (trade) { const mine_ = jobs.filter(j => j[2] === trade); if (mine_.length && Math.random() < 0.9) jobs.splice(0, jobs.length, ...mine_); else if (trade === "guard") return patrol(v, f); }
   if (jobs.length) { let t = Math.random() * jobs.reduce((a, b) => a + b[0], 0); for (const [k, j] of jobs) if ((t -= k) <= 0) return j(); }
@@ -115,6 +118,12 @@ const isStone = (m: number) => m === M.BRICK || tiled(m);
 function nextMat(v: Valley, s: Site) { while (s.next < s.cells.length && v.right(s, s.next)) s.next++; return s.next < s.cells.length ? s.mats[s.next] : -1; }
 
 /* ---- pastimes, and the trades that look like them ---- */
+/* the big hand built it, nobody knows what for, and it is a lovely spot */
+function* outing(v: Valley, f: Folk, F: { x: number; z: number; w: number; d: number; name: string; picnics: number }): Task {
+  f.job = "outing"; f.doing = `off to ${F.name}`; const a = Math.random() * 6.28, r = Math.max(F.w, F.d) / 2 + 3, x = clamp(Math.round(F.x + F.w / 2 + Math.cos(a) * r), 3, W - 4), z = clamp(Math.round(F.z + F.d / 2 + Math.sin(a) * r), 3, D - 4), y = v.nav.surface(x, z);
+  if (y < 0 || !(yield* go(v, f, x, y, z, 3, { max: 5000 }))) { yield 20; return; }
+  face(f, F.x + F.w / 2, F.z + F.d / 2); f.doing = `having a sit by ${F.name}`; f.anim = "sit"; v.say(f, "folly"); yield 150 + irnd(150); f.joy = Math.min(100, f.joy + 14); v.thought += 9; F.picnics++; v.note("picnic", f.x, f.y, f.z, 1, f);
+}
 function* ponder(v: Valley, f: Folk): Task {
   f.job = "ponder"; f.doing = "thinking very hard"; const h = v.hearth(), a = f.id * 1.7;
   if (!(yield* go(v, f, clamp(Math.round(h.x + 3 + Math.cos(a) * 9), 3, W - 4), h.y + 1, clamp(Math.round(h.z + 3 + Math.sin(a) * 9), 3, D - 4), 3))) { yield 30; return; }
@@ -143,6 +152,7 @@ function* broom(v: Valley, f: Folk): Task {
 }
 
 function* wander(v: Valley, f: Folk): Task {
+  const F = Math.random() < 0.5 ? picnicSpot(v) : null; if (F) { yield* outing(v, f, F); return; }
   f.job = "wander"; f.doing = "out for a stroll";
   const [vx, vz] = v.land.village, far = Math.random() < 0.18 ? 44 : 20;
   for (let k = 0; k < 6; k++) {
@@ -287,15 +297,16 @@ function* build(v: Valley, f: Folk, s: Site): Task {
   f.job = "build"; f.doing = (s.repair ? "mending " : s.ruin ? "rebuilding " : "building ") + s.name; s.workers++; f.tool = 1;
   try {
     for (let spell = 0; spell < 5 && !s.done; spell++) {
-      const side = irnd(4), t = Math.random();
-      let x = side < 2 ? Math.round(s.x + t * (s.w - 1)) : side === 2 ? s.x - 2 : s.x + s.w + 1, z = side >= 2 ? Math.round(s.z + t * (s.d - 1)) : side === 0 ? s.z - 2 : s.z + s.d + 1;
+      /* a few places to stand, all the way round, and the most sensible of them: level with it, and not on the neighbours' roof */
+      let x = s.x - 2, z = s.z - 2, best = 1e9;
+      for (let k = 0; k < 8; k++) { const side = (spell + k) & 3, t = Math.random(), X = clamp(side < 2 ? Math.round(s.x + t * (s.w - 1)) : side === 2 ? s.x - 2 : s.x + s.w + 1, 2, W - 3), Z = clamp(side >= 2 ? Math.round(s.z + t * (s.d - 1)) : side === 0 ? s.z - 2 : s.z + s.d + 1, 2, D - 3), Y = v.nav.surface(X, Z); if (Y < 0) continue; const o = v.siteAt(X, Z), q = Math.abs(Y - s.y - 1) * 1.5 + (o && o !== s ? 9 : 0) + (v.nav.stand(X, Y, Z) > 1 ? 4 : 0) + Math.hypot(X - f.x, Z - f.z) * 0.12 + Math.random() * 3; if (q < best) { best = q; x = X; z = Z; } }
       if (s.kind === "jetty") { const q = v.nav.surface(s.door[0], s.door[2]); x = s.door[0]; z = s.door[2]; if (q < 0) { s.fails++; return; } }
       x = clamp(x, 2, W - 3); z = clamp(z, 2, D - 3);
       const y = v.nav.surface(x, z);
       /* near enough will do: a board can be thrown up from below */
       if (y < 0) { yield 6; continue; }
-      if (!(yield* go(v, f, x, y, z, s.kind === "jetty" ? 4 : 2)) && !(yield* go(v, f, x, y, z, 3, { partial: true, max: 5000 }))) { s.fails++; yield 12; continue; }
-      if (Math.hypot(f.x - s.x - s.w / 2, f.z - s.z - s.d / 2) > 16 + Math.max(s.w, s.d) / 2) { s.fails++; yield 12; continue; }
+      if (!(yield* go(v, f, x, y, z, s.kind === "jetty" ? 4 : 2)) && !(yield* go(v, f, x, y, z, 3, { partial: true, max: 9000 }))) { s.fails++; s.why ??= { s: "there is no way out from where they are", x: f.x, y: f.y, z: f.z }; yield 12; continue; }
+      if (Math.hypot(f.x - s.x - s.w / 2, f.z - s.z - s.d / 2) > 18 + Math.max(s.w, s.d) / 2 + s.fails * 5) { s.fails++; s.why = { s: v.w.near(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z), 5, M.LAVA) ? "there is lava in the way" : v.w.near(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z), 4, M.FIRE) ? "there is a fire in the way" : Math.abs(f.y - s.y) > 3 ? "it is too steep to climb. Dig them some steps" : "something is in the way, here", x: f.x, y: f.y, z: f.z }; yield 12; continue; }
       if (nextMat(v, s) < 0) return;
       face(f, s.x + s.w / 2, s.z + s.d / 2);
       for (let blow = 0; blow < 7; blow++) {
@@ -311,7 +322,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
           }
           const c = v.w.m[i];
           if (c === M.EMBER || c === M.FIRE) return;
-          v.w.put(i, m); s.next++; laid++; s.fails = 0;
+          v.w.put(i, m); s.next++; laid++; s.fails = 0; s.why = undefined;
           if (q === 0) v.cue("place", xOf(i) + 0.5, yOf(i) + 0.5, zOf(i) + 0.5, m);
         }
         if (!laid) return;

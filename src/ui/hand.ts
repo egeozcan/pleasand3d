@@ -32,7 +32,7 @@ export class Hand {
   /* a house on the end of a finger, looking for somewhere to stand */
   placing: { kind: SiteKind; look: number; turn: number } | null = null; spot: Fit | null = null; onPlaced: (s: Fit | null) => void = () => {};
   /* what has been dug up and not yet counted */
-  private dust = { stone: 0, wood: 0, gold: 0, t: 0, x: 0, y: 0, z: 0 };
+  private dust = { stone: 0, wood: 0, gold: 0, t: 0, s0: 0, g0: 0, x: 0, y: 0, z: 0 };
   private over0: [number, number, number] = [-99, -99, 20];
   /* an eye kept at a certain height, and not on the ground */
   private sky = 0;
@@ -274,7 +274,7 @@ export class Hand {
     if (this.tool === "dig" && this.hit && this.hit.m === M.WATER && this.v.w.get(this.hit.x, this.hit.y - 2, this.hit.z) === M.WATER) this.hit = this.cast(o, d, false);
     if (this.placing) { this.prey = null; this.overCloud = null; const h = this.cast(o, d, true); this.hit = h; const P = this.placing, key = h ? `${P.kind},${h.px},${h.pz},${P.turn},${P.look},${(this.v.tick / 20) | 0}` : ""; if (key !== this.asked) { this.asked = key; this.spot = h ? this.v.nearest(P.kind, h.px + 0.5, h.pz + 0.5, P.turn, P.look) : null; } return; }
     if (this.plane !== null) { const how = TOOL[this.tool].how; if (how !== "paint") this.plane = null; else { const Y = this.plane, t = (Y + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.02 && t > 0 && t < 400) { const x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); this.hit = x < 0 || z < 0 || x >= W || z >= D ? null : { x, y: Y, z, px: x, py: Y, pz: z, nx: 0, ny: 1, nz: 0, t, m: M.BRICK }; } } }
-    this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : 400));
+    this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : 400)); if (this.prey && !this.held && this.tool === "hand" && !this.touch) (this.prey.b as Folk).eyed = this.v.tick;
     /* (a storm hangs over everybody's heads: take hold of that first) */
     if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s && (s.kind === "storm" || this.wanted < 0 || (this.prey.b as Folk).id !== this.wanted)) this.prey = null; }
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
@@ -384,7 +384,9 @@ export class Hand {
   /* what comes out of the ground goes on the village pile */
   telling = ""; private arm = 150; private nick = 16;
   private count() {
-    const q = this.v.perks.has("spade") ? 2 : 1; this.arm = Math.min(150 * q, this.arm + 9 * q); this.nick = Math.min(16 * q, this.nick + 0.5 * q); const d = this.dust; if (++d.t < 18) return; d.t = 0; const st = Math.trunc(d.stone / 150), wd = Math.trunc(d.wood / 8); let au = Math.trunc(d.gold / 3), s = this.v.stock; d.stone -= st * 150; d.wood -= wd * 8; d.gold -= au * 3; if (au > 0 && this.v.perks.has("nose")) au *= 2;
+    const q = this.v.perks.has("spade") ? 2 : 1; this.arm = Math.min(150 * q, this.arm + 9 * q); this.nick = Math.min(16 * q, this.nick + 0.5 * q); const d = this.dust; if (++d.t < 18) return; d.t = 0; /* the more there is on the pile, the less of it anybody bothers to carry home */
+    const S0 = this.v.stock, few = (k: "stone" | "gold", n: number) => (this.wishes.sandbox || d[k] < (k === "stone" ? d.s0 : d.g0) ? 1 : 1 / Math.max(1, S0[k] / n)); if (d.stone !== d.s0) { d.stone = d.s0 + (d.stone - d.s0) * few("stone", 40); d.s0 = d.stone; } if (d.gold !== d.g0) { d.gold = d.g0 + (d.gold - d.g0) * few("gold", 30); d.g0 = d.gold; }
+    const st = Math.trunc(d.stone / 150), wd = Math.trunc(d.wood / 8); let au = Math.trunc(d.gold / 3), s = this.v.stock; d.stone -= st * 150; d.wood -= wd * 8; d.gold -= au * 3; d.s0 = d.stone; d.g0 = d.gold; if (au > 0 && this.v.perks.has("nose")) au *= 2;
     /* (something put back in the ground comes off the pile again) */
     if (st < 0) s.stone = Math.max(0, s.stone + st); if (wd < 0) s.wood = Math.max(0, s.wood + wd); if (au < 0) s.gold = Math.max(0, s.gold + au); if (au > 0) { s.gold += au; this.wishes.bag.push({ k: "gain", s: "gold", n: au, x: d.x, y: d.y + 4, z: d.z }); }
     if (st > 0) { s.stone += st; this.wishes.bag.push({ k: "gain", s: "stone", n: st, x: d.x, y: d.y, z: d.z }); this.v.note("stone", d.x, d.y, d.z, st); } if (wd > 0) { s.wood += wd; this.wishes.bag.push({ k: "gain", s: "wood", n: wd, x: d.x, y: d.y + 2, z: d.z }); }

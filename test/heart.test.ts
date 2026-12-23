@@ -16,6 +16,8 @@ test("a village that has lost heart stands still until it is cheered up", () => 
 test("presents: one of three, the same three until one is taken, and kept for good", () => {
   const { v, w } = quiet(3); (w as unknown as { gift(s: string): void }).gift("for nothing"); const a = w.choices().map(p => p.id); assert.equal(a.length, 3); assert.deepEqual(w.choices().map(p => p.id), a);
   const q = unpack(structuredClone(pack(v, w, {})))!; assert.deepEqual(q.w.choices().map(p => p.id), a); assert.ok(q.w.take(a[1])); assert.ok(!q.w.take(a[0])); assert.ok(q.v.perks.has(a[1])); assert.ok(!q.w.choices().some(p => p.id === a[1]));
+  /* what was turned down does not come straight back */
+  (q.w as unknown as { gift(s: string): void }).gift("again"); const b = q.w.choices().map(p => p.id); assert.ok(!b.includes(a[0]) && !b.includes(a[2]), `${a} then ${b}`);
 });
 test("every other winter it is the snow, and it can be dug away", () => {
   for (const dig of [true, false]) {

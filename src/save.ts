@@ -5,7 +5,7 @@ const KEYS = ["valley", "sandbox"], VERSION = 1;
 function db(): Promise<IDBDatabase> { return new Promise((ok, no) => { const r = indexedDB.open("pleasand3d", 1); r.onupgradeneeded = () => r.result.createObjectStore("s"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
 async function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> { const d = await db(); try { return await new Promise<T>((ok, no) => { const t = d.transaction("s", mode), r = f(t.objectStore("s")); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); } }
 const WORLD = ["m", "a", "s", "trees", "warmth", "raining", "tick"] as const;
-const SKIP = new Set(["w", "nav", "cues", "notes", "hand", "claimed", "lately", "gusty", "ahead", "balloon", "reach", "reachT", "wasY", "wasM", "own_", "ownAt"]);
+const SKIP = new Set(["w", "nav", "cues", "notes", "hand", "claimed", "lately", "gusty", "ahead", "balloon", "reach", "reachT", "wasY", "wasM", "own_", "ownAt", "blaze", "spooks"]);
 export function pack(v: Valley, w: Wishes, view: object) {
   const o: Record<string, unknown> = {}, W: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) if (!SKIP.has(k)) o[k] = x;

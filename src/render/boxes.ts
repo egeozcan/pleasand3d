@@ -69,6 +69,11 @@ export class Boxes {
   static material(shared: Uniforms) {
     return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...shared } });
   }
+  /* boxes you can see through: only the nearest side of the whole lot, laid over the picture once. col.a is how much of it there is; from 2 up it shines as well */
+  static veil(shared: Uniforms, first: boolean) {
+    const head = FRAG.replace("uniform vec3 uEye;", "uniform vec3 uEye; uniform highp sampler2D tDepth;").replace("float a = vCol.a;", "if (gl_FragCoord.z > texelFetch(tDepth,ivec2(gl_FragCoord.xy),0).r) discard; float a = vCol.a, own = 0.; if (a >= 2.) { a -= 2.; own = .55; }"), cut = head.indexOf("  if (a < 0.)");
+    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, uniforms: { ...shared }, fragmentShader: head.slice(0, cut) + (first ? "  o = vec4(0.);\n}" : "  o = vec4(haze(lit(vCol.rgb,vP,vN,.9,.2)+vCol.rgb*own*(.55+.9*max(vN.y,0.)+.35*vN.x+.2*vN.z+.35*vL.y),vP,uEye),a);\n}"), colorWrite: !first, depthWrite: first, transparent: !first, depthFunc: THREE.LessEqualDepth });
+  }
   static depth(shared: Uniforms) {
     return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, side: THREE.DoubleSide,
       fragmentShader: `precision highp float; flat in vec4 vCol; out vec4 o; void main(){ if (vCol.a<.55) discard; o=vec4(1.); }`, uniforms: { ...shared } });

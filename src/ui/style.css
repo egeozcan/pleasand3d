@@ -137,3 +137,10 @@ details summary { cursor: pointer; color: var(--gold); padding: 10px 0 6px; font
 @media (max-width: 760px) { .trades { grid-template-columns: repeat(4, 1fr); } .trades button { min-height: 44px; } #hud:has(#toasts > *) #tip { visibility: hidden; } }
 
 #wishes:has(.trouble:not(.done):not(.failed):not(.luck)) .wish.small:not(.trouble) { opacity: .72; padding: 3px 10px 4px; } #wishes:has(.trouble:not(.done):not(.failed):not(.luck)) .wish.small:not(.trouble) :is(.who, .prog, .do, p) { display: none; }
+
+.body.options { display: grid; gap: 8px; } .opt { display: flex; align-items: center; gap: 12px; background: #241a3a; border: 2px solid #3a2d5c; padding: 9px 12px; color: #fff; font: inherit; text-align: left; } .opt > .px:first-child { width: 32px; height: 32px; flex: none; } .opt > div:not(.tabs) { flex: 1; min-width: 0; } .opt b { display: block; color: var(--gold); font-weight: 400; font-size: 1.1em; } .opt span { color: var(--dim); } .opt input[type=range] { width: min(210px, 34vw); accent-color: var(--gold); } .opt.how { cursor: pointer; border-color: var(--gold); } .opt.how:hover { background: #30244c; } .opt.how > .px:last-child { width: 20px; height: 20px; flex: none; }
+.options .ends { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .options .ends span { flex: 1; color: var(--dim); min-width: 160px; }
+.work.no [data-go] { margin-top: 5px; display: inline-block; pointer-events: auto; } .work.no:has([data-go]) { opacity: 1; }
+@media (max-width: 760px) { .opt { flex-wrap: wrap; } }
+@media (max-width: 480px) { .tool { width: 43px; height: 46px; } .tool .px { width: 30px; height: 30px; } #stars { min-width: 50px; padding: 4px 5px; } #stars .bar { width: 36px; } }
+@media (pointer: coarse) and (max-width: 760px) { #size.idle { display: none; } .tool.build { order: -1; } }

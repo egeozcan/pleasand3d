@@ -1,8 +1,13 @@
 /* presents from a grateful village: one of three, and then the other two are gone for a good while. */
 import type { Valley } from "./valley.ts";
-export type PerkId = "boots" | "wheat" | "axes" | "nails" | "spade" | "nose" | "skin" | "word" | "arm" | "damp" | "bell" | "seconds" | "stars" | "eggs" | "heads";
-export interface Perk { id: PerkId; name: string; icon: string; text: string; ready?: (v: Valley) => boolean; }
+export type PerkId = "boots" | "wheat" | "axes" | "nails" | "spade" | "nose" | "skin" | "word" | "arm" | "damp" | "bell" | "seconds" | "stars" | "eggs" | "heads" | "flock" | "garden" | "lights" | "orchard" | "statue";
+export interface Perk { id: PerkId; name: string; icon: string; text: string; ready?: (v: Valley) => boolean; /* something to look at, there and then */ sight?: boolean; }
 export const PERKS: Perk[] = [
+  { id: "flock", name: "Seven more ducks", icon: "duck", text: "They land on the pond, all at once. Nobody has thought this through.", sight: true },
+  { id: "garden", name: "A flower show", icon: "blossom", text: "The whole village in bloom, right now.", sight: true, ready: v => v.winter < 0.2 },
+  { id: "orchard", name: "An orchard", icon: "tree", text: "Nine blossom trees around the village, and they grow while you watch.", sight: true, ready: v => v.winter < 0.2 },
+  { id: "lights", name: "Street lighting", icon: "lamp", text: "Ten lanterns along the paths. Warm in winter, and nothing creeps up on you.", sight: true, ready: v => v.stars > 11 },
+  { id: "statue", name: "A statue of you", icon: "hand", text: "They have put up a very large stone hand. Everybody is terribly proud of it.", sight: true, ready: v => v.stars > 7 },
   { id: "boots", name: "Sensible shoes", icon: "peasant", text: "Everybody walks a third faster, for good." },
   { id: "axes", name: "Sharper axes", icon: "wood", text: "Half as much wood again from every tree they cut." },
   { id: "nails", name: "Longer nails", icon: "home", text: "They build half as fast again, and mend faster, too." },
