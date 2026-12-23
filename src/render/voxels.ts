@@ -71,7 +71,7 @@ const FRAG = /* glsl */ `
 ${COMMON}
 flat in vec4 vLand;
 in vec3 vP; in vec2 vUV; flat in vec3 vN; flat in vec4 vAO; flat in vec3 vCol; flat in float vMat; flat in float vSky; flat in float vX; flat in vec3 vCell; flat in vec3 vGlow;
-uniform vec3 uEye;
+uniform vec3 uEye; uniform vec4 uPeek;
 out vec4 o;
 #define IS(m) (abs(vMat-m)<.5)
 void main(){
@@ -80,6 +80,12 @@ void main(){
     vec3 a = uFocus-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
     float hide = smoothstep(.34,.2,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
     if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide*.95 > d) discard; }
+  }
+  /* a roof that hides what somebody is wishing about has a window in it */
+  if (uPeek.w > .01 && (IS(${M.THATCH}.)||IS(${M.TILE}.)||IS(${M.PLANK}.)||IS(${M.WOOD}.)||IS(${M.BRICK}.)||IS(${M.PLASTER}.)||IS(${M.WINDOW}.)||IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.))) {
+    vec3 a = uPeek.xyz-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
+    float R = 1.6+3.7*t, hide = smoothstep(R+.7,R-.7,r)*step(t,1.-5./L)*uPeek.w;
+    if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide > d) discard; }
   }
   /* and whatever is right up against the eye is not worth looking at */
   { float e = length(vP-uEye); if (e < 15.) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (smoothstep(15.,8.,e) > d) discard; } }
@@ -132,7 +138,7 @@ void main(){
   if (vSky>.5 && uSnow>.0 && (top||vUV.y>.72)) {
     float n = vLand.w;
     float k = step(n, uSnow*1.25)*(top?1.:step(1.-.3*uSnow+px*.3,vUV.y));
-    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.60,.68,.86), vec3(.72,.79,.94), vnoise(floor(vCell.xz)*.21)*.7+px*.3), k*.96);
+    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.42,.51,.72), vec3(.60,.68,.85), vnoise(floor(vCell.xz)*.21)*.6+vLand.w*.25+px*.15)*(top?1.:.86), k*.96);
   }
   if (uWet>0. && vSky>.5 && top) c *= 1.-uWet*.22;
   vec3 l = lit(c, vP, vN, ao, IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);

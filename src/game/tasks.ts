@@ -2,7 +2,7 @@
    point (whatever it had claimed is given back in `finally`). */
 import type { Valley, Folk, Site } from "./valley.ts";
 import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
-import { PER } from "./plans.ts";
+import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 
@@ -59,6 +59,9 @@ export function think(v: Valley, f: Folk): Task {
   if (f.hunger > 62 && (v.stock.food > 0 || v.bushes.length)) return eat(v, f);
   if (f.cold > 45) return warm(v, f);
   const h = v.hour;
+  if (f.walker && f.home && !alarm) return sleepwalk(v, f);
+  /* every night a third of them stay up round the fire: a different third every time */
+  if ((h > 0.88 || h < 0.07) && !alarm && v.winter < 0.4 && v.hearth().lit && (f.id + Math.round(v.clock / 9000)) % 3 === 0) return owl(v, f);
   if ((h > 0.88 || h < 0.2) && !alarm) return sleep(v, f);
   if (h > 0.8 && h < 0.9 && v.hearth().lit && Math.random() < 0.55) return campfire(v, f);
   const r = Math.random();
@@ -194,6 +197,20 @@ function* campfire(v: Valley, f: Folk): Task {
   if (!(yield* go(v, f, x, h.y + 1, z, 1))) { yield 30; return; }
   face(f, h.x + 3.5, h.z + 3.5); f.anim = "sit"; v.say(f, "camp"); yield 200 + irnd(200);
 }
+/* staying up: a bit of sitting, a bit of singing, a bit of dancing */
+function* owl(v: Valley, f: Folk): Task {
+  const h = v.hearth(), a = (f.id * 2.4) % 6.28; f.job = "owl"; f.doing = "staying up late";
+  if (!(yield* go(v, f, Math.round(h.x + 3 + Math.cos(a) * 5.4), h.y + 1, Math.round(h.z + 3 + Math.sin(a) * 5.4), 1))) { yield 30; return; }
+  face(f, h.x + 3.5, h.z + 3.5); const dance = Math.random() < 0.5; f.anim = dance ? "cheer" : "sit"; if (dance) f.doing = "dancing round the fire"; v.say(f, dance ? "dance" : "owl");
+  for (let k = 0; k < 24; k++) { if (dance) f.yaw += 0.7; f.cold = Math.max(0, f.cold - 2); f.joy = Math.min(100, f.joy + 0.2); yield 10; }
+}
+/* off for a walk, eyes shut */
+function* sleepwalk(v: Valley, f: Folk): Task {
+  f.job = "sleepwalk"; f.doing = "asleep, but walking"; const [lx, lz] = v.land.lake, a = Math.random() * 6.28, r = 8 + Math.random() * 16;
+  const x = clamp(Math.round((f.x + lx) / 2 + Math.cos(a) * r), 4, W - 5), z = clamp(Math.round((f.z + lz) / 2 + Math.sin(a) * r), 4, D - 5), y = v.nav.surface(x, z);
+  v.say(f, "walker", true); if (y >= 0 && v.nav.stand(x, y, z) === 1) yield* go(v, f, x, y, z, 1, { max: 3000 }); else yield 20;
+  f.anim = "stand"; v.say(f, "walker", true); yield 60;
+}
 function* indoors(v: Valley, f: Folk, t: number): Go {
   const s = f.home; if (!s) return false;
   const y = v.nav.foot(s.x + (s.w >> 1), s.y + 1, s.z + (s.d >> 1), 2, 2);
@@ -233,7 +250,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
           const i = s.cells[s.next];
           if (m !== M.EMPTY && m !== M.DIRT && m !== M.SOIL && m !== M.PATH) {
             const kind = m === M.GOLD ? "gold" : isStone(m) && (v.stock.stone > 0 || s.paid.stone > 0) ? "stone" : "wood";
-            if (s.paid[kind] <= 0) { if (v.stock[kind] <= 0) { if (blow === 0) { yield 20; } return; } v.stock[kind]--; s.paid[kind] += kind === "gold" ? 5 : PER; }
+            if (s.paid[kind] <= 0) { if (v.stock[kind] <= 0) { if (blow === 0) { yield 20; } return; } v.stock[kind]--; s.paid[kind] += kind === "gold" ? AU : PER; }
             s.paid[kind]--;
           }
           const c = v.w.m[i];

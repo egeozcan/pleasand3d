@@ -8,6 +8,8 @@ export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mil
 
 /* one log, or one block of stone, makes this many voxels of house */
 export const PER = 12;
+/* and gold goes a shorter way than wood does */
+export const AU = 2;
 const sorted = (c: Map<string, Cell>) => [...c.values()].sort((a, b) => a[1] - b[1] || (a[0] + a[2]) - (b[0] + b[2]));
 class Draft {
   c = new Map<string, Cell>();
@@ -17,7 +19,7 @@ class Draft {
 const count = (c: Cell[], f: (m: number) => boolean) => c.filter(q => f(q[3])).length;
 function done(d: Draft, w: number, dd: number, h: number, door: [number, number], per = PER): Plan {
   const cells = sorted(d.c), st = count(cells, m => m === M.BRICK || m === M.TILE), au = count(cells, m => m === M.GOLD);
-  return { w, d: dd, h, cells, door, stone: Math.ceil(st / per), gold: Math.ceil(au / 5), wood: Math.ceil((cells.length - st - au) / per) };
+  return { w, d: dd, h, cells, door, stone: Math.ceil(st / per), gold: Math.ceil(au / AU), wood: Math.ceil((cells.length - st - au) / per) };
 }
 
 export function house(stone: boolean, look: number): Plan {

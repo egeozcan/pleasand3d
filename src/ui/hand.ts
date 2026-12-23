@@ -106,6 +106,26 @@ export class Hand {
     const r = this.el.getBoundingClientRect(), n = new THREE.Vector3(((mx - r.left) / r.width) * 2 - 1, -((my - r.top) / r.height) * 2 + 1, 0.5).unproject(this.cam), o = this.cam.getWorldPosition(V());
     return { o, d: n.sub(o).normalize() };
   }
+  /* what the wish at the top of the list is about, if it is small enough to be hidden behind a house. w: how far the window is open */
+  peek = new THREE.Vector4(); target: [number, number, number] | null = null; private peekT = 0;
+  private wall(m: number) { return m === M.THATCH || m === M.TILE || m === M.PLANK || m === M.WOOD || m === M.BRICK || m === M.PLASTER || m === M.WINDOW || m === M.LEAF || m === M.PINE || m === M.BLOSSOM; }
+  private through(x: number, y: number, z: number) {
+    const e = this.cam.position, p = this.peek, ax = p.x - e.x, ay = p.y - e.y, az = p.z - e.z, L = Math.hypot(ax, ay, az), px = x + 0.5 - e.x, py = y + 0.5 - e.y, pz = z + 0.5 - e.z, t = (px * ax + py * ay + pz * az) / (L * L);
+    return t < 1 - 5 / L && Math.hypot(px - ax * t, py - ay * t, pz - az * t) < 1.6 + 3.7 * t;
+  }
+  private peeking(dt: number) {
+    const T = this.target, p = this.peek; if (T && this.on) { const j = Math.hypot(p.x - T[0], p.y - T[1], p.z - T[2]) > 12 ? 1 : Math.min(1, dt * 12); p.x += (T[0] - p.x) * j; p.y += (T[1] - p.y) * j; p.z += (T[2] - p.z) * j; }
+    if ((this.peekT -= dt) < 0) { this.peekT = 0.15; let hid = false; if (T && this.on) { const e = this.cam.position, L = Math.hypot(T[0] - e.x, T[1] - e.y, T[2] - e.z); if (L > 14 && L < 190) for (let t = 4; t < L - 5 && !hid; t += 0.7) { const k = t / L, X = Math.floor(e.x + (T[0] - e.x) * k), Y = Math.floor(e.y + (T[1] - e.y) * k), Z = Math.floor(e.z + (T[2] - e.z) * k); if (this.v.w.inside(X, Y, Z) && this.wall(this.v.w.get(X, Y, Z))) hid = true; } } this.hidden = hid; }
+    p.w = clamp(p.w + (this.hidden ? dt * 4 : -dt * 3), 0, 1);
+  }
+  private hidden = false;
+  /* the campfire is what the match is for, when somebody has asked: near enough will do, and nobody's roof goes up by mistake */
+  private logs(o: THREE.Vector3, d: THREE.Vector3): Hit | null {
+    const h = this.v.hearth(), w = this.v.w; if (h.lit || !this.wishes.open.some(q => !q.done && (q.id === "fire" || q.id.startsWith("winter")))) return null;
+    const c = V().set(h.x + 3.5, h.y + 2, h.z + 3.5), t = c.clone().sub(o).dot(d); if (t < 0 || o.clone().addScaledVector(d, t).distanceTo(c) > 5.5) return null;
+    for (let y = h.y + 5; y >= h.y; y--) for (const [x, z] of [[3, 3], [2, 3], [4, 3], [3, 2], [3, 4], [2, 2], [4, 4], [2, 4], [4, 2]]) { const m = w.get(h.x + x, y, h.z + z); if (BURN[m] > 0.08) return { x: h.x + x, y, z: h.z + z, px: h.x + x, py: y + 1, pz: h.z + z, nx: 0, ny: 1, nz: 0, t, m }; }
+    return null;
+  }
   /* leaves drawn as see-through (voxels.ts) are not in the way of the hand either */
   private parted(x: number, y: number, z: number) {
     const e = this.cam.position, ax = this.f.x - e.x, ay = this.f.y - e.y, az = this.f.z - e.z, L = Math.hypot(ax, ay, az), px = x + 0.5 - e.x, py = y + 0.5 - e.y, pz = z + 0.5 - e.z, t = (px * ax + py * ay + pz * az) / (L * L);
@@ -121,7 +141,7 @@ export class Hand {
     let px = x, py = y, pz = z, nx = 0, ny = side === 1 || side < 0 ? 1 : 0, nz = 0; if (side === 0) nx = -sx; if (side === 2) nz = -sz;
     for (let k = 0; k < 620; k++) {
       const m = this.v.w.get(x, y, z);
-      if (m && m !== M.FIRE && m !== M.GAS && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
+      if (m && m !== M.FIRE && m !== M.GAS && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
       px = x; py = y; pz = z; nx = ny = nz = 0;
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += inv[0]; nx = -sx; } else if (ty < tz) { y += sy; t = ty; ty += inv[1]; ny = -sy; } else { z += sz; t = tz; tz += inv[2]; nz = -sz; }
       if (t > end || x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return null;
@@ -232,7 +252,7 @@ export class Hand {
   aim() {
     this.over_ = null;
     if (!this.inside) { this.hit = null; this.prey = null; return; }
-    const { o, d } = this.ray(); this.hit = this.cast(o, d, true);
+    const { o, d } = this.ray(); this.hit = this.cast(o, d, true); if (this.tool === "match" && !this.placing) this.hit = this.logs(o, d) ?? this.hit;
     /* the spoon goes through deep water, but mops up a puddle */
     if (this.tool === "dig" && this.hit && this.hit.m === M.WATER && this.v.w.get(this.hit.x, this.hit.y - 2, this.hit.z) === M.WATER) this.hit = this.cast(o, d, false);
     if (this.placing) { this.prey = null; this.overCloud = null; const h = this.cast(o, d, true); this.hit = h; const P = this.placing, key = h ? `${P.kind},${h.px},${h.pz},${P.turn},${P.look},${(this.v.tick / 20) | 0}` : ""; if (key !== this.asked) { this.asked = key; this.spot = h ? this.v.nearest(P.kind, h.px + 0.5, h.pz + 0.5, P.turn, P.look) : null; } return; }
@@ -248,17 +268,18 @@ export class Hand {
     if (this.keys.has("Space") && (this.held || this.scoop.length)) this.lift = Math.min(70, this.lift + 0.75);
     if ((this.keys.has("KeyC") || this.keys.has("ControlLeft")) && this.held) this.lift = Math.max(2, this.lift - 0.75);
     if (this.cool > 0) this.cool--;
+    if (this.wishes.spent) { this.wishes.spent = false; this.forget(); }
     /* a swipe across the sky will do as well as a click */
     if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s) { this.panning = false; this.swat(s); } }
     if (this.cloud) {
       const { o, d } = this.ray(), c = this.cloud, t = (c.y - o.y) / d.y; if (!this.v.clouds.includes(c)) { this.cloud = null; return; }
       if (t > 0 && t < 500) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = c.kind === "storm" ? 2 : 2.6, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; this.vel.lerp(V().set(mx, 0, mz), 0.3); }
-      this.wishes.act("hand", c.x, c.z); return;
+      this.wishes.act("cloud", c.x, c.z); return;
     }
     /* bodies: carried over the ground under the pointer */
     if (this.held || this.scoop.length) {
       const { o, d } = this.ray(), h = this.cast(o, d, true); let g: number, t: THREE.Vector3;
-      if (h) { t = V().set(h.px + 0.5, 0, h.pz + 0.5); g = Math.max(h.py, 0); /* where the ray passes the height it is carried at: so that it hangs under the pointer, not beyond it */ const Y = g + this.lift, q = (Y - o.y) / d.y; if (d.y < -0.05 && q > 0) { t = o.clone().addScaledVector(d, q); } else t = o.clone().addScaledVector(d, this.dist); t.y = Y; }
+      if (h) { t = V().set(h.px + 0.5, 0, h.pz + 0.5); g = Math.max(h.py, 0); /* where the ray passes the height it is carried at: so that it hangs under the pointer, not beyond it */ const Y = g + this.lift, q = (Y - o.y) / d.y; if (d.y < -0.05 && q > 0) { /* but the higher it goes, the more it is the place it will fall on that stays under the pointer */ const u = clamp((this.lift - 6) / 9, 0, 1); t = o.clone().addScaledVector(d, q).lerp(V().set(h.px + 0.5, Y, h.pz + 0.5), u * u * (3 - 2 * u)); } else t = o.clone().addScaledVector(d, this.dist); t.y = Y; }
       else { t = o.clone().addScaledVector(d, Math.min(this.dist, 150)); g = 0; }
       t.x = clamp(t.x, 1.6, W - 1.6); t.z = clamp(t.z, 1.6, D - 1.6); t.y = clamp(t.y, 2, 88);
       for (let k = 0; k < 24 && t.y < H - 2 && FLOOR[w.get(t.x | 0, t.y | 0, t.z | 0)]; k++) t.y++;
@@ -286,8 +307,9 @@ export class Hand {
   get undos() { return this.undone.length; }
   forget() { this.undone.length = 0; this.stroke_ = []; }
   undo() {
-    const l = this.undone.pop(), w = this.v.w; if (!l) { play("no"); return false; } let X = 0, Y = 0, Z = 0, n = 0;
-    for (let k = l.length - 3; k >= 0; k -= 3) { const i = l[k], a = l[k + 1], b = l[k + 2]; if (w.m[i] !== b) continue; const p = this.v.xyz(i); if (FLOOR[a] && this.v.folk.some(f => Math.abs(f.x - p[0] - 0.5) < 0.9 && Math.abs(f.z - p[2] - 0.5) < 0.9 && p[1] >= f.y - 0.5 && p[1] < f.y + 5)) continue; w.put(i, a); X += p[0]; Y += p[1]; Z += p[2]; n++; if (b === 0) { if (a === M.STONE || a === M.ORE || a === M.RUBBLE) this.dust.stone--; else if (a === M.WOOD) this.dust.wood--; else if (a === M.GOLD) this.dust.gold--; } }
+    const l = this.undone.pop(), w = this.v.w; if (!l) { play("no"); return false; } let X = 0, Y = 0, Z = 0, n = 0, au = 0;
+    for (let k = l.length - 3; k >= 0; k -= 3) { const i = l[k], a = l[k + 1], b = l[k + 2]; if (w.m[i] !== b) continue; const p = this.v.xyz(i); if (FLOOR[a] && this.v.folk.some(f => Math.abs(f.x - p[0] - 0.5) < 0.9 && Math.abs(f.z - p[2] - 0.5) < 0.9 && p[1] >= f.y - 0.5 && p[1] < f.y + 5)) continue; w.put(i, a); X += p[0]; Y += p[1]; Z += p[2]; n++; if (b === 0) { if (a === M.STONE || a === M.ORE || a === M.RUBBLE) this.dust.stone--; else if (a === M.WOOD) this.dust.wood--; else if (a === M.GOLD) { this.dust.gold--; au++; } } }
+    if (au) this.v.note("golddug", X / n, Y / n, Z / n, -au);
     if (n) this.sfx("dig", { x: X / n, y: Y / n, z: Z / n }); play("whoosh"); return true;
   }
   get radius() { return 0.8 + this.size * 0.95; }
@@ -331,7 +353,7 @@ export class Hand {
   }
   /* what comes out of the ground goes on the village pile */
   private count() {
-    const d = this.dust; if (++d.t < 18) return; d.t = 0; const st = Math.trunc(d.stone / 14), wd = Math.trunc(d.wood / 4), au = Math.trunc(d.gold / 2), s = this.v.stock; d.stone -= st * 14; d.wood -= wd * 4; d.gold -= au * 2;
+    const d = this.dust; if (++d.t < 18) return; d.t = 0; const st = Math.trunc(d.stone / 30), wd = Math.trunc(d.wood / 8), au = Math.trunc(d.gold / 4), s = this.v.stock; d.stone -= st * 30; d.wood -= wd * 8; d.gold -= au * 4;
     /* (something put back in the ground comes off the pile again) */
     if (st < 0) s.stone = Math.max(0, s.stone + st); if (wd < 0) s.wood = Math.max(0, s.wood + wd); if (au < 0) s.gold = Math.max(0, s.gold + au); if (au > 0) { s.gold += au; this.wishes.bag.push({ k: "gain", s: "gold", n: au, x: d.x, y: d.y + 4, z: d.z }); }
     if (st > 0) { s.stone += st; this.wishes.bag.push({ k: "gain", s: "stone", n: st, x: d.x, y: d.y, z: d.z }); this.v.note("stone", d.x, d.y, d.z, st); } if (wd > 0) { s.wood += wd; this.wishes.bag.push({ k: "gain", s: "wood", n: wd, x: d.x, y: d.y + 2, z: d.z }); }
@@ -401,7 +423,7 @@ export class Hand {
     /* never inside a hill */
     const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
     if (s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
-    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); this.cam.updateMatrixWorld();
+    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt);
   }
   /* the ring on the ground, the plumb line, what is in the hand */
   draw(b: Boxes, bits: Boxes, t: number, al: number) {
@@ -411,7 +433,9 @@ export class Hand {
     for (const m of this.v.meteors) if (!m.hit && m.gx !== undefined) { const g = this.v.w.ground(clamp(m.gx | 0, 0, W - 1), clamp(m.gz! | 0, 0, D - 1)); this.ring(b, m.gx, g + 1.1, m.gz!, 3 + Math.max(0, (m.y - g) * 0.09), t * 2, [1.6, 0.16, 0.08]); }
     { const c = this.cloud ?? this.overCloud; if (c) this.ring(b, c.x, this.v.w.ground(clamp(c.x | 0, 0, W - 1), clamp(c.z | 0, 0, D - 1)) + 1.1, c.z, c.kind === "storm" ? 20 : 8, t, [0.8, 0.95, 1.2]); if (this.cloud) return; }
     const w = this.v.w, line = (x: number, y0: number, z: number, y1: number, g = 0.9) => { for (let y = Math.ceil(y1); y < y0; y += 1.4) b.box(x, y, z, 0.16, 0.7, 0.16, 1, 0.9, 0.55, 1 + g); };
-    const shadow = (B: { x: number; y: number; z: number }, r: number) => { const g = w.ground(clamp(B.x | 0, 0, W - 1), clamp(B.z | 0, 0, D - 1), clamp(B.y | 0, 0, H - 1)); this.ring(b, B.x, Math.max(g + 1, 0), B.z, r, t, [1, 0.85, 0.35]); line(B.x, B.y - 0.3, B.z, g + 1.2); };
+    const shadow = (B: { x: number; y: number; z: number }, r: number) => { const g = w.ground(clamp(B.x | 0, 0, W - 1), clamp(B.z | 0, 0, D - 1), clamp(B.y | 0, 0, H - 1)); const y = Math.max(g + 1, 0), k = 1 + 0.12 * Math.sin(t * 6), wet = LIQUID[w.get(clamp(B.x | 0, 0, W - 1), g + 1, clamp(B.z | 0, 0, D - 1))]; this.ring(b, B.x, y, B.z, r * k, t, wet ? [0.5, 0.9, 1.3] : [1.3, 0.95, 0.25]); this.ring(b, B.x, y, B.z, r * k + 0.35, t, [0.12, 0.05, 0.2]); this.ring(b, B.x, y, B.z, 0.5, -t * 2, [1.6, 1.4, 0.7]);
+      /* where it will come down, plain to see on sand and on snow as well */
+      for (let q = Math.ceil(g + 1.2); q < B.y - 0.3; q += 1.4) { b.box(B.x, q, B.z, 0.5, 0.7, 0.5, 0.14, 0.06, 0.22, 0.75); b.box(B.x, q, B.z, 0.3, 0.9, 0.3, 1.3, 0.95, 0.3, 1.9); } };
     if (this.placing) { if (!this.touch || this.down) this.ghost(b, t); return; }
     if (this.held) { shadow(this.held.b, 2.1); return; } if (this.scoop.length) { shadow(this.scoopAt, 1.8); return; }
     void al;
@@ -434,6 +458,8 @@ export class Hand {
   }
   /* how far the thing in hand is off the ground: for the label beside the pointer */
   height = 0; over = "ground"; wide = 1;
+  /* going round something by itself, so many radians a second; and how high the lift is */
+  orbit = 0; get high() { return this.lift; }
   private ghost(b: Boxes, t: number) {
     const f = this.spot; if (!f) return; const w = this.v.w, p = f.plan, ok = f.ok, k = 0.86 + Math.sin(t * 5) * 0.08;
     for (const c of p.cells) {

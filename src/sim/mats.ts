@@ -44,7 +44,7 @@ const D: Record<number, MatDef> = {
   [M.BEDROCK]: { name: "bedrock", kind: KIND.SOLID, density: 9, cols: ["#3b3350", "#342d48", "#423a58", "#2d2740"], tough: 2, proof: true },
   [M.DIRT]: { name: "earth", kind: KIND.SOLID, density: 9, cols: ["#8a5a3c", "#7f5136", "#946344", "#744930"], tough: 0.1 },
   [M.TURF]: { name: "turf", kind: KIND.SOLID, density: 9, cols: ["#79b84a", "#6cab43", "#88c552", "#639f3e"], burn: 0.05, life: 30, left: M.DIRT, tough: 0.1 },
-  [M.SNOW]: { name: "snow", kind: KIND.POWDER, density: 1.6, cols: ["#f3f7ff", "#e8effc", "#ffffff", "#dde7f7"], run: 0.3, tough: 0 },
+  [M.SNOW]: { name: "snow", kind: KIND.POWDER, density: 1.6, cols: ["#d9e2f3", "#cfdaee", "#e4ebf8", "#c5d2ea"], run: 0.3, tough: 0 },
   [M.ICE]: { name: "ice", kind: KIND.SOLID, density: 2.5, cols: ["#a9dcf5", "#b8e4f8", "#9bd2f0", "#c6ecfb"], tough: 0.1, clear: true },
   [M.WOOD]: { name: "log", kind: KIND.SOLID, density: 9, cols: ["#7a4c30", "#6e432a", "#855537", "#643b25"], burn: 0.16, life: 210, left: M.ASH, tough: 0.12 },
   [M.LEAF]: { name: "leaves", kind: KIND.SOLID, density: 9, cols: ["#5aa845", "#4d9a3f", "#6cb84e", "#438c3a"], burn: 0.45, life: 34, soft: true, tough: 0 },

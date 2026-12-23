@@ -22,7 +22,7 @@ export interface Folk extends Body {
   hp: number; hunger: number; cold: number; burning: number; stun: number; joy: number; age: number; thought: number;
   say: string; sayT: number; sayCD: number;
   task: Task | null; wait: number; job: string; doing: string; anim: "stand" | "walk" | "run" | "chop" | "hammer" | "pick" | "sow" | "sleep" | "sit" | "cheer" | "panic" | "fish" | "throw" | "carry" | "swim";
-  gait: number; moved: number; carry: number; home: Site | null; inside: boolean; safe: number; buriedT: number; seenGoat: boolean; honey: number; dead: boolean; islander: boolean; tool: number; act: number; stuck: number;
+  gait: number; moved: number; carry: number; home: Site | null; inside: boolean; safe: number; buriedT: number; seenGoat: boolean; honey: number; dead: boolean; islander: boolean; walker?: boolean; tool: number; act: number; stuck: number;
 }
 export interface Duck extends Body { kid: number; hue: number; gait: number; moved: number; t: number; tx: number; tz: number; fed: number; flap: number; dead: boolean; quack: number; burning: number; }
 export interface Goat extends Body { gait: number; moved: number; t: number; tx: number; tz: number; home: boolean; bleat: number; chew: number; burning: number; }
@@ -57,6 +57,8 @@ export class Valley {
   notes: { k: string; n: number; f?: Folk; x: number; y: number; z: number; s?: string }[] = [];
   pathBudget = 0; ids = 1; claimed = new Set<number>(); shores: [number, number, number][] = [];
   tread = new Uint8Array(W * D); alarm: { x: number; y: number; z: number; t: number } | null = null;
+  /* how well thought of the place is: how many stars, and until when nobody will come near it */
+  stars = 0; shun = 0;
   shake = 0; quietUntil = 0; arrive = TPS * 50; hand = { x: 72, y: 30, z: 72, on: false }; deaths = 0; born = 0; best = 0; watch: { x: number; z: number; t: number } | null = null;
   vent: { x: number; z: number; y: number; t: number; warn: number } | null = null; fishers = 0; bushes: [number, number, number][] = []; pond: [number, number, number, number]; freeze = false;
   /* how many people have heard that this is a good place to live; and whether the wind is putting fires out */
@@ -585,7 +587,7 @@ export class Valley {
     let lo = 99, hi = 0, wet = false, odd = false; const hs: number[] = [];
     for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const g = this.w.ground(x + p, z + q), c = this.w.get(x + p, g, z + q); hs.push(g); if (g < lo) lo = g; if (g > hi) hi = g; if (LIQUID[this.w.get(x + p, g + 1, z + q)] || g < LAKE_Y) wet = true; if (c === M.PLANK || c === M.THATCH || c === M.TILE || c === M.BRICK || c === M.BEDROCK) odd = true; }
     hs.sort((a, b) => a - b); out.y = hs[hs.length >> 1];
-    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 1)) out.why = "something is there already"; else if (wet) out.why = "too wet"; else if (hi - lo > (kind === "duck" ? 9 : 7)) out.why = "too steep"; else if (odd) out.why = "there is something in the way";
+    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 2)) out.why = "something is there already"; else if (wet) out.why = "too wet"; else if (hi - lo > (kind === "duck" ? 9 : 7)) out.why = "too steep"; else if (odd) out.why = "there is something in the way";
     else out.ok = true;
     return out;
   }
@@ -600,7 +602,7 @@ export class Valley {
   /* down it comes, and half of what it was made of goes back on the pile */
   pull(s: Site) {
     const back = { wood: 0, stone: 0, gold: 0 }, w = this.w;
-    for (let k = 0; k < s.cells.length; k++) { const i = s.cells[k], c = w.m[i], m = s.mats[k]; if (yOf(i) <= s.y) { if (c === M.PLANK || c === M.SOIL || c === M.BRICK || c === M.PATH || c === M.COAL) w.put(i, M.TURF); continue; } if (!c || LIQUID[c]) continue; if (c === m) { if (c === M.GOLD) back.gold += 1 / 5; else if (c === M.BRICK || c === M.TILE) back.stone += 1 / PER; else back.wood += 1 / PER; } w.clear(i); if (k % 9 === 0) this.cue("place", xOf(i) + 0.5, yOf(i) + 0.5, zOf(i) + 0.5, c); }
+    for (let k = 0; k < s.cells.length; k++) { const i = s.cells[k], c = w.m[i], m = s.mats[k]; if (yOf(i) <= s.y) { if (c === M.PLANK || c === M.SOIL || c === M.BRICK || c === M.PATH || c === M.COAL) w.put(i, M.TURF); continue; } if (!c || LIQUID[c]) continue; if (c === m) { if (c === M.GOLD) back.gold += 1 / plans.AU; else if (c === M.BRICK || c === M.TILE) back.stone += 1 / PER; else back.wood += 1 / PER; } w.clear(i); if (k % 9 === 0) this.cue("place", xOf(i) + 0.5, yOf(i) + 0.5, zOf(i) + 0.5, c); }
     for (let z = -1; z <= s.d; z++) for (let x = -1; x <= s.w; x++) for (let y = s.y + 1; y < s.y + 4; y++) { const c = w.get(s.x + x, y, s.z + z); if (c === M.RUBBLE || c === M.ASH || c === M.COAL || c === M.EMBER || c === M.CROP || c === M.WHEAT) w.set(s.x + x, y, s.z + z, M.EMPTY); }
     this.stock.wood += Math.floor(back.wood / 2); this.stock.stone += Math.floor(back.stone / 2); this.stock.gold += Math.floor(back.gold);
     this.sites = this.sites.filter(q => q !== s); for (const f of this.folk) if (f.home === s) { f.home = null; f.joy = Math.max(0, f.joy - 15); } this.tell(`${s.name} has been taken down`); this.cue("thud", s.x + s.w / 2, s.y + 2, s.z + s.d / 2, 2); this.sited = this.tick;
@@ -694,7 +696,7 @@ export class Valley {
     this.arrive -= 75;
     if (this.arrive <= 0) {
       this.arrive = TPS * (16 + irnd(12));
-      if (this.folk.length < 3 || (this.beds > this.folk.length && this.folk.length < Math.min(26, this.room) && this.stock.food + this.folk.length > 4)) {
+      if (this.folk.length < 3 || (this.beds > this.folk.length && this.tick > this.shun && this.folk.length < Math.min(26, this.room) && this.stock.food + this.folk.length > 4)) {
         const [vx, vz] = this.land.village, f = this.addFolk(vx + rnd(-12, 12), vz + rnd(-10, 12), 92); f.chute = 1; f.vy = -0.2; this.say(f, "spawn", true); this.tell(`${f.name} drops in to stay`, "good"); this.note("arrive", f.x, f.y, f.z, 1, f);
       }
     }
