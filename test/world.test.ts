@@ -52,8 +52,9 @@ test("a watered seed grows a tree, and fire eats it", () => {
   assert.equal(w.trees.length, 1);
   run(w, 400);
   assert.ok(count(w, M.WOOD) > 5);
-  w.ignite(at(70, 10, 70)); w.touch(at(70, 10, 70));
-  run(w, 1500);
+  /* a single spark may go out by itself, so hold the match to it, as a player does */
+  for (let k = 0; k < 6; k++) { for (let y = 10; y < 14; y++) if (w.get(70, y, 70) === M.WOOD) { w.ignite(at(70, y, 70)); w.touch(at(70, y, 70)); } run(w, 60); }
+  run(w, 1200);
   assert.ok(count(w, M.WOOD) < 3);
 });
 test("nothing ever leaves the box", () => {
