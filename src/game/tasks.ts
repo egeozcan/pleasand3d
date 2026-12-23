@@ -26,7 +26,7 @@ function* go(v: Valley, f: Folk, x: number, y: number, z: number, near = 0, o: {
       if (Y > f.y + 0.5) f.act = 1;
       for (let guard = 0; guard < 90; guard++) {
         const dx = X - f.x, dz = Z - f.z, d = Math.hypot(dx, dz);
-        const b = v.w.m[i - YS], sp = (o.run ? 0.19 : 0.105) * (st === 3 ? 0.5 : st === 2 ? 0.75 : 1) * (b === M.PATH || b === M.PLANK ? 1.28 : 1) * (f.cold > 70 ? 0.65 : 1) * (f.honey ? 1.25 : 1) * (Y > f.y + 0.6 ? 0.55 : 1);
+        const b = v.w.m[i - YS], sp = (o.run ? 0.19 : 0.105) * (st === 3 ? 0.5 : st === 2 ? 0.75 : 1) * (b === M.PATH || b === M.PLANK ? 1.28 : 1) * (f.cold > 70 ? 0.65 : 1) * (f.hunger > 90 ? 0.7 : 1) * (v.sad && !o.run ? 0.72 : 1) * (v.perks.has("boots") ? 1.33 : 1) * (f.kid ? 1.12 : 1) * (f.honey ? 1.25 : 1) * (Y > f.y + 0.6 ? 0.55 : 1);
         f.anim = st === 3 ? "swim" : o.run ? "run" : f.carry ? "carry" : "walk";
         if (d > 0.05) turnTo(f, Math.atan2(dx, dz));
         const m = Math.min(d, sp); if (d > 0) { f.x += (dx / d) * m; f.z += (dz / d) * m; }
@@ -62,12 +62,14 @@ export function think(v: Valley, f: Folk): Task {
   if (f.hunger > 62 && (v.stock.food > 0 || v.bushes.length)) return eat(v, f);
   if (f.cold > 45) return warm(v, f);
   const h = v.hour;
+  if (f.home && v.shut.has(f.home.id)) return snowed(v, f);
   if (f.walker && f.home && !alarm) return sleepwalk(v, f);
   /* every night a third of them stay up round the fire: a different third every time */
   if ((h > 0.88 || h < 0.07) && !alarm && v.winter < 0.4 && v.hearth().lit && (f.id + Math.round(v.clock / 9000)) % 3 === 0) return owl(v, f);
   if ((h > 0.88 || h < 0.2) && !alarm) return sleep(v, f);
   if (h > 0.8 && h < 0.9 && v.hearth().lit && Math.random() < 0.55) return campfire(v, f);
   const r = Math.random();
+  if (f.kid) return r < 0.7 ? frolic(v, f) : r < 0.85 ? chat(v, f) : wander(v, f);
   if (r < 0.14) return wander(v, f);
   if (r < 0.2) return chat(v, f);
   /* work, most pressing first, but not all on the same thing */
@@ -111,7 +113,7 @@ function* wander(v: Valley, f: Folk): Task {
     if (yield* go(v, f, x, y, z, 1, { max: 2600 })) break;
   }
   if (v.w.near(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z), 2, M.FLOWER)) { v.say(f, "flower"); f.joy = Math.min(100, f.joy + 3); }
-  else v.say(f, !v.goat.home && Math.random() < 0.25 ? "goatless" : "idle");
+  else v.say(f, v.sad ? "sad" : !v.goat.home && Math.random() < 0.25 ? "goatless" : "idle");
   yield 40 + irnd(80);
 }
 function* chat(v: Valley, f: Folk): Task {
@@ -136,6 +138,19 @@ function* ashore(v: Valley, f: Folk): Task {
   const s = v.nearestShore(f.x, f.z);
   if (s && (yield* go(v, f, s.at[0], s.at[1], s.at[2], 1, { partial: true, max: 9000 }))) { yield 20; return; }
   f.anim = "swim"; yield 30;
+}
+/* the door is under a snowdrift. there is nothing to do but knock */
+function* snowed(v: Valley, f: Folk): Task {
+  f.job = "snowed"; f.doing = "snowed in!"; const s = f.home!; const y = v.nav.foot(s.x + (s.w >> 1), s.y + 1, s.z + (s.d >> 1), 2, 2); if (!f.inside) { if (y > 0 && Math.hypot(f.x - s.x - s.w / 2, f.z - s.z - s.d / 2) > 5) yield* go(v, f, s.x + (s.w >> 1) + (f.id % 2), y, s.z + (s.d >> 1), 1, { run: true }); }
+  try { f.inside = true; while (v.shut.has(s.id)) { f.anim = "stand"; if (Math.random() < 0.25) v.say(f, "snowed", true); yield 60; } v.say(f, "dug", true); f.joy = Math.min(100, f.joy + 25); } finally { f.inside = false; }
+}
+/* what small ones do all day: run after a duck, run away from a duck, run */
+function* frolic(v: Valley, f: Folk): Task {
+  f.job = "play"; const near = <T extends { x: number; z: number }>(l: T[], r: number) => { const q = l.filter(p => Math.hypot(p.x - f.x, p.z - f.z) < r); return q.length ? pick(q) : null; };
+  const d = near(v.ducks, 40), k = near(v.folk.filter(q => q !== f && q.kid > 0), 50); if (k && Math.random() < 0.5) { f.doing = `playing tag with ${k.name}`; for (let n = 0; n < 4; n++) { if (!(yield* go(v, f, k.x, k.y, k.z, 2, { run: true, max: 2600 }))) break; v.say(f, "play"); yield 14; } }
+  else if (d) { f.doing = "running after a duck"; for (let n = 0; n < 4; n++) { if (!(yield* go(v, f, d.x, d.y, d.z, 2, { run: true, max: 2600 }))) break; d.quack = 0; v.say(f, "play"); yield 14; } }
+  else { f.doing = "skipping"; const [vx, vz] = v.land.village; for (let n = 0; n < 3; n++) { const x = Math.round(vx + rnd(-16, 16)), z = Math.round(vz + rnd(-16, 16)), y = v.nav.surface(x, z); if (y > 0 && v.nav.stand(x, y, z) === 1) yield* go(v, f, x, y, z, 1, { run: true, max: 2600 }); yield 10; } }
+  f.anim = "cheer"; f.joy = Math.min(100, f.joy + 4); yield 40;
 }
 /* up on a roof, or on top of a rock, with no way down but the quick one */
 function* leap(v: Valley, f: Folk): Task {
@@ -248,7 +263,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
       for (let blow = 0; blow < 7; blow++) {
         f.anim = "hammer"; f.act = 1; yield 13;
         let laid = 0;
-        for (let q = 0; q < 9; q++) {
+        for (let q = 0; q < (v.perks.has("nails") ? 14 : 9); q++) {
           const m = nextMat(v, s); if (m < 0) break;
           const i = s.cells[s.next];
           if (m !== M.EMPTY && m !== M.DIRT && m !== M.SOIL && m !== M.PATH) {
@@ -262,7 +277,7 @@ function* build(v: Valley, f: Folk, s: Site): Task {
           if (q === 0) v.cue("place", xOf(i) + 0.5, yOf(i) + 0.5, zOf(i) + 0.5, m);
         }
         if (!laid) return;
-        if (nextMat(v, s) < 0) { if (s.cells.every((_, k) => v.right(s, k))) v.finish(s); return; }
+        if (nextMat(v, s) < 0) { if (s.cells.every((_, k) => v.right(s, k))) { if (s.beds && !s.once) v.deed(f, "builder", 1, 2); v.finish(s); } return; }
         if (Math.random() < 0.05) v.say(f, "build");
       }
     }
@@ -281,7 +296,7 @@ function* chop(v: Valley, f: Folk): Task {
     for (let k = 0; k < 9; k++) { if (t.dead) return; f.anim = "chop"; f.act = 1; yield 17; v.cue("chop", t.x + 0.5, t.y + 1.5, t.z + 0.5); t.chop = k / 9; if (k === 4) v.say(f, "chop"); }
     v.cue("timber", t.x + 0.5, t.y + 6, t.z + 0.5, t.kind); v.say(f, "timber"); const got = v.w.fell(t); v.note("felled", t.x, t.y, t.z);
     yield 24; f.carry = M.WOOD; f.tool = 0;
-    const h = v.hearth(); yield* go(v, f, h.x + 7, h.y + 1, h.z + 3, 3); v.stock.wood += 9 + Math.min(10, got); v.cue("store", f.x, f.y, f.z);
+    const h = v.hearth(); yield* go(v, f, h.x + 7, h.y + 1, h.z + 3, 3); v.stock.wood += Math.round((9 + Math.min(10, got)) * (v.perks.has("axes") ? 1.5 : 1)); v.deed(f, "axe", 1, 10); v.cue("store", f.x, f.y, f.z);
   } finally { v.claimed.delete(id); f.carry = 0; f.tool = 0; }
 }
 function* mine(v: Valley, f: Folk, gold: boolean): Task {
@@ -307,7 +322,7 @@ function* mine(v: Valley, f: Folk, gold: boolean): Task {
       if (Math.random() < 0.1) v.say(f, "mine");
     }
     f.carry = au ? M.GOLD : M.STONE; f.tool = 0; const h = v.hearth();
-    yield* go(v, f, h.x + 3, h.y + 1, h.z - 2, 3, { max: 14000 }); v.stock.stone += Math.ceil(got * 0.8); v.stock.gold += au; v.stock.wood += coal; if (got) v.note("stone", f.x, f.y, f.z, got); v.cue("store", f.x, f.y, f.z);
+    yield* go(v, f, h.x + 3, h.y + 1, h.z - 2, 3, { max: 14000 }); v.stock.stone += Math.ceil(got * 0.8); v.stock.gold += au * (v.perks.has("nose") ? 2 : 1); if (au) v.deed(f, "rich"); v.deed(f, "digger", got, 40); v.stock.wood += coal; if (got) v.note("stone", f.x, f.y, f.z, got); v.cue("store", f.x, f.y, f.z);
   } finally { v.claimed.delete(id); f.carry = 0; f.tool = 0; }
 }
 function farmWork(v: Valley, s: Site) {
@@ -332,7 +347,7 @@ function* farm(v: Valley, f: Folk, s: Site): Task {
       if (Math.random() < 0.1) v.say(f, "farm");
     }
     if (reaped) {
-      const n = Math.max(1, Math.round((reaped / 7) * (v.sites.some(q => q.kind === "mill" && q.once) ? 2 : 1)));
+      const n = Math.max(1, Math.round((reaped / 7) * (v.sites.some(q => q.kind === "mill" && q.once) ? 2 : 1) * (v.perks.has("wheat") ? 1.5 : 1))); v.deed(f, "baker", 1, 3);
       f.carry = M.WHEAT; const h = v.hearth(); yield* go(v, f, h.x + 3, h.y + 1, h.z + 3, 4); v.stock.food += n; v.note("reaped", f.x, f.y, f.z, reaped); v.cue("store", f.x, f.y, f.z);
     }
   } finally { s.workers--; f.carry = 0; }

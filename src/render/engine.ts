@@ -18,12 +18,25 @@ void main(){
   vec3 c;
   if (d.y > -.05) c = skyAll(d); else c = uMist;
   if (d.y < 0.) {
-    /* the sea of mist the valley stands in */
+    /* the rest of the world, a long way down: woods, fields, a river, all in square patches */
+    float t0 = (-30.-uEye.y)/d.y; vec2 w = uEye.xz+d.xz*t0; float far = smoothstep(260.,900.,t0), fine = 1.-smoothstep(140.,420.,t0);
+    vec2 g = floor(w/5.), G = floor(w/46.+vnoise(w*.011)*1.2); float h = mix(.5,hash2(g),fine), f = fbm(floor(w/5.)*5.*.0072+3.), wood = step(.47+.05*(h-.5),f), fh = hash2(G);
+    vec3 field = mix(vec3(.17,.30,.07), mix(vec3(.46,.36,.11), vec3(.25,.36,.09), step(.45,fh)), step(.35,fh)); field *= .9+.2*mix(.5,step(.5,fract((fh>.6?w.x:w.y)/7.)),fine);
+    vec3 tree = mix(vec3(.035,.115,.075), vec3(.075,.20,.095), h); tree = mix(tree, vec3(.36,.17,.05)*(.6+.8*h), uAutumn*.8); field = mix(field, vec3(.34,.25,.10), uAutumn*.5);
+    vec3 land = mix(field, tree, wood); float rv = abs(fbm(floor(w/4.)*4.*.0046+11.)-.5); land = mix(land, vec3(.52,.47,.30), step(rv,.017)*.8);
+    land = mix(land, vec3(.58,.66,.84)*(wood>.5?.62+.3*h:.92), uSnow*.85); land *= skyLight(vec3(0,1,0))*.95+uSunCol*max(0.,uSun.y)*.5;
+    /* a lit window here and there, after dark */
+    land += vec3(1.5,.8,.25)*step(.9935,hash2(g+7.))*(1.-wood)*uNight*fine;
+    land = mix(land, mix(uSkyMid,uSkyLow,.35)*.72, step(rv,.0105));
+    land = mix(land, mix(uMist,uSkyLow,.3), .12+far*.78);
+    c = mix(c, land, smoothstep(0.,-.05,d.y));
+    /* and the mist, in banks, thickest round the foot of the valley */
     float t = (-3.5-uEye.y)/d.y; vec2 p = uEye.xz+d.xz*t;
     float n = fbm(p*.012+uTime*.006), n2 = fbm(p*.035-uTime*.012);
     float k = n*.65+n2*.35;
     vec3 m = mix(mix(uMist, uSkyTop, .42)*.85, mix(mix(uMist, uSkyLow, .6)*1.12, vec3(1.02,1.04,1.08), .55*(1.-uNight)), smoothstep(.30,.68,floor(k*22.)/22.));
-    c = mix(c, m, smoothstep(0.,-.09,d.y));
+    float box = length(max(abs(p-vec2(${W / 2}.,${D / 2}.))-vec2(${W / 2}.,${D / 2}.),0.)), bank = smoothstep(.50,.66,floor(k*26.)/26.);
+    c = mix(c, m, smoothstep(0.,-.09,d.y)*max(smoothstep(34.,2.,box)*.96, bank*.8));
   }
   o = vec4(c,1.);
 }`;
@@ -60,6 +73,7 @@ export class Engine {
   u: Uniforms; vox: Voxels; light = new LightBox();
   boxes: Boxes; bits: Boxes; far: Boxes;
   private boxScene = new THREE.Scene(); private farScene = new THREE.Scene(); private boxDepth: THREE.RawShaderMaterial;
+  private edge!: THREE.Mesh;
   private sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
   private shadowRT!: THREE.WebGLRenderTarget; private rt0!: THREE.WebGLRenderTarget; private rt1!: THREE.WebGLRenderTarget;
   private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = [];
@@ -80,7 +94,7 @@ export class Engine {
     this.vox = new Voxels(this.u);
     const bm = Boxes.material(this.u); this.boxDepth = Boxes.depth(this.u);
     this.boxes = new Boxes(bm, 9000); this.bits = new Boxes(bm, 9000); this.far = new Boxes(bm, 9000);
-    this.boxScene.add(this.boxes.mesh, this.bits.mesh); this.farScene.add(this.far.mesh);
+    this.boxScene.add(this.boxes.mesh, this.bits.mesh); this.edge = this.boxes.outlined(this.u); this.farScene.add(this.far.mesh);
     for (const s of [this.vox.solidScene, this.vox.clearScene, this.boxScene, this.farScene, this.fsScene]) s.matrixWorldAutoUpdate = false;
     const tri = new THREE.BufferGeometry(); tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.fsq = new THREE.Mesh(tri); this.fsq.frustumCulled = false; this.fsScene.add(this.fsq);
@@ -129,9 +143,18 @@ export class Engine {
     };
     for (let k = 0; k < 64; k++) {
       const a = (k / 64) * 6.283 * 3 + r() * 0.3, d = 125 + (k / 64) * 330 + r() * 26, x = W / 2 + Math.cos(a) * d, z = D / 2 + Math.sin(a) * d, R = 15 + r() * 22, top = 1 + r() * 8;
-      for (let q = 0; q < 3; q++) b.box(x + (r() - 0.5) * 9, top - 8.6 - q * 2, z + (r() - 0.5) * 9, R * (0.9 + q * 0.16), 16, R * (0.85 + q * 0.2), 0.12, 0.1, 0.18);
+      for (let q = 0; q < 3; q++) b.box(x + (r() - 0.5) * 9, top - 17.6 - q * 5, z + (r() - 0.5) * 9, R * (0.9 + q * 0.16), 34, R * (0.85 + q * 0.2), 0.2 - q * 0.02, 0.165 - q * 0.015, 0.25);
       b.box(x, top + 0.3, z, R * 0.8, 1.4, R * 0.74, 0.1, 0.21, 0.09);
       const n = 7 + r() * 9; for (let q = 0; q < n; q++) pine(x + (r() - 0.5) * R * 0.8, top + 0.5, z + (r() - 0.5) * R * 0.7, 10 + r() * 11);
+    }
+    /* neighbours: a few of the nearer hills have a house or two on them, with the light on. somebody else has a hand in the sky */
+    const nb: [number, number, number][] = [[-62, 30, 0], [205, 118, 1], [96, -70, 2], [40, 224, 3], [232, -20, 4], [-88, 160, 5]];
+    for (const [x, z, k] of nb) {
+      const top = 4 + (k % 3) * 2; for (let q = 0; q < 7; q++) b.box(x + (r() - 0.5) * 5, top - 3 - q * 5, z + (r() - 0.5) * 5, 34 - q * 3, 6, 30 - q * 2.6, 0.2 - q * 0.02, 0.16 - q * 0.015, 0.2);
+      b.box(x, top + 0.4, z, 34, 1.4, 30, 0.13, 0.27, 0.08); b.box(x + 3, top + 1, z - 2, 24, 1, 20, 0.16, 0.32, 0.09);
+      for (let q = 0; q < 2 + (k % 2); q++) { const X = x - 8 + q * 9, Z = z + (r() - 0.5) * 12, Y = top + 1; b.box(X, Y + 3, Z, 6.4, 6, 6, 0.74, 0.66, 0.54); for (let j = 0; j < 4; j++) b.box(X, Y + 6.6 + j * 1.05, Z, 7.6, 1.1, 7.6 - j * 2.1, 0.62, 0.42 - (k % 3) * 0.12, 0.13); b.box(X - 0.4, Y + 3.2, Z + 3.05, 1.6, 1.6, 0.1, 1, 0.72, 0.3, 1.9); b.box(X + 3.25, Y + 3.2, Z, 0.1, 1.6, 1.6, 1, 0.72, 0.3, 1.9); b.box(X - 3.25, Y + 3.2, Z, 0.1, 1.6, 1.6, 1, 0.72, 0.3, 1.9); b.box(X, Y + 3.2, Z - 3.05, 1.6, 1.6, 0.1, 1, 0.72, 0.3, 1.9); b.box(X + 2, Y + 10, Z, 1.2, 4, 1.2, 0.4, 0.34, 0.42); }
+      if (k === 2) { /* and one of them has a castle, of course */ for (const [a, c] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) { b.box(x + a, top + 9, z + c, 5, 18, 5, 0.42, 0.38, 0.48); b.box(x + a, top + 18.6, z + c, 6, 1.6, 6, 0.36, 0.32, 0.42); for (let j = 0; j < 5; j++) b.box(x + a, top + 20 + j * 1.6, z + c, 5.4 - j * 1.1, 1.7, 5.4 - j * 1.1, 0.5, 0.12, 0.14); } b.box(x, top + 5, z, 17, 10, 17, 0.38, 0.34, 0.44); b.box(x, top + 10, z, 8, 22, 8, 0.44, 0.4, 0.5); for (let j = 0; j < 6; j++) b.box(x, top + 22 + j * 1.8, z, 9 - j * 1.5, 1.9, 9 - j * 1.5, 0.5, 0.12, 0.14); }
+      for (let q = 0; q < 7; q++) { const a = r() * 6.28; pine(x + Math.cos(a) * 14, top + 0.6, z + Math.sin(a) * 12, 9 + r() * 8); }
     }
     b.end();
   }
@@ -179,7 +202,7 @@ export class Engine {
     this.vox.cull(vp); this.vox.order(u.uEye.value as THREE.Vector3);
     gl.setRenderTarget(this.rt0); gl.clear();
     this.pass(this.m.sky, this.rt0);
-    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); gl.render(this.boxScene, cam);
+    gl.render(this.farScene, cam); gl.render(this.vox.solidScene, cam); gl.render(this.boxScene, cam); if (this.edge.visible) gl.render(this.edge, cam);
     /* what you can see through, over a copy */
     this.m.copy.uniforms.t.value = this.rt0.texture;
     gl.setRenderTarget(this.rt1); gl.clear();

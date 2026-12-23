@@ -163,18 +163,20 @@ export class Hand {
 
   /* ---- pressing, holding, letting go ---- */
   private press() {
-    if (!this.on) return; this.aim();
+    if (!this.on || this.orbit) return; this.aim();
     this.down = true; this.downAt = performance.now(); this.last = null; this.strokeFrom = null; this.rest = null; this.cool = 0; this.pressT = 0; this.fling = []; this.px = this.mx; this.py = this.my; this.pressSite = this.tool === "hand" && !this.placing ? this.over_ : null; this.stroke_ = [];
     if (this.placing) { this.strokeFrom = null; if (!this.touch) this.put(); return; }
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
       this.flight = null; const star = this.starUnder(); if (star) { this.swat(star); return; } if (this.post()) return;
       if (this.prey) { this.grab(this.prey); return; }
-      if (this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
+      if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
       this.panning = true; return;
     }
     if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; }
+    /* however short the click, it counts */
+    if (this.hit) this.work();
   }
   private put() {
     const p = this.placing, f = this.spot; if (!p || !f) return; if (!f.ok) { play("no"); this.onPlaced(null); return; }
@@ -196,7 +198,7 @@ export class Hand {
   }
   private cloudUnder(o: THREE.Vector3, d: THREE.Vector3): Cloud | null {
     if (Math.abs(d.y) < 0.02) return null;
-    for (const c of this.v.clouds) { const t = (c.y - o.y) / d.y, R = c.kind === "storm" ? 24 : 9; if (t > 0 && t < (this.hit?.t ?? 400) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
+    for (const c of this.v.clouds) { const t = (c.y - o.y) / d.y, R = c.kind === "storm" ? 24 : 11; if (t > 0 && t < (this.hit?.t ?? 400) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
     return null;
   }
   private loose(m: number) { return (KINDS[m] === KIND.POWDER || (LIQUID[m] && m !== M.LAVA && m !== M.ACID)) && m !== M.THERMITE; }
@@ -227,9 +229,9 @@ export class Hand {
       /* let go of near enough to the edge, it goes over: nobody should have to aim at a weather system */
       const e = Math.min(c.x, c.z, W - c.x, D - c.z); if (c.kind === "storm" && e < 27) { const X = c.x === e ? -1 : W - c.x === e ? 1 : 0, Z = X ? 0 : c.z === e ? -1 : 1; c.dx = X * 0.95 || c.dx; c.dz = Z * 0.95 || c.dz; } }
     if (this.held) {
-      const { b, kind } = this.held; this.held = null; if (!quiet) this.flick(); const v = this.vel, sp = quiet ? 0 : Math.hypot(v.x, v.y, v.z), k = sp < 0.12 ? 0 : Math.min(1, 2 / sp);
+      const { b, kind } = this.held; this.held = null; if (!quiet) this.flick(); const v = this.vel, sp = quiet ? 0 : Math.hypot(v.x, v.y, v.z), S = this.v.perks.has("arm") && kind !== undefined ? 1.16 : 1, k = sp < 0.12 ? 0 : S * Math.min(1, 2 / sp);
       const vx = v.x * k, vz = v.z * k, h = Math.hypot(vx, vz);
-      this.v.toss(b, vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7), vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
+      this.v.toss(b, vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7 * S), vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
       if (h > 0.62 && kind === "folk" && !quiet) { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
       if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
       if (kind === "duck") (b as Duck).flap = 60;
@@ -260,9 +262,10 @@ export class Hand {
     /* the spoon goes through deep water, but mops up a puddle */
     if (this.tool === "dig" && this.hit && this.hit.m === M.WATER && this.v.w.get(this.hit.x, this.hit.y - 2, this.hit.z) === M.WATER) this.hit = this.cast(o, d, false);
     if (this.placing) { this.prey = null; this.overCloud = null; const h = this.cast(o, d, true); this.hit = h; const P = this.placing, key = h ? `${P.kind},${h.px},${h.pz},${P.turn},${P.look},${(this.v.tick / 20) | 0}` : ""; if (key !== this.asked) { this.asked = key; this.spot = h ? this.v.nearest(P.kind, h.px + 0.5, h.pz + 0.5, P.turn, P.look) : null; } return; }
+    if (this.plane !== null) { const how = TOOL[this.tool].how; if (how !== "paint") this.plane = null; else { const Y = this.plane, t = (Y + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.02 && t > 0 && t < 400) { const x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); this.hit = x < 0 || z < 0 || x >= W || z >= D ? null : { x, y: Y, z, px: x, py: Y, pz: z, nx: 0, ny: 1, nz: 0, t, m: M.BRICK }; } } }
     this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : 400));
     /* (a storm hangs over everybody's heads: take hold of that first) */
-    if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s?.kind === "storm") this.prey = null; }
+    if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s && (s.kind === "storm" || this.wanted < 0 || (this.prey.b as Folk).id !== this.wanted)) this.prey = null; }
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
     if (this.tool === "hand" && !this.prey && !this.overCloud && !this.scoop.length) this.over_ = this.siteAt(this.hit);
   }
@@ -295,9 +298,11 @@ export class Hand {
       } else this.scoopAt.copy(p);
       return;
     }
-    this.count();
-    if (!this.down || !this.hit || this.placing) return;
-    const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool); this.wishes.act(this.tool, h.x, h.z);
+    this.count(); this.lifting();
+    if (!this.down || !this.hit || this.placing) return; this.work();
+  }
+  private work() {
+    if (!this.hit) return; const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool); this.wishes.act(this.tool, h.x, h.z);
     if (T.how === "pour") this.pour(h, T.mat!, T.rate ?? 1);
     else if (T.how === "dig") this.dig(h);
     else if (T.how === "paint") this.paint(h, T.mat!);
@@ -305,6 +310,10 @@ export class Hand {
     else if (T.how === "match") this.light(h);
     else if (T.how === "click" && this.cool <= 0) { this.click(h); this.cool = T.every ?? 12; if (this.tool !== "firework" && this.tool !== "lightning" && this.tool !== "duck") this.cool = Math.max(this.cool, 20); }
   }
+  /* the height boards and stones are laid at: nobody's business but the pointer's, until SPACE or C says otherwise. after that it stays where it was put */
+  plane: number | null = null; private heldFor = 0;
+  level(n: number) { if (TOOL[this.tool].how !== "paint" || this.down) return; const h = this.hit; if (this.plane === null) { if (n < 0 || !h && !this.touch) return; const x = clamp(this.f.x | 0, 0, W - 1), z = clamp(this.f.z | 0, 0, D - 1); this.plane = h ? (LIQUID[h.m] ? h.y : h.py) : this.v.w.ground(x, z) + 1; } this.plane = clamp(this.plane + n, 1, H - 3); if (n < 0 && this.height < 1) this.plane = null; play("click"); this.aim(); }
+  private lifting() { const k = this.keys, d = k.has("Space") ? 1 : k.has("KeyC") ? -1 : 0; if (!d) { this.heldFor = 0; return; } const n = this.heldFor++; if (n === 0 || n > 9 && n % 3 === 0) this.level(d); }
   /* second thoughts: what the last few strokes changed, and what was there before */
   private stroke_: number[] = []; private undone: number[][] = [];
   private was(i: number, now: number) { if (this.stroke_.length < 90000) this.stroke_.push(i, this.v.w.m[i], now); }
@@ -360,9 +369,9 @@ export class Hand {
     if (n) this.sfx(rock > n / 2 ? "pick" : "dig", { x: h.x, y: h.y, z: h.z }); if (ting && this.pressT % 3 === 1) this.sfx("ting", { x: h.x, y: h.y, z: h.z });
   }
   /* what comes out of the ground goes on the village pile */
-  private arm = 150; private nick = 8;
+  private arm = 150; private nick = 16;
   private count() {
-    this.arm = Math.min(150, this.arm + 9); this.nick = Math.min(8, this.nick + 0.2); const d = this.dust; if (++d.t < 18) return; d.t = 0; const st = Math.trunc(d.stone / 150), wd = Math.trunc(d.wood / 8), au = Math.trunc(d.gold / 4), s = this.v.stock; d.stone -= st * 150; d.wood -= wd * 8; d.gold -= au * 4;
+    const q = this.v.perks.has("spade") ? 2 : 1; this.arm = Math.min(150 * q, this.arm + 9 * q); this.nick = Math.min(16 * q, this.nick + 0.5 * q); const d = this.dust; if (++d.t < 18) return; d.t = 0; const st = Math.trunc(d.stone / 150), wd = Math.trunc(d.wood / 8); let au = Math.trunc(d.gold / 3), s = this.v.stock; d.stone -= st * 150; d.wood -= wd * 8; d.gold -= au * 3; if (au > 0 && this.v.perks.has("nose")) au *= 2;
     /* (something put back in the ground comes off the pile again) */
     if (st < 0) s.stone = Math.max(0, s.stone + st); if (wd < 0) s.wood = Math.max(0, s.wood + wd); if (au < 0) s.gold = Math.max(0, s.gold + au); if (au > 0) { s.gold += au; this.wishes.bag.push({ k: "gain", s: "gold", n: au, x: d.x, y: d.y + 4, z: d.z }); }
     if (st > 0) { s.stone += st; this.wishes.bag.push({ k: "gain", s: "stone", n: st, x: d.x, y: d.y, z: d.z }); this.v.note("stone", d.x, d.y, d.z, st); } if (wd > 0) { s.wood += wd; this.wishes.bag.push({ k: "gain", s: "wood", n: wd, x: d.x, y: d.y + 2, z: d.z }); }
@@ -372,22 +381,25 @@ export class Hand {
     const w = this.v.w, { o, d } = this.ray(); if (!this.strokeFrom) return; const [fx, base, fz] = this.strokeFrom, now = performance.now(), L = this.last, A = this.rest;
     let x: number, z: number;
     /* a pointer that has not stirred stays over the same spot, however high the stack under it has grown */
-    if (L && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 7 && Math.abs(this.yaw - A.yaw) < 0.02) { x = L[0]; z = L[2]; if (now - A.t > 600 && this.strokeY < H - 2) { this.strokeY++; A.t = now - 600 + 230; } }
+    if (L && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 7 && Math.abs(this.yaw - A.yaw) < 0.02) { x = L[0]; z = L[2]; for (let q = 0; q < 2 && now - A.t > 700 && this.strokeY < H - 2; q++) { this.lay(x, this.strokeY, z, h, m); this.strokeY++; A.t += 250; } }
     else {
       /* on the move again: back down to the level the stroke began on, so that a bridge is a bridge */
       this.strokeY = base; this.rest = { mx: this.mx, my: this.my, t: now, yaw: this.yaw }; x = h.px; z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0) { x = Math.floor(o.x + d.x * t); z = Math.floor(o.z + d.z * t); } if (Math.hypot(x - fx, z - fz) > 80) return;
       if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) { if (Math.abs(x - fx) > Math.abs(z - fz)) z = fz; else x = fx; }
       x = clamp(x, 0, W - 1); z = clamp(z, 0, D - 1);
     }
-    const r = this.size * 0.7 + 0.2, R = Math.ceil(r), th = this.thick(); let n = 0;
-    this.stroke({ ...h, x, y: this.strokeY, z }, (cx, cy, cz) => {
+    this.lay(x, this.strokeY, z, h, m);
+  }
+  private lay(x: number, Y0: number, z: number, h: Hit, m: number) {
+    const w = this.v.w, r = this.size * 0.7 + 0.2, R = Math.ceil(r), th = this.thick(); let n = 0;
+    this.stroke({ ...h, x, y: Y0, z }, (cx, cy, cz) => {
       for (let q = -R; q <= R; q++) for (let p = -R; p <= R; p++) for (let y = 0; y < th; y++) {
         if (Math.max(Math.abs(p), Math.abs(q)) > r) continue; const X = cx + p, Y = cy - y, Z = cz + q; if (!w.inside(X, Y, Z)) continue; const c = w.get(X, Y, Z);
         if (c === m || (FLOOR[c] && c !== M.SNOW)) continue; if (this.v.folk.some(f => f.mode === "ground" && Math.abs(f.x - X - 0.5) < 0.9 && Math.abs(f.z - Z - 0.5) < 0.9 && Y >= f.y - 0.5 && Y < f.y + 5)) continue;
         this.was(at(X, Y, Z), m); w.put(at(X, Y, Z), m); n++; if (Math.random() < 0.1) this.actors.puff(X + 0.5, Y + 1, Z + 0.5, rnd(-1.5, 1.5), rnd(1, 3), rnd(-1.5, 1.5), 0.4, 0.3, rgb(DEF[m].cols[2] ?? DEF[m].cols[0]), 0, 9);
       }
     });
-    if (n) { this.sfx("build", { x, y: this.strokeY, z }); this.v.note("painted", x, this.strokeY, z, n, undefined, String(m)); }
+    if (n) { this.sfx("build", { x, y: Y0, z }); this.v.note("painted", x, Y0, z, n, undefined, String(m)); }
   }
   private rest: { mx: number; my: number; t: number; yaw: number } | null = null;
   private skin(h: Hit, m: number) {
@@ -455,7 +467,7 @@ export class Hand {
     if (this.over_ && !this.down) { const s = this.over_; for (const [a, c] of [[s.x - 0.6, s.z - 0.6], [s.x + s.w + 0.6, s.z - 0.6], [s.x - 0.6, s.z + s.d + 0.6], [s.x + s.w + 0.6, s.z + s.d + 0.6]]) { const g = Math.max(s.y, w.ground(clamp(a | 0, 0, W - 1), clamp(c | 0, 0, D - 1), clamp(s.y + 4, 1, H - 1))) + 1; b.box(a, g + 0.7, c, 0.36, 1.5, 0.36, 1, 0.86, 0.3, 1.8); } }
     const h = this.hit; if (!h || (this.touch && !this.down)) return; const T = TOOL[this.tool]; if (T.how === "hand") { if (this.loose(h.m)) this.ring(b, h.px + 0.5, h.py + 0.1, h.pz + 0.5, 1.4 + this.size * 0.3, t, [1, 1, 1], h); return; }
     if (T.how === "paint") {
-      const r = Math.floor(this.size * 0.7 + 0.2), Y = this.down ? this.strokeY : LIQUID[h.m] ? h.y : h.py, c = rgb(DEF[T.mat!].cols[0]); let X = h.px, Z = h.pz; if (this.down && this.last) { X = this.last[0]; Z = this.last[2]; }
+      const r = Math.floor(this.size * 0.7 + 0.2), Y = this.down && this.strokeFrom ? this.strokeY + (this.rest && performance.now() - this.rest.t > 120 ? 1 : 0) : LIQUID[h.m] ? h.y : h.py, c = rgb(DEF[T.mat!].cols[0]); let X = h.px, Z = h.pz; if (this.down && this.last) { X = this.last[0]; Z = this.last[2]; }
       for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) if (Math.abs(p) === r || Math.abs(q) === r) b.box(X + p + 0.5, Y + 0.5, Z + q + 0.5, 0.86, 0.86, 0.86, c[0] * 1.4, c[1] * 1.4, c[2] * 1.4, 0.62);
       /* how high is it? a plumb line at each corner, and a ring where they touch */
       let g = Math.min(H - 1, Y - 2); while (g > 0 && ((!FLOOR[w.get(X, g, Z)] && !LIQUID[w.get(X, g, Z)]) || w.get(X, g, Z) === T.mat)) g--; this.height = Math.max(0, Y - g - 1); this.over = LIQUID[w.get(X, g, Z)] ? "water" : "ground";

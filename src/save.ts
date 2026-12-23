@@ -15,7 +15,7 @@ export function pack(v: Valley, w: Wishes, view: object) {
   return { version: VERSION, at: Date.now(), valley: o, world: W, wishes: w.keep(), view };
 }
 export function unpack(d: ReturnType<typeof pack>): { v: Valley; w: Wishes; view: Record<string, number> } {
-  const v = new Valley(d.valley.seed as number, true); Object.assign(v, d.valley); Object.assign(v.w, d.world); for (const s of v.sites) s.workers = 0; v.w.wake.fill(1); v.w.dirty.fill(1);
+  const v = new Valley(d.valley.seed as number, true); Object.assign(v, d.valley); Object.assign(v.w, d.world); for (const s of v.sites) s.workers = 0; for (const f of v.folk) { f.did ??= {}; f.title ??= ""; f.rank ??= 0; f.mem ??= ""; f.quirk ??= ""; f.kid ??= 0; f.of ??= ""; f.starve ??= 0; } v.shut.clear(); v.w.wake.fill(1); v.w.dirty.fill(1);
   const w = new Wishes(v, d.wishes.sandbox); w.restore(d.wishes); return { v, w, view: d.view as Record<string, number> };
 }
 let busy = false;

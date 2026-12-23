@@ -53,11 +53,13 @@ vec3 lit(vec3 albedo, vec3 p, vec3 n, float ao, float wrap){
   l += vec3(1.,.96,.85)*uFlash*exp(-distance(p,uFlashPos)*.02)*uFlashOn*(.4+.6*ao);
   return albedo*l;
 }
+/* what the mist looks like from above */
+vec3 mistLit(){ return mix(mix(uMist, uSkyLow, .6)*1.08, vec3(1.02,1.04,1.08), .42*(1.-uNight)); }
 /* the far end of everything goes into the mist */
 vec3 haze(vec3 c, vec3 p, vec3 eye){
-  float low = smoothstep(9., -3., p.y);
+  float out_ = step(5., length(max(abs(p.xz-BOX.xz*.5)-BOX.xz*.5,0.))), low = mix(smoothstep(9., -3., p.y), smoothstep(-2., -34., p.y)*.8, out_);
   float far = 1.-exp(-max(0.,distance(p,eye)-190.)*.0035);
-  return mix(c, uMist, clamp(low*low*.95 + far*.8, 0., 1.));
+  return mix(mix(c, uMist, clamp(far*.8,0.,1.)), mistLit(), low*low*.95);
 }
 `;
 

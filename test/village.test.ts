@@ -15,13 +15,13 @@ test("left alone, a village eats, builds and grows", () => {
 });
 test("nobody starts underground", () => { for (const s of [1, 2, 3, 4]) { const v = new Valley(s); for (const f of v.folk) { const g = v.w.ground(f.x | 0, f.z | 0); assert.ok(f.y >= g - 9 && f.y > 12, `${f.name} at ${f.y}, ground ${g}`); } } });
 test("the first wishes can be granted, in order, and unlock tools", () => {
-  const v = new Valley(7), w = new Wishes(v); run(v, w, 3); assert.ok(w.open.some(o => o.id === "look")); w.looked = 1; run(v, w, 6); assert.ok(w.granted.includes("look")); assert.ok(w.open.some(o => o.id === "fire"));
+  const v = new Valley(7), w = new Wishes(v); run(v, w, 3); assert.ok(w.open.some(o => o.id === "look")); w.turned = w.zoomed = 1; run(v, w, 6); assert.ok(w.granted.includes("look")); assert.ok(w.open.some(o => o.id === "fire"));
   light(v); run(v, w, 6); assert.ok(!w.granted.includes("fire"), "a fire that lit itself is nobody's doing"); for (let k = 0; k < 5; k++) { light(v); w.act("match", v.hearth().x + 3, v.hearth().z + 3); run(v, w, 1); } run(v, w, 1); assert.ok(w.granted.includes("fire")); assert.ok(w.unlocked.has("stone")); const l = w.open.find(o => o.id === "lift")!, f = v.folk.find(q => q.id === l.folk)!; v.note("lifted", f.x, f.y, f.z, 14, f); run(v, w, 1); assert.ok(w.granted.includes("lift"));
   const [px, py, pz] = v.pond; w.act("water", px, pz); for (let k = 0; k < 260; k++) v.w.throwBit(px + (k % 5) - 2, py + 9 + k * 0.05, pz + ((k / 5) % 5 | 0) - 2, 0, -0.4, 0, M.WATER); run(v, w, 6); assert.ok(w.granted.includes("pond"), "pond " + w.open.find(o => o.id === "pond")?.have);
 });
 test("somebody thrown lands, and the throw is measured", () => { const v = new Valley(7), f = v.folk[0]; v.drop(f); f.y += 6; v.toss(f, 0.8, 0.9, 0.2); f.thrown = true; run(v, null, 8); assert.ok(v.best > 8, `went ${v.best}`); });
 test("a valley survives being put away and taken out again", () => {
-  const v = new Valley(5), w = new Wishes(v); light(v); w.looked = 1; run(v, w, 60); const d = structuredClone(pack(v, w, {})), q = unpack(d);
+  const v = new Valley(5), w = new Wishes(v); light(v); w.turned = w.zoomed = 1; run(v, w, 60); const d = structuredClone(pack(v, w, {})), q = unpack(d);
   assert.equal(q.v.folk.length, v.folk.length); assert.equal(q.w.stars, w.stars); assert.deepEqual(q.v.w.m, v.w.m); assert.deepEqual(q.w.open.map(o => o.id).sort(), w.open.filter(o => !o.done && !o.trouble).map(o => o.id).sort()); run(q.v, q.w, 20); assert.ok(q.v.folk.length > 0);
 });
 test("every tool can be earned", () => { assert.ok(Math.max(...UNLOCKS.map(u => u[1])) <= DISCOVERIES.length + 40); assert.equal(new Set(UNLOCKS.map(u => u[0])).size, UNLOCKS.length); });
@@ -35,7 +35,7 @@ test("an order is checked, paid for and built", () => {
   /* knocked flat, it is a ruin: nobody lives there, and it has to be built all over again */
   for (const i of s.cells) if (v.w.m[i] !== M.EMPTY) v.w.clear(i); run(v, null, 12); assert.equal(s.once, false); assert.ok(!v.folk.some(f => f.home === s));
 });
-test("everybody goes for stone when told to", () => { const dig = (first: "stone" | null) => { const v = new Valley(9); light(v); v.stock.food = 200; v.stock.stone = 0; if (first) v.wants.add(first); run(v, null, 120); return v.stock.stone; }; const a = dig("stone"), b = dig(null); assert.ok(a > b + 8, `told: ${a}, not told: ${b}`); });
+test("everybody goes for stone when told to", () => { const dig = (first: "stone" | null) => { const v = new Valley(9); light(v); v.stock.food = 200; v.stock.stone = 0; if (first) v.wants.add(first); run(v, null, 120); return v.stock.stone; }; const a = dig("stone") + dig("stone"), b = dig(null) + dig(null); assert.ok(a > b + 16, `told: ${a}, not told: ${b}`); });
 test("the big one is not forgotten by lunchtime", () => { const v = new Valley(5), [x, z] = v.land.village; light(v); const n = v.folk.length; run(v, null, 5); const at0 = v.sites.filter(s => s.once && s.beds).length; v.nuke(x + 14, z); run(v, null, 25); let coal = 0; for (const c of v.w.m) if (c === M.COAL) coal++; assert.ok(v.sites.filter(s => s.once && s.beds).length < at0, "a house still stands"); assert.ok(v.folk.length <= n); assert.ok(coal > 300, `black ground: ${coal}`); });
 test("spills dry up and the lake does not", () => {
   const v = new Valley(4), [x, z] = v.land.village, wet = (m: number) => { let n = 0; for (const c of v.w.m) if (c === m) n++; return n; }; const lake = wet(M.WATER);

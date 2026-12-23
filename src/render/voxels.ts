@@ -53,7 +53,10 @@ void main(){
   /* flowers grow in drifts, all of a colour, and not as confetti */
   float pk = abs(a0.z-${M.FLOWER}.)<.5 ? floor(min(3.99, hash2(floor(cell.xz/11.+vnoise(cell.xz*.13)*1.4))*4.)) : mod(sh,4.);
   vec4 pal = texelFetch(uPal, ivec2(int(pk), int(a0.z)), 0);
-  vCol = pal.rgb*(.93+.14*fract(sh*.137));
+  /* the ground is there to be stood on, not looked at: earth, grass and sand keep closer to one colour, so that whoever stands on them can be seen */
+  float calm = a0.z==${M.SAND}. ? .72 : a0.z==${M.TURF}. ? .5 : a0.z==${M.DIRT}. ? .4 : 0.;
+  if (calm>0.) { vec3 av = vec3(0.); for (int k=0;k<4;k++) av += texelFetch(uPal, ivec2(k, int(a0.z)), 0).rgb*.25; pal.rgb = mix(pal.rgb, av, calm); }
+  vCol = pal.rgb*(1.+(fract(sh*.137)-.5)*.14*(1.-calm));
   vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;
   /* the big slow patches in the colour of the ground, the bands in the rock, and how soon snow settles here */
   float m_ = a0.z; vLand = vec4(0.);
@@ -75,20 +78,19 @@ uniform vec3 uEye; uniform vec4 uPeek;
 out vec4 o;
 #define IS(m) (abs(vMat-m)<.5)
 void main(){
-  /* leaves that hang between the eye and what it is looking at get out of the way */
+  /* what hangs between the eye and what it is looking at gets out of the way, a whole block at a time, so that the edge of the hole is as neat as everything else */
+  vec3 mid = vCell+.5-uEye;
   if (IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.)) {
-    vec3 a = uFocus-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
-    float hide = smoothstep(.31,.26,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
-    if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide*.95 > d) discard; }
+    vec3 a = uFocus-uEye; float L = length(a), t = dot(mid,a)/(L*L), r = length(mid-a*t);
+    if (r < .285*max(1.,L*t*.75+3.)*smoothstep(.92,.8,t)*smoothstep(125.,105.,L)) discard;
   }
   /* a roof that hides what somebody is wishing about has a window in it */
   if (uPeek.w > .01 && (IS(${M.THATCH}.)||(IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.))||IS(${M.PLANK}.)||IS(${M.WOOD}.)||IS(${M.BRICK}.)||(IS(${M.PLASTER}.)||IS(${M.OCHRE}.)||IS(${M.BLUSH}.))||IS(${M.WINDOW}.)||IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.))) {
-    vec3 a = uPeek.xyz-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
-    float R = 1.6+3.7*t, hide = smoothstep(R+.35,R-.35,r)*step(t,1.-5./L)*uPeek.w;
-    if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide > d) discard; }
+    vec3 a = uPeek.xyz-uEye; float L = length(a), t = dot(mid,a)/(L*L);
+    if (t < 1.-5./L && length(mid-a*t) < (1.6+3.7*t)*uPeek.w) discard;
   }
   /* and whatever is right up against the eye is not worth looking at */
-  { float e = length(vP-uEye); if (e < 15.) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (smoothstep(15.,8.,e) > d) discard; } }
+  if (dot(mid,mid) < 121.) discard;
   float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
   ao = 1.-(1.-ao)*.74;
   vec3 c = vCol;
@@ -96,9 +98,9 @@ void main(){
   /* a few pixels to a voxel, fading out before they shimmer */
   vec2 g = vUV*4.; float w = max(fwidth(g.x),fwidth(g.y));
   float px = (hash3(vec3(floor(g), dot(vCell,vec3(1.,57.,113.))+vN.x*3.+vN.y*5.))-.5)*smoothstep(1.1,.35,w);
-  c *= 1.+px*.16;
+  c *= 1.+px*(IS(${M.SAND}.)||IS(${M.TURF}.) ? .09 : .16);
   /* and closer still, finer ones */
-  float w8 = w*2.5, fine = smoothstep(1.1,.3,w8); if (fine>.0) c *= 1.+(hash3(vec3(floor(vUV*10.), dot(vCell,vec3(13.,41.,7.))+vN.x*3.+vN.z*5.))-.5)*.15*fine;
+  float w8 = w*2.5, fine = smoothstep(1.1,.3,w8); if (fine>.0) c *= 1.+(hash3(vec3(floor(vUV*10.), dot(vCell,vec3(13.,41.,7.))+vN.x*3.+vN.z*5.))-.5)*.10*fine;
   /* the big slow patches in the colour of the ground, and the bands in the rock */
   float land = vLand.x;
   if (IS(${M.TURF}.)||IS(${M.TUFT}.)) {
@@ -140,7 +142,7 @@ void main(){
     float k = step(n, uSnow*1.25)*(top?1.:step(1.-.3*uSnow+px*.3,vUV.y));
     if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.42,.51,.72), vec3(.60,.68,.85), vnoise(floor(vCell.xz)*.21)*.6+vLand.w*.25+px*.15)*(top?1.:.86), k*.96);
   }
-  if (uWet>0. && vSky>.5 && top) c *= 1.-uWet*.22;
+  if (uWet>0. && vSky>.5 && top) c *= mix(vec3(1.), vec3(.74,.77,.84), uWet);
   vec3 l = lit(c, vP, vN, ao, IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);
   if (IS(${M.FIRE}.)) { float h = clamp((vP.y-vCell.y)*.8,0.,1.); l = mix(vec3(2.1,1.12,.26), vec3(1.75,.30,.04), h); }
   else if (IS(${M.LAVA}.)) {
@@ -227,18 +229,20 @@ void main(){
     vec3 sk = skyBase(r); sk = mix(sk, clouds(sk, r), .22); if (!top) sk *= .7;
     if (uNight>.1){ float mo=max(0.,dot(r,uMoon)); sk += vec3(1.,.85,.5)*uNight*(pow(mo,90.)*1.6); }
     if (top && uMirror>.5) { vec4 m = mirror(vP+vec3(0,.05,0), r); sk = mix(sk, m.rgb, m.a); }
-    c = mix(c, sk, top ? .10+.85*fres : .05+.3*fres);
+    /* (the sky in it is never brighter than the sky: a lake is a colour, not a lamp) */
+    float sl = max(sk.r,max(sk.g,sk.b)); sk *= min(1., (.92-.25*uNight)/max(sl,.01)); sk = mix(sk, sk*vec3(.66,.88,1.02), .8);
+    c = mix(c, sk, top ? .08+.56*fres : .05+.25*fres);
     if (top) {
-      float sp = pow(max(0.,dot(r,uSun)),160.)*sh; c += uSunCol*sp*3.;
+      float sp = pow(max(0.,dot(r,uSun)),420.)*sh; c += min(uSunCol,vec3(1.6))*sp*.9;
       /* lazy rings of light on the surface, in voxel pixels */
       vec2 wq = (floor(vP.xz*3.)+.5)/3.; float w1 = vnoise(wq*.42+vec2(uTime*.16,-uTime*.11)), w2 = vnoise(wq*.42+vec2(-uTime*.13,uTime*.15)+31.), ln = 1.-abs(w1-w2)*9.; c += (skyBase(vec3(0,1,0))*.35+uSunCol*sh*.10)*smoothstep(.45,1.,ln)*(.30-.2*uNight)*(1.-uSnow*.5);
-      float gp = step(.985,hash3(vec3(floor(vP.xz*4.),floor(uTime*3.)))); c += (uSkyLow*.5+.1)*gp*fres*2.5;
+      float gp = step(.985,hash3(vec3(floor(vP.xz*4.),floor(uTime*3.)))); c += (uSkyLow*.4+.1)*gp*fres*.9;
       /* foam where it meets the shore: which sides are dry is in vAO's bits */
       float e = 0., q = .10+.12*vnoise(vP.xz*1.7+uTime*.6);
       vec4 dry = vAO;
       e = max(e, step(1.-q,vP.x-vCell.x)*dry.x); e = max(e, step(vP.x-vCell.x,q)*dry.y);
       e = max(e, step(1.-q,vP.z-vCell.z)*dry.z); e = max(e, step(vP.z-vCell.z,q)*dry.w);
-      c = mix(c, vec3(.9,.97,1.)*amb*.8, e*.55);
+      c = mix(c, vec3(.9,.97,1.)*min(amb*.7,vec3(.95)), e*.5);
     }
   } else if (IS(${M.OIL}.)) {
     c = vec3(.035,.02,.045)*amb + clouds(skyBase(reflect(V,n)),reflect(V,n))*(.08+.7*fres);

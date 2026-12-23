@@ -32,11 +32,31 @@ void main(){
     o = vec4(vCol.rgb*(e>.5?1.4:.6)*(-a),1.); return;
   }
   if (a < 1.) { vec2 g = mod(floor(gl_FragCoord.xy),4.); float d = fract(dot(g,vec2(.5,.25))+dot(floor(g*.5),vec2(.125,.0625))+.03); if (d>a) discard; }
-  vec3 c = lit(vCol.rgb, vP, vN, .8+.2*smoothstep(-.5,.5,vL.y), .12) + vCol.rgb*max(0.,a-1.);
+  /* (it snows on the neighbours, too) */
+  vec3 k_ = vCol.rgb; if (uSnow > 0. && vN.y > .5 && length(max(abs(vP.xz-BOX.xz*.5)-BOX.xz*.5,0.)) > 5.) k_ = mix(k_, vec3(.56,.64,.82), uSnow*.85);
+  vec3 c = lit(k_, vP, vN, .8+.2*smoothstep(-.5,.5,vL.y), .12) + vCol.rgb*max(0.,a-1.);
   o = vec4(haze(c,vP,uEye),1.);
 }`;
 
+/* a dark line round everybody who is alive, so that they can be told from the flowers: the same boxes again, a little bigger, and only their far sides */
+const EDGE_V = /* glsl */ `
+precision highp float;
+in vec3 position; in vec4 m0; in vec4 m1; in vec4 m2; in vec4 col; uniform mat4 uVP; uniform vec3 uEye;
+void main(){
+  vec3 X = vec3(m0.x,m1.x,m2.x), Y = vec3(m0.y,m1.y,m2.y), Z = vec3(m0.z,m1.z,m2.z), s = vec3(length(X),length(Y),length(Z));
+  vec3 q = position*2.; vec4 p = vec4(position,1.); vec3 P = vec3(dot(m0,p),dot(m1,p),dot(m2,p));
+  if (min(s.x,min(s.y,s.z)) < .2 || col.a > 1.6) { gl_Position = vec4(2.,2.,2.,1.); return; }
+  float d = distance(P,uEye), th = clamp(d*.0016, .05, .2);
+  P += (X/s.x*q.x+Y/s.y*q.y+Z/s.z*q.z)*th;
+  gl_Position = uVP*vec4(P,1.);
+}`;
 export class Boxes {
+  /* how many of them, from the first, are somebody */
+  alive = 0; edge: THREE.Mesh | null = null;
+  outlined(shared: Uniforms) {
+    const g = new THREE.InstancedBufferGeometry(); g.index = this.geo.index; for (const k of ["position", "m0", "m1", "m2", "col"]) g.setAttribute(k, this.geo.getAttribute(k));
+    this.edge = new THREE.Mesh(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: EDGE_V, side: THREE.BackSide, fragmentShader: `precision highp float; uniform float uNight; out vec4 o; void main(){ o = vec4(vec3(.055,.028,.075)*(1.-.5*uNight),1.); }`, uniforms: { ...shared } })); this.edge.frustumCulled = false; return this.edge;
+  }
   n = 0; mesh: THREE.Mesh; geo = new THREE.InstancedBufferGeometry();
   private buf: Float32Array; private ib: THREE.InstancedInterleavedBuffer;
   cap: number;
@@ -58,7 +78,7 @@ export class Boxes {
   }
   begin() { this.n = 0; }
   end() {
-    this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0;
+    if (this.edge) { (this.edge.geometry as THREE.InstancedBufferGeometry).instanceCount = this.alive; this.edge.visible = this.alive > 0; } this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0;
     this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, this.n * 16); this.ib.needsUpdate = true;
   }
   /* centre, size, colour */

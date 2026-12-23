@@ -49,8 +49,8 @@ export class Actors {
     const roll = lying && Math.abs(f.roll) < 0.1 ? 1.45 : f.roll, breathe = 1 + Math.sin(t * 2.4 + f.id) * 0.012;
     let sq = breathe; if (f.anim === "cheer") y += Math.abs(Math.sin(t * 9 + f.id)) * 0.8; if (f.anim === "swim") y -= 0.5;
     if (f.mode === "held") sq = 1.04;
-    const e = frame(x, y + hop - (sit ? 0.75 : 0) + (lying ? 0.35 : 0), z, f.yaw, roll, 1, lying ? 0.6 : 2.4, sq);
-    const skin = rgb(f.burning ? "#4a3a34" : f.skin), shirt = f.burning ? rgb("#3a2a26") : rgb(f.shirt), pants = rgb(f.pants), hat = rgb(f.hatCol), P = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, d, sx, sy, sz, col, g, rx, py, pz, rz, px);
+    const e = frame(x, y + hop - (sit ? 0.75 : 0) + (lying ? 0.35 : 0), z, f.yaw, roll, f.kid ? 0.62 : 1, lying ? 0.6 : 2.4, sq);
+    const skin = rgb(f.burning ? "#4a3a34" : f.skin), shirt = f.burning ? rgb("#3a2a26") : rgb(f.shirt), pants = rgb(f.pants), hat = rgb(f.hatCol), P = (a: number, c: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, d, sx, sy, sz, col, g === 1 ? 1.13 : g, rx, py, pz, rz, px);
     const run = f.anim === "run" || f.anim === "panic", air = f.mode !== "ground";
     let sw = f.moved ? Math.sin(f.gait) * (run ? 1 : 0.7) : 0; if (air) sw = Math.sin(t * 13 + f.id) * 0.8; if (f.anim === "swim") sw = Math.sin(t * 7) * 0.7;
     /* legs, body */
@@ -171,7 +171,7 @@ export class Actors {
     const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
     for (const f of v.folk) { if (f.inside && f.anim === "sleep") continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
     for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
-    this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t);
+    this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t); b.alive = b.n;
     for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
     /* bits in flight */
     const ex = eye.x, ey = eye.y, ez = eye.z;

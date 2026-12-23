@@ -19,7 +19,7 @@ export const zOf = (i: number) => (((i / SX) | 0) % SZ) - 1;
 export const yOf = (i: number) => ((i / YS) | 0) - 1;
 
 export type EventName =
-  | "boom" | "ignite" | "douse" | "steam" | "glass" | "obsidian" | "melt" | "freeze" | "grow" | "bloom" | "tree" | "pop"
+  | "boom" | "ignite" | "douse" | "steam" | "glass" | "obsidian" | "melt" | "freeze" | "grow" | "bloom" | "nogrow" | "tree" | "pop"
   | "dissolve" | "stomp" | "splash" | "puff" | "zap" | "acid" | "gasflash" | "thermite" | "foam" | "wheat" | "burntdown" | "boing" | "rocket" | "nuke" | "meteor" | "ash" | "clone" | "moss" | "sizzle" | "glowcap" | "honeyfire" | "firework";
 export interface WorldEvent { t: EventName; x: number; y: number; z: number; n: number; mat: number; }
 
@@ -197,8 +197,10 @@ export class World {
   }
 
   /* ---- fire and bangs ---- */
+  /* how willing the thatch is to burn */
+  damp = 1;
   ignite(i: number) {
-    const c = this.m[i];
+    const c = this.m[i]; if (c === M.THATCH && this.damp < 1 && Math.random() > this.damp) return false;
     if (c === M.GUNPOWDER) { if (this.a[i] === 0) { this.a[i] = 5; this.stay(i); this.emit("ignite", i, 1, c); } return true; }
     if (c === M.GAS) { this.put(i, M.FIRE, 8); this.emit("gasflash", i); return true; }
     if (c === M.THERMITE) { this.put(i, M.BURNTHERMITE, 60 + irnd(40)); this.emit("thermite", i); return true; }
@@ -605,6 +607,7 @@ export class World {
       this.plantTree(x, y, z, irnd(3));
       return;
     }
+    this.emit("nogrow", i, near ? 1 : this.sky(x, y, z) ? 3 : 2);
     const kind = Math.random();
     if (kind < 0.7) { const n = irnd(3); for (let k = 0; k < n; k++) if (this.m[i + k * YS] === M.EMPTY || k === 0) this.put(i + k * YS, M.STEM); this.put(i + n * YS, M.FLOWER); }
     else this.put(i, M.TUFT);
