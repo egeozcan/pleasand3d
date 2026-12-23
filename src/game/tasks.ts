@@ -74,7 +74,7 @@ export function think(v: Valley, f: Folk): Task {
   const r = Math.random(), trade = f.kid ? undefined : f.trade;
   if (trade === "guard" && v.geese.length) return broom(v, f);
   if (trade === "thinker" && !v.sad && r < 0.85) return ponder(v, f);
-  if (trade === "singer" && v.hearth().lit && r < 0.85) return sing(v, f);
+  if (trade === "singer" && r < 0.85) return sing(v, f);
   if (f.kid) return r < 0.7 ? frolic(v, f) : r < 0.85 ? chat(v, f) : wander(v, f);
   if (r < (trade ? 0.06 : 0.14)) return trade === "guard" ? patrol(v, f) : wander(v, f);
   if (r < (trade ? 0.1 : 0.2)) return chat(v, f);

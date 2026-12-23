@@ -70,3 +70,6 @@ test("lava goes cold, and grass comes back", () => {
 test("a hotfoot is a warning", () => {
   const v = new Valley(12), f = v.folk[0], x = Math.floor(f.x), y = Math.floor(f.y), z = Math.floor(f.z); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v.w.set(x + a, y - 1, z + b, M.LAVA); run(v, null, 1); assert.ok(!f.dead); assert.ok(f.hp < 80);
 });
+test("a singer sings, whether or not the campfire is lit", () => {
+  const v = new Valley(12); for (const f of v.folk) { f.kid = 0; f.trade = "singer"; } let n = 0; for (let k = 0; k < 60; k++) { v.stock.food = 90; run(v, null, 1); if (!v.hearth().lit) for (const f of v.folk) if (f.job === "sing") n++; } assert.ok(n > 20, `${n}`);
+});
