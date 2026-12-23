@@ -77,7 +77,7 @@ void main(){
   if (IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.)) {
     vec3 a = uFocus-uEye; float L = length(a), t = dot(vP-uEye,a)/(L*L), r = length(vP-uEye-a*t);
     float hide = smoothstep(.34,.2,r/max(1.,L*t*.75+3.))*smoothstep(.92,.74,t)*smoothstep(125.,95.,L);
-    if (hide > .02) { vec2 q = mod(gl_FragCoord.xy,4.); float d = (mod(q.x*2.+q.y*3.+floor(q.y*.5),8.)+.5)/8.; if (hide*.93 > d) discard; }
+    if (hide > .02) { float d = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if (hide*.95 > d) discard; }
   }
   float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
   ao = 1.-(1.-ao)*.74;
@@ -110,7 +110,10 @@ void main(){
   else if (IS(${M.BRICK}.)||IS(${M.TILE}.)) {
     vec2 q = vec2(vUV.x+(vCell.x+vCell.z)*1. + mod(vCell.y,2.)*.5, vUV.y);
     c *= (fract(q.y)<.14||fract(q.x*1.)<.1) ? .78 : 1.04;
-  } else if (IS(${M.SAND}.)) { c = mix(c, c*vec3(.82,.72,.68), step(vCell.y,${18}.5)*.55); }
+  } else if (IS(${M.SAND}.)) { 
+    /* wind has been over it: long low ripples, and a warmer colour in the hollows */
+    float rp = vnoise(vec2(vCell.x*.16+vCell.z*.05, vCell.z*.55+vCell.y*.8)); c = mix(c, c*vec3(1.03,.86,.68), smoothstep(.35,.75,rp)*(top?.55:.35)); c *= vec3(.99,.955,.92);
+    c = mix(c, c*vec3(.78,.70,.68), step(vCell.y,${18}.5)*.6); }
   /* winter lies on whatever can see the sky */
   if (vSky>.5 && uSnow>.0 && (top||vUV.y>.72)) {
     float n = vLand.w;
@@ -192,16 +195,19 @@ void main(){
   float al = 1.;
   if (IS(${M.WATER}.)) {
     vec3 deep = vec3(.018,.10,.24)*amb*1.4, shallow = vec3(.10,.44,.56)*amb;
-    float k = 1.-exp(-thick*.17);
-    vec3 body = mix(shallow, deep, smoothstep(0.,9.,thick));
-    c = mix(behind*mix(vec3(1.),vec3(.55,.86,.93),min(1.,thick*.3)), body, k*.93);
+    /* how deep it is, taken smoothly, so that the steps of the lake bed do not show through as stripes */
+    float dp = max(0., vP.y-worldAt(uv+off,z2).y), k = 1.-exp(-(dp*.42+thick*.10));
+    vec3 body = mix(shallow, deep, smoothstep(0.,7.,dp*.8+thick*.2));
+    c = mix(behind*mix(vec3(1.),vec3(.55,.86,.93),min(1.,thick*.3)), body, k*.97);
     vec3 r = reflect(V,n); r.y = abs(r.y);
-    vec3 sk = skyBase(r); sk = mix(sk, clouds(sk, r), .22);
+    vec3 sk = skyBase(r); sk = mix(sk, clouds(sk, r), .22); if (!top) sk *= .7;
     if (uNight>.1){ float mo=max(0.,dot(r,uMoon)); sk += vec3(1.,.85,.5)*uNight*(pow(mo,90.)*1.6); }
     if (top && uMirror>.5) { vec4 m = mirror(vP+vec3(0,.05,0), r); sk = mix(sk, m.rgb, m.a); }
     c = mix(c, sk, top ? .10+.85*fres : .05+.3*fres);
     if (top) {
       float sp = pow(max(0.,dot(r,uSun)),160.)*sh; c += uSunCol*sp*3.;
+      /* lazy rings of light on the surface, in voxel pixels */
+      vec2 wq = (floor(vP.xz*3.)+.5)/3.; float w1 = vnoise(wq*.42+vec2(uTime*.16,-uTime*.11)), w2 = vnoise(wq*.42+vec2(-uTime*.13,uTime*.15)+31.), ln = 1.-abs(w1-w2)*9.; c += (skyBase(vec3(0,1,0))*.35+uSunCol*sh*.10)*smoothstep(.45,1.,ln)*(.30-.2*uNight)*(1.-uSnow*.5);
       float gp = step(.985,hash3(vec3(floor(vP.xz*4.),floor(uTime*3.)))); c += (uSkyLow*.5+.1)*gp*fres*2.5;
       /* foam where it meets the shore: which sides are dry is in vAO's bits */
       float e = 0., q = .10+.12*vnoise(vP.xz*1.7+uTime*.6);
@@ -214,8 +220,9 @@ void main(){
     c = vec3(.035,.02,.045)*amb + clouds(skyBase(reflect(V,n)),reflect(V,n))*(.08+.7*fres);
     float ir = fract(vnoise(vP.xz*.5+uTime*.05)*4.); c += (.5+.5*cos(6.28*(ir+vec3(0.,.33,.67))))*.035*amb; al=.95;
   } else if (IS(${M.HONEY}.)) {
-    float k = 1.-exp(-thick*.45);
-    c = mix(behind*vec3(1.,.66,.16), vec3(.95,.40,.03)*amb*1.15, .35+.65*k) + uSunCol*pow(max(0.,dot(reflect(V,n),uSun)),30.)*.4 + skyBase(vec3(0,1,0))*fres*.3;
+    float k = 1.-exp(-thick*.45); vec2 hp = (floor(vP.xz*4.)+.5)/4.; float sw = vnoise(hp*.7+vec2(uTime*.05,vnoise(hp*.5)*2.)), bb = step(.955,hash3(vec3(floor(vP.xz*3.),floor(vP.y*3.))));
+    vec3 hc = mix(vec3(.50,.15,.01), vec3(.92,.42,.04), smoothstep(.25,.75,sw))*min(amb,vec3(1.1));
+    c = mix(behind*vec3(1.,.62,.14), hc, .45+.5*k) + bb*vec3(.35,.20,.05)*amb*.6 + uSunCol*pow(max(0.,dot(reflect(V,n),uSun)),30.)*.4 + skyBase(vec3(0,1,0))*fres*.3;
   } else if (IS(${M.ACID}.)) {
     float bub = step(.93,hash3(vec3(floor(vP.xz*4.+vP.y*3.),floor(uTime*4.+hash3(vCell)*9.))));
     c = mix(behind*vec3(.6,1.,.25), vec3(.26,.80,.04)*(amb*.7+.35), .5+.5*(1.-exp(-thick*.4))) + bub*vec3(.35,.5,.08) + fres*skyBase(vec3(0,1,0))*.3;

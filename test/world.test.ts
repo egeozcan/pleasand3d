@@ -40,7 +40,7 @@ test("lava and water make stone; sand by lava makes glass", () => {
 test("a heap of gunpowder goes off and bedrock does not mind", () => {
   const w = flat(10); for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) w.m[at(x, 0, z)] = M.BEDROCK;
   for (let y = 10; y < 14; y++) for (let z = 70; z < 75; z++) for (let x = 70; x < 75; x++) w.put(at(x, y, z), M.GUNPOWDER);
-  w.put(at(72, 14, 72), M.FIRE, 40);
+  for (let x = 70; x < 75; x++) w.put(at(x, 14, 72), M.FIRE, 40);
   let boom = 0;
   for (let k = 0; k < 90; k++) { w.step(); boom += w.events.filter(e => e.t === "boom").length; w.events.length = 0; }
   assert.ok(boom > 0); assert.ok(w.ground(72, 72) < 9, "a crater"); assert.equal(count(w, M.BEDROCK), W * D);

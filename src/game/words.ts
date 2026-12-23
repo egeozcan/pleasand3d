@@ -37,7 +37,7 @@ export const SAY: Record<string, readonly string[]> = {
   mine: ["clink clink", "shiny?", "rock. more rock", "found a rock"], gold: ["GOLD!", "we're rich!", "ooh, shiny"],
   farm: ["grow, you", "good soil, this", "straight rows", "smells like bread already"],
   fish: ["shh. fish", "it was THIS big", "i caught a boot", "patience"],
-  sleep: ["zzz", "zzZZ", "five more minutes"], bounce: ["BOING", "AGAIN!", "WHEEE", "up we go"], honey: ["honey!", "breakfast in my boots"],
+  sleep: ["zzz", "zzZZ", "five more minutes"], bounce: ["BOING", "AGAIN!", "WHEEE", "up we go"], honey: ["honey!", "breakfast in my boots", "my socks taste amazing", "sticky. good, but sticky", "who left this here? thank you", "second breakfast", "bees are my favourite"],
   bucket: ["BUCKETS!", "coming through!", "mind the drips", "to the pond!"], island: ["i'm on an ISLAND", "didn't even get my socks wet", "best picnic ever"],
   idea: ["i have an idea", "EUREKA", "hang on...", "what if we..."], rain: ["my washing!", "good for the wheat", "wet socks"], launch: ["SPACE IS COLD", "I'M BACK", "WHAT GOES UP..."],
   foam: ["squeaky clean", "bath time!", "i smell lovely"], nohands: ["it's a long way up", "i can see the edge of the world"], stuck: ["how did i get here", "hello? anybody?", "a little help?"],

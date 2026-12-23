@@ -35,12 +35,13 @@ export class Actors {
   }
   /* a rolling cloud of many small lumps, hot at the heart, spreading and then rising */
   billow(x: number, y: number, z: number, n: number, R: number, s: number, dark: number, up: number) {
+    n = Math.round(n * 1.7); s *= 0.68;
     for (let k = 0; k < n; k++) {
       const a = Math.random() * TAU, u = Math.random() * 1.5 - 0.5, r = Math.sqrt(Math.max(0, 1 - u * u)), q = Math.cbrt(Math.random()) * R, sh = dark * rnd(0.75, 1.5), hot = Math.random() < 0.3 * (1 - q / R) + 0.06;
-      this.puff(x + Math.cos(a) * r * q, y + u * q, z + Math.sin(a) * r * q, Math.cos(a) * r * q * 0.55, Math.max(0, u) * q * 0.4 + up * rnd(0.5, 1.3), Math.sin(a) * r * q * 0.55, rnd(0.9, 2.5), s * rnd(0.45, 1.15), hot ? pick(HOT) : [sh, sh * 0.94, sh * 1.08], hot ? 1.8 : 0, -0.3, s * 0.32, 0.7);
+      this.puff(x + Math.cos(a) * r * q, y + u * q, z + Math.sin(a) * r * q, Math.cos(a) * r * q * 0.55, Math.max(0, u) * q * 0.4 + up * rnd(0.5, 1.3), Math.sin(a) * r * q * 0.55, rnd(0.9, 2.5), s * rnd(0.45, 1.15), hot ? pick(HOT) : [sh * (1.25 + 0.5 * (1 - q / R)), sh * (0.96 + 0.12 * (1 - q / R)), sh], hot ? 1.8 : 0, -0.3, s * 0.32, 0.7);
     }
   }
-  smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(1, 2.4), s * rnd(0.5, 1), c, 0, -0.4, 0.9, 0.7); }
+  smoke(x: number, y: number, z: number, n: number, s = 1, c: ArrayLike<number> = [0.32, 0.3, 0.38], up = 2) { for (let k = 0; k < n; k++) this.puff(x + rnd(-s, s) * 0.5, y, z + rnd(-s, s) * 0.5, rnd(-0.6, 0.6), up * rnd(0.6, 1.4), rnd(-0.6, 0.6), rnd(1, 2.4), s * rnd(0.4, 0.8), c, 0, -0.4, 0.42, 0.7); }
 
   folk(b: Boxes, v: Valley, f: Folk, al: number, t: number, near: boolean) {
     const x = lerp(f.ox, f.x, al), z = lerp(f.oz, f.z, al); let y = lerp(f.oy, f.y, al);
@@ -133,9 +134,20 @@ export class Actors {
       if (r > 2) for (let w = 1; w < 3; w++) b.box(hx + ux * (c * r - q * w * 0.9), hy + q * r + c * w * 0.9, hz + uz * (c * r - q * w * 0.9), 0.92, 0.92, 0.92, 0.88, 0.82, 0.68);
     }
   }
+  /* heaps of small blocks, white on top and dark below, with a flat bottom */
   private cloud(b: Boxes, x: number, y: number, z: number, r: number, dark: number, t: number, id: number) {
-    const g = 0.95 - dark * 0.55, n = r > 15 ? 46 : 20;
-    for (let k = 0; k < n; k++) { const a = k * 2.4 + id, d = Math.sqrt(k / n) * r, s = (r > 15 ? 7 : 4.6) * (1.15 - 0.6 * (k / n)); b.box(x + Math.cos(a) * d, y + Math.sin(k * 3.7 + t * 0.4) * 0.5 + (1 - k / n) * 2, z + Math.sin(a) * d * 0.75, s, s * 0.62, s, g, g, g * 1.06, 1.06); }
+    const st = r > 14 ? 2.3 : 1.7, n = Math.ceil(r / st) + 1, rand = (a: number) => { const q = Math.sin(a * 12.9898 + id * 78.233 + 1.3) * 43758.5453; return q - Math.floor(q); };
+    const flash = dark > 0.9 && Math.sin(t * 13.7) * Math.sin(t * 3.1 + 1) > 0.93 ? 1.6 : 0, B: number[][] = [[0, 0, r * 0.46]];
+    for (let k = 0; k < 9; k++) { const a = k * 0.698 + rand(k) * 0.4, d = r * (0.5 + rand(k + 20) * 0.16); B.push([Math.cos(a) * d, Math.sin(a) * d * 0.72, r * (0.24 + rand(k + 40) * 0.14)]); }
+    for (let q = -n; q <= n; q++) for (let p = -n; p <= n; p++) {
+      const px = p * st, pz = q * st; let hh = 0; for (const c of B) { const e = c[2] * c[2] - (px - c[0]) ** 2 - (pz - c[1]) ** 2; if (e > hh) hh = e; } if (hh <= 0) continue;
+      const top = Math.max(1, Math.round(Math.sqrt(hh) * 1.1 / st)), bob = Math.sin(t * 0.5 + p * 0.2 + q * 0.3) * 0.2;
+      for (let k = Math.max(0, top - 3); k < top; k++) {
+        const f = Math.min(1, k / (r * 0.46 / st)), lo = 0.8 - dark * 0.56, l = lo + (1.1 - dark * 0.68 - lo) * f + (rand(p * 7 + q * 13 + k) - 0.5) * 0.05, g = k === 0 && flash ? flash : 0;
+        b.box(x + px, y + k * st + bob, z + pz, st, st, st, l * (1 - dark * 0.08) + g, l * (1 - dark * 0.04) + g, l * (1.04 + dark * 0.12) + g, 1);
+      }
+      if (top > 3) b.box(x + px, y + bob, z + pz, st, st, st, 0.8 - dark * 0.56 + flash, 0.8 - dark * 0.55 + flash, 0.84 - dark * 0.52 + flash, 1);
+    }
   }
 
   /* a frame of everything */
@@ -146,10 +158,13 @@ export class Actors {
     this.goat(b, v.goat, al, t);
     for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
     /* bits in flight */
+    const ex = eye.x, ey = eye.y, ez = eye.z;
     for (let k = 0; k < w.nb; k++) {
+      /* (a drop right in front of the eye is a bar across the picture) */
+      if (Math.abs(w.bx[k] - ex) < 22 && Math.abs(w.by[k] - ey) < 22 && Math.abs(w.bz[k] - ez) < 22) continue;
       const m = w.bm[k]; if (!m) { bits.box(w.bx[k], w.by[k] - w.vy[k] * (1 - al), w.bz[k], 0.1, 1.8, 0.1, 0.5, 0.65, 0.9, 1.2); continue; }
-      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : liq ? 0.62 : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 1.6 : 1, st = liq ? Math.min(2.2, Math.abs(w.vy[k]) * 1.7) : 0;
-      bits.box(w.bx[k] - w.vx[k] * q, w.by[k] - w.vy[k] * q, w.bz[k] - w.vz[k] * q, s, s + st, s, m === M.WATER ? 0.16 : c[0], m === M.WATER ? 0.5 : c[1], m === M.WATER ? 0.86 : c[2], m === M.WATER ? 1.12 : gl);
+      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : liq ? 0.62 - Math.min(0.36, Math.abs(w.vy[k]) * 0.42) : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 1.6 : 1, st = liq ? Math.min(2.2, Math.abs(w.vy[k]) * 1.1) : 0;
+      bits.box(w.bx[k] - w.vx[k] * q, w.by[k] - w.vy[k] * q, w.bz[k] - w.vz[k] * q, s, s + st, s, m === M.WATER ? 0.3 : c[0], m === M.WATER ? 0.62 : c[1], m === M.WATER ? 0.95 : c[2], m === M.WATER ? 1.12 : gl);
       if (m === M.LAVA && (k & 15) === 0) light.add(w.bx[k], w.by[k], w.bz[k], 0.8, 0.3, 0.06);
     }
     /* the weather */
@@ -164,7 +179,7 @@ export class Actors {
       const sn = Math.min(18, Math.ceil(v.stock.stone / 4)); for (let k = 0; k < sn; k++) b.box(h.x - 1.6 - (k % 3) * 0.85, h.y + 1.4 + ((k / 9) | 0) * 0.8, h.z + 1 + (((k / 3) | 0) % 3) * 0.85, 0.8, 0.8, 0.8, 0.3, 0.27, 0.36);
       const gn = Math.min(24, v.stock.gold); for (let k = 0; k < gn; k++) b.box(h.x - 1.6 - (k % 3) * 0.7, h.y + 1.35 + ((k / 9) | 0) * 0.6, h.z + 5 + (((k / 3) | 0) % 3) * 0.7, 0.62, 0.55, 0.62, 1, 0.68, 0.1, 1.35);
       const fn = Math.min(12, Math.ceil(v.stock.food / 3)); for (let k = 0; k < fn; k++) { const X = h.x + 8.2 + (k % 3) * 1.1, Z = h.z + 6.2 + (((k / 3) | 0) % 2) * 1.1, Y = h.y + 1.45 + ((k / 6) | 0) * 0.95; b.box(X, Y, Z, 0.95, 0.9, 0.95, 0.42, 0.24, 0.12); b.box(X, Y + 0.42, Z, 0.75, 0.25, 0.75, ...(rgb(["#f0435a", "#f6cf52", "#8fcf4a"][k % 3]) as unknown as [number, number, number])); }
-      if (h.lit) { if (Math.random() < dt * 14) this.puff(h.x + 3.5 + rnd(-0.8, 0.8), h.y + 3, h.z + 3.5 + rnd(-0.8, 0.8), rnd(-0.8, 0.8), rnd(3, 7), rnd(-0.8, 0.8), rnd(0.8, 2), 0.22, pick(HOT), 3, -1); if (Math.random() < dt * 4) this.smoke(h.x + 3.5, h.y + 5, h.z + 3.5, 1, 0.9); }
+      if (h.lit) { if (Math.random() < dt * 14) this.puff(h.x + 3.5 + rnd(-0.8, 0.8), h.y + 3, h.z + 3.5 + rnd(-0.8, 0.8), rnd(-0.8, 0.8), rnd(3, 7), rnd(-0.8, 0.8), rnd(0.8, 2), 0.22, pick(HOT), 3, -1); if (Math.random() < dt * 3) this.smoke(h.x + 3.5, h.y + 5, h.z + 3.5, 1, 0.6, [0.62, 0.6, 0.66], 1.6); }
     }
     for (const s of v.sites) {
       if (s.kind === "mill" && s.once && s.built > s.cells.length * 0.8) this.sails(b, s, t);
@@ -209,7 +224,7 @@ export class Actors {
       case "idea": this.burst(x, y, z, 26, 5, 1, 0.34, rgb("#ffe27a"), 2.4, 4); break;
       case "feathers": this.burst(x, y + 1, z, 30, 4, 2, 0.4, WHITE, 0, 1.4); break;
       case "fanfare": for (let k = 0; k < 70 * n; k++) this.puff(x + rnd(-5, 5), y + rnd(-2, 3), z + rnd(-5, 5), rnd(-4, 4), rnd(4, 11), rnd(-4, 4), rnd(1.4, 2.6), 0.42, pick([rgb("#ff6f91"), rgb("#ffd23f"), rgb("#62d0ff"), rgb("#7ee07a")]), 0.5, 8); break;
-      case "bigboom": this.burst(x, y, z, 90, 22, 1.4, 1.2, HOT, 2.6, 16); this.smoke(x, y + 2, z, 40, 6, [0.22, 0.2, 0.24], 7); light.add(clamp(x, 0, W - 1), clamp(y, 0, H - 1), clamp(z, 0, D - 1), 40, 24, 9); break;
+      case "bigboom": this.burst(x, y, z, 90, 22, 1.4, 1.2, HOT, 2.6, 16); this.billow(x, y + 3, z, 70, 7, 2.3, 0.26, 6); light.add(clamp(x, 0, W - 1), clamp(y, 0, H - 1), clamp(z, 0, D - 1), 40, 24, 9); break;
       case "nuke": for (let k = 0; k < 380; k++) { const a = Math.random() * TAU, r = rnd(0, 12); this.puff(x + Math.cos(a) * r, y + rnd(0, 6), z + Math.sin(a) * r, Math.cos(a) * rnd(1, 7), rnd(8, 34), Math.sin(a) * rnd(1, 7), rnd(1.2, 3), rnd(1.4, 3.4), pick(HOT), 2.4, 2, 0.4); } this.billow(x, y + 5, z, 260, 15, 3, 0.3, 5); this.billow(x, y + 17, z, 380, 19, 3.8, 0.34, 11); light.add(clamp(x, 0, W - 1), clamp(y + 6, 0, H - 1), clamp(z, 0, D - 1), 200, 130, 60); break;
       case "firework": {
         const hue = n, f = (o: number) => [Math.max(0.05, Math.cos((hue + o) * TAU) * 0.5 + 0.5), Math.max(0.05, Math.cos((hue + o + 0.33) * TAU) * 0.5 + 0.5), Math.max(0.05, Math.cos((hue + o + 0.66) * TAU) * 0.5 + 0.5)], c1 = f(0), c2 = f(0.18), kind = irnd(3);

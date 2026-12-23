@@ -4,11 +4,11 @@ import type { ToolId } from "../game/wishes.ts";
 export interface Tool { id: ToolId; name: string; icon: string; group: "HAND" | "POUR" | "GROW" | "BUILD" | "FIRE & BANG" | "SKY" | "LIFE" | "ODD"; how: "hand" | "dig" | "pour" | "paint" | "skin" | "match" | "click"; mat?: number; rate?: number; text: string; tip: string; every?: number; }
 const T = (id: ToolId, name: string, icon: string, group: Tool["group"], how: Tool["how"], text: string, tip: string, o: Partial<Tool> = {}): Tool => ({ id, name, icon, group, how, text, tip, ...o });
 export const TOOLS: Tool[] = [
-  T("hand", "Hand", "hand", "HAND", "hand", "Pick up people, ducks, the goat, or a fistful of sand. Flick to throw. Drag the ground to move about.", "drag somebody · SPACE or wheel lifts · flick to throw"),
-  T("dig", "Dig", "dig", "HAND", "dig", "Scoops out earth and rock. Gold is too hard for it, so it stays behind for you to find.", "hold and drag"),
-  T("sand", "Sand", "sand", "POUR", "pour", "Pours, piles up and slides. Heap enough of it and you have an island.", "hold to pour", { mat: M.SAND, rate: 1 }),
-  T("water", "Water", "water", "POUR", "pour", "Runs downhill, fills hollows, puts out fires, waters seeds, and freezes in winter.", "hold to pour", { mat: M.WATER, rate: 1.5 }),
-  T("honey", "Honey", "honey", "POUR", "pour", "Slow, sticky and delicious. Whoever walks through it has had breakfast.", "hold to pour", { mat: M.HONEY, rate: 0.8 }),
+  T("hand", "Hand", "hand", "HAND", "hand", "Picks up people, ducks, goats, sand, even clouds. Flick to throw.", "drag somebody · SPACE lifts · drag the ground to move"),
+  T("dig", "Dig", "dig", "HAND", "dig", "Scoops out earth and rock, and mops up spills. Leaves the gold for you to find.", "hold and drag"),
+  T("sand", "Sand", "sand", "POUR", "pour", "Pours, piles up and slides. Heap enough of it and you have an island.", "hold to pour", { mat: M.SAND, rate: 1.9 }),
+  T("water", "Water", "water", "POUR", "pour", "Runs downhill, fills hollows, puts out fires, waters seeds, and freezes in winter.", "hold to pour", { mat: M.WATER, rate: 1.05 }),
+  T("honey", "Honey", "honey", "POUR", "pour", "Slow, sticky and delicious. Whoever walks through it has had breakfast.", "hold to pour", { mat: M.HONEY, rate: 0.28 }),
   T("oil", "Oil", "oil", "POUR", "pour", "Floats on water and burns like anything.", "hold to pour", { mat: M.OIL, rate: 1.1 }),
   T("lava", "Lava", "lava", "POUR", "pour", "Burns, melts sand to glass, and turns to stone in water.", "hold to pour. mind the peasants", { mat: M.LAVA, rate: 0.9 }),
   T("acid", "Acid", "acid", "POUR", "pour", "Eats nearly everything except glass and gold.", "hold to pour", { mat: M.ACID, rate: 0.7 }),
@@ -18,8 +18,8 @@ export const TOOLS: Tool[] = [
   T("moss", "Springmoss", "moss", "GROW", "skin", "Everybody bounces on it. It creeps along wet banks.", "paint the ground, then drop somebody on it", { mat: M.SPRINGMOSS }),
   T("berry", "Berry bush", "bush", "GROW", "click", "Breadberries: a whole lunch on a bush. They grow back.", "click the ground", { every: 24 }),
   T("glowcap", "Glowcaps", "glowcap", "GROW", "pour", "Small blue mushrooms that light up the dark.", "sprinkle in a cave", { mat: M.GLOWCAP, rate: 0.06 }),
-  T("wood", "Wood", "woodblock", "BUILD", "paint", "Bridges, ramps, silly towers. Drag to lay it level, even over water. Hold still and it stacks up.", "drag for a bridge · hold still to stack", { mat: M.PLANK }),
-  T("stone", "Stone", "stoneblock", "BUILD", "paint", "Like wood, but it neither burns nor blows away. Lava walls are made of this.", "drag for a wall · hold still to stack", { mat: M.BRICK }),
+  T("wood", "Wood", "woodblock", "BUILD", "paint", "Bridges, ramps, silly towers. Drag to lay it level, even over water.", "drag: a bridge · hold still: higher · SHIFT: straight", { mat: M.PLANK }),
+  T("stone", "Stone", "stoneblock", "BUILD", "paint", "Like wood, but it neither burns nor blows away. Lava walls are made of this.", "drag: a wall · hold still: higher · SHIFT: straight", { mat: M.BRICK }),
   T("glass", "Glass", "glass", "BUILD", "paint", "You can see through it, and acid can't get through it.", "drag · hold still to stack", { mat: M.GLASS }),
   T("ice", "Ice", "ice", "BUILD", "paint", "A cold, slippery sort of glass. Melts.", "drag · hold still to stack", { mat: M.ICE }),
   T("lamp", "Lantern", "lamp", "BUILD", "click", "Light for the evening, and a little warmth in winter.", "click the ground", { every: 24 }),

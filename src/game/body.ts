@@ -8,6 +8,8 @@ export interface Body {
   mode: "ground" | "air" | "held"; spin: number; roll: number; chute: number; air: number; peak: number; fromX: number; fromZ: number; thrown: boolean; bounces: number;
   /* where it was a turn ago, so the picture can glide between turns */
   ox: number; oy: number; oz: number;
+  /* when the hand last had hold of it */
+  handT?: number;
 }
 export function newBody(id: number, x: number, y: number, z: number, tall: number): Body {
   return { id, x, y, z, vx: 0, vy: 0, vz: 0, yaw: Math.random() * 6.28, tall, mode: "ground", spin: 0, roll: 0, chute: 0, air: 0, peak: y, fromX: x, fromZ: z, thrown: false, bounces: 0, ox: x, oy: y, oz: z };

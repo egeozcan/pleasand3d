@@ -22,7 +22,7 @@ void main(){
     float t = (-3.5-uEye.y)/d.y; vec2 p = uEye.xz+d.xz*t;
     float n = fbm(p*.012+uTime*.006), n2 = fbm(p*.035-uTime*.012);
     float k = n*.65+n2*.35;
-    vec3 m = mix(mix(uMist, uSkyTop, .42)*.8, mix(uMist, uSkyLow, .45)*1.12, smoothstep(.30,.68,floor(k*22.)/22.));
+    vec3 m = mix(mix(uMist, uSkyTop, .42)*.85, mix(mix(uMist, uSkyLow, .6)*1.12, vec3(1.02,1.04,1.08), .55*(1.-uNight)), smoothstep(.30,.68,floor(k*22.)/22.));
     c = mix(c, m, smoothstep(0.,-.09,d.y));
   }
   o = vec4(c,1.);

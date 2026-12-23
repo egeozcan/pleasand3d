@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { at, D, H, W, YS, SX } from "../sim/world.ts";
 import { BURN, DEF, FLOOR, KIND, KINDS, LIQUID, M, SOFT, TOUGH } from "../sim/mats.ts";
-import type { Duck, Folk, Goat, Valley } from "../game/valley.ts";
+import type { Cloud, Duck, Folk, Goat, Meteor, Valley } from "../game/valley.ts";
 import type { Body } from "../game/body.ts";
 import type { ToolId, Wishes } from "../game/wishes.ts";
 import type { Boxes } from "../render/boxes.ts";
@@ -25,6 +25,8 @@ export class Hand {
   down = false; private turning = false; private panning = false; private ptr = new Map<number, { x: number; y: number }>(); private pinch: { d: number; a: number; x: number; y: number } | null = null; private touchWait: ReturnType<typeof setTimeout> | 0 = 0;
   keys = new Set<string>(); private grabP = V(); private vel = V(); private lift = 5; private lastP = V(); private still = 0; private strokeY = 0; private strokeFrom: [number, number, number] | null = null; private last: [number, number, number] | null = null; private cool = 0; private pressT = 0;
   used = new Set<string>(); on = false; reach = 0; private ox = 0; private oy = 0; touch = false; downAt = 0; tapped: Folk | null = null; private lastTap = 0; private poked = 0; private back = 0; private fling: { x: number; y: number; t: number }[] = [];
+  /* a cloud in the fist; and where the eye was before it went to see how far somebody flew */
+  cloud: Cloud | null = null; overCloud: Cloud | null = null; private flight: { id: number; back: THREE.Vector3; t: number } | null = null;
   onTool: () => void = () => {};
   constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
     this.cam = cam; this.el = el; this.actors = actors;
@@ -37,10 +39,10 @@ export class Hand {
   zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 17, 215); this.wishes.looked += Math.abs(Math.log(this.tdist / d)) * 0.5; }
   turn(dx: number, dy: number) { this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, 0.09, 1.45); this.wishes.looked += (Math.abs(dx) + Math.abs(dy)) * 0.45; }
   pan(dx: number, dy: number) {
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tf.x += -dx * c - dy * s; this.tf.z += dx * s - dy * c; this.follow = 0;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tf.x += -dx * c - dy * s; this.tf.z += dx * s - dy * c; this.follow = 0; this.flight = null;
     this.tf.x = clamp(this.tf.x, -6, W + 6); this.tf.z = clamp(this.tf.z, -6, D + 6); this.wishes.looked += (Math.abs(dx) + Math.abs(dy)) * 0.006;
   }
-  jump(x: number, y: number, z: number, dist?: number) { this.follow = 0; this.tf.set(clamp(x, 0, W), clamp(y, 6, 60), clamp(z, 0, D)); this.tdist = dist ?? Math.min(this.tdist, 74); }
+  jump(x: number, y: number, z: number, dist?: number) { this.follow = 0; this.flight = null; this.tf.set(clamp(x, 0, W), clamp(y, 6, 60), clamp(z, 0, D)); this.tdist = dist ?? Math.min(this.tdist, 74); }
 
   private pd(e: PointerEvent) {
     if (!this.on) return;
@@ -123,11 +125,28 @@ export class Hand {
     this.down = true; this.downAt = performance.now(); this.still = 0; this.last = null; this.strokeFrom = null; this.cool = 0; this.pressT = 0; this.fling = [];
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
+      this.flight = null; const star = this.starUnder(); if (star) { this.swat(star); return; }
       if (this.prey) { this.grab(this.prey); return; }
       if (this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
+      if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
       this.panning = true; return;
     }
     if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; }
+  }
+  /* a falling star near enough to the pointer to be hit */
+  private starUnder(): Meteor | null {
+    const r = this.el.getBoundingClientRect(); let best = 118, out: Meteor | null = null;
+    for (const m of this.v.meteors) { if (m.hit) continue; const p = V().set(m.x, m.y, m.z).project(this.cam); if (p.z > 1) continue; const d = Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my); if (d < best) { best = d; out = m; } }
+    return out;
+  }
+  private swat(m: Meteor) {
+    const [vx, vz] = this.v.land.village, a = Math.atan2(m.x - vx, m.z - vz) + rnd(-0.5, 0.5); m.hit = true; m.vx = Math.sin(a) * 2.1; m.vz = Math.cos(a) * 2.1; m.vy = 1.0;
+    this.wishes.act("hand", m.x, m.z); this.v.note("swat", m.x, m.y, m.z); this.sfx("boom", m, 3); this.sfx("boing", m, 1); this.v.shake = Math.max(this.v.shake, 0.6); this.actors.burst(m.x, m.y, m.z, 60, 16, 0.8, 0.7, [rgb("#ffd23f"), rgb("#ffffff"), rgb("#ff8a30")], 2.6, 10);
+  }
+  private cloudUnder(o: THREE.Vector3, d: THREE.Vector3): Cloud | null {
+    if (Math.abs(d.y) < 0.02) return null;
+    for (const c of this.v.clouds) { const t = (c.y - o.y) / d.y, R = c.kind === "storm" ? 24 : 9; if (t > 0 && t < (this.hit?.t ?? 400) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
+    return null;
   }
   private loose(m: number) { return (KINDS[m] === KIND.POWDER || (LIQUID[m] && m !== M.LAVA && m !== M.ACID)) && m !== M.THERMITE; }
   private thick() { return this.size < 3 ? 1 : 2; }
@@ -152,10 +171,12 @@ export class Hand {
   }
   private upT = 0; frameMs = 16;
   release(quiet = false) {
+    if (this.cloud) { const c = this.cloud; c.held = false; c.dx = clamp(this.vel.x * 0.25, -0.16, 0.16); c.dz = clamp(this.vel.z * 0.25, -0.16, 0.16); this.cloud = null; }
     if (this.held) {
       const { b, kind } = this.held; this.held = null; if (!quiet) this.flick(); const v = this.vel, sp = quiet ? 0 : Math.hypot(v.x, v.y, v.z), k = sp < 0.12 ? 0 : Math.min(1, 2 / sp);
       const vx = v.x * k, vz = v.z * k, h = Math.hypot(vx, vz);
-      this.v.toss(b, vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7), vz); b.thrown = true;
+      this.v.toss(b, vx, clamp(v.y * k * 0.7 + h * 0.62, -0.5, 1.7), vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
+      if (h > 0.62 && kind === "folk" && !quiet) { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
       if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
       if (kind === "duck") (b as Duck).flap = 60;
     }
@@ -173,8 +194,13 @@ export class Hand {
 
   aim() {
     if (!this.inside) { this.hit = null; this.prey = null; return; }
-    const { o, d } = this.ray(); this.hit = this.cast(o, d, this.tool !== "dig");
+    const { o, d } = this.ray(); this.hit = this.cast(o, d, true);
+    /* the spoon goes through deep water, but mops up a puddle */
+    if (this.tool === "dig" && this.hit && this.hit.m === M.WATER && this.v.w.get(this.hit.x, this.hit.y - 2, this.hit.z) === M.WATER) this.hit = this.cast(o, d, false);
     this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : 400));
+    /* (a storm hangs over everybody's heads: take hold of that first) */
+    if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s?.kind === "storm") this.prey = null; }
+    this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
   }
   /* once a turn of the world */
   turnOf() {
@@ -182,6 +208,13 @@ export class Hand {
     if (this.keys.has("Space") && (this.held || this.scoop.length)) this.lift = Math.min(70, this.lift + 0.75);
     if ((this.keys.has("KeyC") || this.keys.has("ControlLeft")) && this.held) this.lift = Math.max(2, this.lift - 0.75);
     if (this.cool > 0) this.cool--;
+    /* a swipe across the sky will do as well as a click */
+    if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s) { this.panning = false; this.swat(s); } }
+    if (this.cloud) {
+      const { o, d } = this.ray(), c = this.cloud, t = (c.y - o.y) / d.y; if (!this.v.clouds.includes(c)) { this.cloud = null; return; }
+      if (t > 0 && t < 500) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = 1.1, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; this.vel.lerp(V().set(mx, 0, mz), 0.3); }
+      this.wishes.act("hand", c.x, c.z); return;
+    }
     /* bodies: carried over the ground under the pointer */
     if (this.held || this.scoop.length) {
       const { o, d } = this.ray(), h = this.cast(o, d, true); let g: number, t: THREE.Vector3;
@@ -198,7 +231,7 @@ export class Hand {
       return;
     }
     if (!this.down || !this.hit) return;
-    const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool);
+    const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool); this.wishes.act(this.tool, h.x, h.z);
     if (T.how === "pour") this.pour(h, T.mat!, T.rate ?? 1);
     else if (T.how === "dig") this.dig(h);
     else if (T.how === "paint") this.paint(h, T.mat!);
@@ -230,22 +263,24 @@ export class Hand {
   }
   private dig(h: Hit) {
     if (this.pressT % 2 === 0 && this.last && Math.hypot(h.x - this.last[0], h.z - this.last[2]) < 1 && this.pressT % 6) return;
-    const w = this.v.w, r = this.radius + 0.35; let n = 0, ting = false, rock = 0;
+    const w = this.v.w, r = this.radius + 0.35; let n = 0, ting = false, rock = 0, wet = 0;
     this.stroke(h, (cx, cy, cz) => {
       const R = Math.ceil(r); for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
         if (x * x + y * y + z * z > r * r) continue; const X = cx + x, Y = cy + y, Z = cz + z; if (!w.inside(X, Y, Z) || Y < 1) continue;
-        const m = w.get(X, Y, Z); if (!m || LIQUID[m] || m === M.BEDROCK || KINDS[m] === KIND.GAS) continue; if (m === M.GOLD) { ting = true; continue; }
+        const m = w.get(X, Y, Z); if (!m || m === M.BEDROCK || KINDS[m] === KIND.GAS) continue; if (LIQUID[m]) { w.clear(at(X, Y, Z)); wet++; continue; } if (m === M.GOLD) { ting = true; continue; }
         w.clear(at(X, Y, Z)); n++; if (m === M.STONE || m === M.ORE || m === M.BRICK) rock++;
         const c = Math.random(); if ((m === M.STONE || m === M.ORE) && c < 0.07) w.throwBit(X + 0.5, Y + 0.5, Z + 0.5, rnd(-0.14, 0.14), rnd(0.2, 0.42), rnd(-0.14, 0.14), M.RUBBLE); else if (c < 0.12) this.actors.puff(X + 0.5, Y + 0.6, Z + 0.5, rnd(-3, 3), rnd(3, 8), rnd(-3, 3), rnd(0.4, 0.8), 0.55, rgb(DEF[m].cols[irnd(3) % DEF[m].cols.length]), 0, 22);
       }
     });
-    if (n) this.v.note("dug", h.x, h.y, h.z, n);
+    if (n) this.v.note("dug", h.x, h.y, h.z, n); else if (wet && this.pressT % 4 === 1) this.sfx("pourwet", { x: h.x, y: h.y, z: h.z });
     if (n) this.sfx(rock > n / 2 ? "pick" : "dig", { x: h.x, y: h.y, z: h.z }); else if (ting && this.pressT % 8 === 1) this.sfx("ting", { x: h.x, y: h.y, z: h.z });
   }
   /* boards and stones go down level with where the stroke began, so a drag across the water is a bridge */
   private paint(h: Hit, m: number) {
     const w = this.v.w, { o, d } = this.ray(); if (!this.strokeFrom) return; let x = h.px, z = h.pz;
     const t = (this.strokeY + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0) { x = Math.floor(o.x + d.x * t); z = Math.floor(o.z + d.z * t); } const [fx, , fz] = this.strokeFrom, far = Math.hypot(x - fx, z - fz); if (far > 80) return;
+    /* with shift, dead straight */
+    if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) { if (Math.abs(x - fx) > Math.abs(z - fz)) z = fz; else x = fx; }
     x = clamp(x, 0, W - 1); z = clamp(z, 0, D - 1);
     const moved = this.last && Math.hypot(x - this.last[0], z - this.last[2]) > 0.9; if (moved) this.still = 0; else this.still++;
     if (this.still > 16 && this.still % 4 === 0 && this.strokeY < H - 2) this.strokeY++;
@@ -257,7 +292,7 @@ export class Hand {
         w.put(at(X, Y, Z), m); n++; if (Math.random() < 0.1) this.actors.puff(X + 0.5, Y + 1, Z + 0.5, rnd(-1.5, 1.5), rnd(1, 3), rnd(-1.5, 1.5), 0.4, 0.3, rgb(DEF[m].cols[2] ?? DEF[m].cols[0]), 0, 9);
       }
     });
-    if (n) this.sfx("build", { x, y: this.strokeY, z });
+    if (n) { this.sfx("build", { x, y: this.strokeY, z }); this.v.note("painted", x, this.strokeY, z, n, undefined, String(m)); }
   }
   private skin(h: Hit, m: number) {
     const w = this.v.w, r = this.radius + 0.4; let n = 0;
@@ -274,10 +309,10 @@ export class Hand {
     const v = this.v, w = v.w, x = h.px, z = h.pz, y = h.py, P = { x, y, z };
     switch (this.tool) {
       case "firework": v.rocket(h.x + 0.5, h.z + 0.5); break; case "rain": v.cloud(h.x, h.z, "rain"); this.sfx("whoosh", P); break; case "snow": v.cloud(h.x, h.z, "snow"); this.sfx("whoosh", P); break; case "lightning": v.bolt(h.x, h.z); break;
-      case "meteor": v.meteor(h.x, h.z); break; case "nuke": v.nuke(h.x, h.z); break; case "duck": { const d = v.addDuck(x + 0.5, z + 0.5, Math.min(90, y + 9)); d.flap = 60; this.sfx("quack", P); break; }
+      case "meteor": v.meteor(h.x, h.z, 9); break; case "nuke": v.nuke(h.x, h.z); break; case "duck": { const d = v.addDuck(x + 0.5, z + 0.5, Math.min(90, y + 9)); d.flap = 60; this.sfx("quack", P); break; }
       case "peasant": { if (v.folk.length > 38) { play("no"); break; } const f = v.addFolk(x, z, Math.min(94, y + 34)); f.chute = 1; v.say(f, "spawn", true); this.sfx("chute", P); break; }
       case "berry": { const g = w.ground(x, z, Math.min(H - 1, y + 1)); if (g < 1 || LIQUID[w.get(x, g + 1, z)]) { play("no"); break; } v.newBush(x, g + 1, z); this.sfx("bloom", P); break; }
-      case "lamp": { if (LIQUID[h.m] || FLOOR[w.get(x, y + 3, z)]) { play("no"); break; } for (let k = 0; k < 4; k++) w.set(x, y + k, z, M.WOOD); w.set(x, y + 4, z, M.LAMP); w.set(x, y + 5, z, M.TILE); this.sfx("place", P); break; }
+      case "lamp": { if (LIQUID[h.m] || FLOOR[w.get(x, y + 3, z)]) { play("no"); break; } for (let k = 0; k < 4; k++) w.set(x, y + k, z, M.WOOD); w.set(x, y + 4, z, M.LAMP); w.set(x, y + 5, z, M.TILE); this.v.note("lamp", x, y, z); this.sfx("place", P); break; }
       case "spring": case "drain": case "cloner": { const m = this.tool === "spring" ? M.FAUCET : this.tool === "drain" ? M.DRAIN : M.CLONER; for (let q = 0; q < 2; q++) for (let p = 0; p < 2; p++) for (let k = 0; k < 2; k++) if (w.inside(x + p, y + k, z + q) && !FLOOR[w.get(x + p, y + k, z + q)]) w.set(x + p, y + k, z + q, m); this.sfx("place", P); break; }
     }
   }
@@ -290,7 +325,8 @@ export class Hand {
       if (mx || my) this.pan(mx * sp, my * sp); if (k.has("KeyQ")) this.turn(dt * 1.7, 0); if (k.has("KeyE")) this.turn(-dt * 1.7, 0); if (k.has("KeyR")) this.turn(0, dt); if (k.has("KeyF")) this.turn(0, -dt);
       if (k.has("Equal") || k.has("NumpadAdd")) this.zoom(1 - dt * 1.2); if (k.has("Minus") || k.has("NumpadSubtract")) this.zoom(1 + dt * 1.2);
     }
-    if (this.follow) { const f = this.v.folk.find(q => q.id === this.follow); if (f) this.tf.set(f.x, f.y + 3, f.z); else this.follow = 0; }
+    if (this.follow) { const f = this.v.folk.find(q => q.id === this.follow); if (f) this.tf.set(f.x, f.y + 3, f.z); else this.follow = 0;
+      const F = this.flight; if (F && this.follow && f && f.mode === "ground") { F.t += dt; if (F.t > 1.5) { this.follow = 0; this.tf.copy(F.back); this.flight = null; } } else if (!this.follow) this.flight = null; }
     else if (this.on && !this.poked) { const x = clamp(this.tf.x | 0, 0, W - 1), z = clamp(this.tf.z | 0, 0, D - 1); this.tf.y += (clamp(this.v.w.ground(x, z), 12, 58) + 2 - this.tf.y) * Math.min(1, dt * 2.4); }
     const e = 1 - Math.exp(-dt * 11); this.f.lerp(this.tf, e); this.yaw += (this.tyaw - this.yaw) * e; this.pitch += (this.tpitch - this.pitch) * e; this.dist += (this.tdist - this.dist) * e;
     this.back += ((this.held || this.scoop.length ? Math.max(0, this.lift - 6) * 1.25 : 0) - this.back) * Math.min(1, dt * 3);
@@ -305,6 +341,9 @@ export class Hand {
   draw(b: Boxes, bits: Boxes, t: number, al: number) {
     for (let k = 0; k < this.scoop.length; k++) { const c = rgb(DEF[this.scoop[k]].cols[k % DEF[this.scoop[k]].cols.length]), r = Math.cbrt(this.scoop.length) * 0.62, a = k * 2.4, y = 1 - (2 * (k + 0.5)) / this.scoop.length, q = Math.sqrt(1 - y * y) * r * Math.cbrt((k % 7 + 1) / 7); bits.box(this.scoopAt.x + Math.cos(a) * q, this.scoopAt.y + y * r, this.scoopAt.z + Math.sin(a) * q, 0.9, 0.9, 0.9, c[0], c[1], c[2]); }
     if (!this.on) return;
+    if (this.v.tick % 20 === 0) { const c = this.cam, e = c.position, d = V().set(rnd(-0.3, 0.5), 0.66, 0.5).unproject(c).sub(e).normalize().multiplyScalar(Math.max(46, this.dist * 0.72)).add(e); this.v.ahead = [d.x, Math.max(d.y, 30), d.z]; }
+    for (const m of this.v.meteors) if (!m.hit && m.gx !== undefined) { const g = this.v.w.ground(clamp(m.gx | 0, 0, W - 1), clamp(m.gz! | 0, 0, D - 1)); this.ring(b, m.gx, g + 1.1, m.gz!, 3 + Math.max(0, (m.y - g) * 0.09), t * 2, [1.6, 0.16, 0.08]); }
+    { const c = this.cloud ?? this.overCloud; if (c) this.ring(b, c.x, this.v.w.ground(clamp(c.x | 0, 0, W - 1), clamp(c.z | 0, 0, D - 1)) + 1.1, c.z, c.kind === "storm" ? 20 : 8, t, [0.8, 0.95, 1.2]); if (this.cloud) return; }
     const w = this.v.w, line = (x: number, y0: number, z: number, y1: number, g = 0.9) => { for (let y = Math.ceil(y1); y < y0; y += 1.4) b.box(x, y, z, 0.16, 0.7, 0.16, 1, 0.9, 0.55, 1 + g); };
     const shadow = (B: { x: number; y: number; z: number }, r: number) => { const g = w.ground(clamp(B.x | 0, 0, W - 1), clamp(B.z | 0, 0, D - 1), clamp(B.y | 0, 0, H - 1)); this.ring(b, B.x, Math.max(g + 1, 0), B.z, r, t, [1, 0.85, 0.35]); line(B.x, B.y - 0.3, B.z, g + 1.2); };
     if (this.held) { shadow(this.held.b, 2.1); return; } if (this.scoop.length) { shadow(this.scoopAt, 1.8); return; }

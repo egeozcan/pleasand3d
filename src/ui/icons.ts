@@ -5,6 +5,7 @@ const PAL: Record<string, string> = {
   l: "#8ccc55", L: "#4d9a3f", D: "#2c6a3a", c: "#6fd3ff", C: "#2f8fd8", n: "#1f5fa8", p: "#c14fe0", P: "#7a2f9e", t: "#e2bd5e", T: "#b08430", h: "#ff9ab8", a: "#a59db2", A: "#6d6682", m: "#45e07a", e: "#c9a06a",
 };
 const ART: Record<string, string> = {
+  bag: "....yyyy..../...y....y.../...YyyyyY.../..kbbbbbbk../.kbeebbbbbk./kbeebbbbbbBk/kbebbyybbbBk/kbbbbyybbbBk/kbbbbbbbbBBk/kbbbbbbbbBBk/.kBBBBBBBBk./..kkkkkkkk..",
   hand: "....kk....../...kssk.kk../.kkssk.kssk./kssksskssk../kssssssssk../.kssssssssk./..ksssssssk./.kssssssssk./kssssssssk../ksssssssk.../.ksssssk..../..kkkkk.....",
   dig: ".........kk./........kbbk/.......kbbk./......kbbk../.....kbbk.../.kk.kbbk..../kggkbbk...../kgggbk....../kgWgggk...../kgWWggk...../.kgggk....../..kkk.......",
   match: "....y......./...yoy....../...yoy....../..yoroy...../..yoroy...../...yry....../...kek....../...kek....../...kek....../...kek....../...kek....../....k.......",

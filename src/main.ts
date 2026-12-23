@@ -24,7 +24,7 @@ const info = engine.gl.getContext().getExtension("WEBGL_debug_renderer_info"), g
 let auto: Quality = soft ? "low" : small ? "medium" : "high";
 
 const actors = new Actors(), hand = new Hand(engine.cam, canvas, actors);
-let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0;
+let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0, starsAt = 0;
 
 function use(nv: Valley, nw: Wishes) {
   v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; v.w.dirty.fill(1);
@@ -51,7 +51,7 @@ function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.tool =
 const ui = new UI(host, hud, engine.cam); ui.title(); host.applySettings();
 for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => wake(), { capture: true });
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing) save(v, wishes, view()); sleepAudio(); } else wake(); });
-addEventListener("pagehide", () => { if (playing) save(v, wishes, view()); });
+addEventListener("pagehide", () => { if (playing) save(v, wishes, view()); }); addEventListener("blur", () => { if (playing) { savedAt = clock; save(v, wishes, view()); } });
 
 const CUE: Record<string, string> = { place: "place", chop: "chop", timber: "timber", pick: "pick", thud: "thud", splash: "splash", steam: "steam", boing: "boing", idea: "idea", feathers: "feathers", fanfare: "fanfare", bigboom: "bigboom", nuke: "nuke", firework: "firework", store: "store", reap: "reap", pluck: "eat", eat: "eat", yelp: "scream", peck: "eat", munch: "eat", quack: "quack", peep: "peep", bleat: "bleat", ghost: "ghost", bell: "bell", alarm: "alarm", whoosh: "whoosh", whistle: "whistle", bolt: "bolt", rumble: "rumble", chute: "chute", hammer: "place" };
 const EV: Record<string, string> = { boom: "boom", steam: "steam", obsidian: "sizzle", bloom: "bloom", moss: "bloom", tree: "tree", pop: "pop", splash: "drip", ignite: "sizzle", gasflash: "boom", thermite: "sizzle", glass: "glass", zap: "bolt" };
@@ -88,7 +88,7 @@ function frame(now: number) {
   e.fade = clamp((u.uFlash.value as number) - 9, 0, 9) / 14; e.resize(innerWidth, innerHeight, devicePixelRatio);
   e.remesh(w, hand.f, e.frame < 3 ? 900 : soft ? 14 : 6); e.render(clock, v.hour, v.gloom, v.winter);
   ui.frame(dt, al); ui.tick(dt);
-  if (playing && clock - savedAt > 40) { savedAt = clock; save(v, wishes, view()); }
+  if (playing && (clock - savedAt > 12 || wishes.stars !== starsAt && clock - savedAt > 1.5) && !hand.down) { savedAt = clock; starsAt = wishes.stars; save(v, wishes, view()); }
 }
 requestAnimationFrame(t => { last = t; frame(t + 1); });
 setInterval(() => {

@@ -56,7 +56,7 @@ export function generate(w: World, seed: number): Land {
     /* the dunes */
     const du = Math.hypot(x - land.dunes[0], z - land.dunes[1]);
     const dw = smooth(40, 22, du);
-    h += dw * (2.4 + Math.sin((x * 0.8 + z * 0.5) * 0.26 + n * 6) * 1.9);
+    h += dw * (2.8 + Math.sin((x * 0.12 + z) * 0.27 + n * 4) * 2.5);
     sandy[k] = Math.max(sandy[k], dw * 1.2);
     /* the creek */
     const [cd, al] = creekAt(x, z);
@@ -68,8 +68,13 @@ export function generate(w: World, seed: number): Land {
     }
     hs[k] = h;
   }
+  /* on sand and grass, a step one block wide is a notch and not a step: do what most of the neighbours do */
+  const lv = new Int16Array(W * D); for (let k = 0; k < W * D; k++) lv[k] = Math.round(hs[k]);
+  for (let pass = 0; pass < 5; pass++) for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
+    const k = z * W + x; if (rock[k]) continue; const a = [lv[k - 1], lv[k + 1], lv[k - W], lv[k + W], lv[k - W - 1], lv[k - W + 1], lv[k + W - 1], lv[k + W + 1], lv[k]].sort((p, q) => p - q); if (a[8] - a[0] < 4) lv[k] = a[4];
+  }
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-    const k = z * W + x, h = clamp(Math.round(hs[k]), 4, H - 8);
+    const k = z * W + x, h = clamp(lv[k], 4, H - 8);
     const slope = Math.max(Math.abs(hs[k] - (hs[k + 1] ?? hs[k])), Math.abs(hs[k] - (hs[k + W] ?? hs[k])));
     const bed = 3 + Math.round(noise2(x / 14, z / 14, s + 31) * 3);
     const bare = rock[k] > 0.3 || (slope > 2.2 && rock[k] >= 0);
