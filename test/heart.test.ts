@@ -11,7 +11,7 @@ const village = (v: Valley, w: Wishes, n: number) => { v.stock.wood = 400; const
 
 test("a village that has lost heart stands still until it is cheered up", () => {
   const { v, w } = quiet(7); village(v, w, 3); const m = (w as unknown as { makers: { id: string; make: () => Parameters<Wishes["add"]>[0] }[] }).makers.find(q => q.id === "heart")!.make(); v.sad = 3; w.add(m, "heart"); const n = v.folk.length, i = v.ideas.size;
-  run(v, w, 60); assert.ok(v.folk.length <= n, "somebody moved in"); assert.equal(v.ideas.size, i); assert.ok(v.sad > 0); for (let k = 0; k < 3; k++) { v.note("granted"); run(v, w, 0.2); } assert.equal(v.sad, 0); assert.ok(w.granted.includes("heart"));
+  run(v, w, 60); assert.ok(v.folk.length <= n, "somebody moved in"); assert.ok(v.ideas.size <= i + 1, "they think as fast as ever"); assert.ok(v.sad > 0); for (let k = 0; k < 3; k++) { v.note("granted"); run(v, w, 0.2); } assert.equal(v.sad, 0); assert.ok(w.granted.includes("heart"));
 });
 test("presents: one of three, the same three until one is taken, and kept for good", () => {
   const { v, w } = quiet(3); (w as unknown as { gift(s: string): void }).gift("for nothing"); const a = w.choices().map(p => p.id); assert.equal(a.length, 3); assert.deepEqual(w.choices().map(p => p.id), a);

@@ -40,10 +40,10 @@ const host = {
     vol.sfx = settings.sfx; vol.music = settings.music; level(); const w = settings.quality === "auto" ? auto : (settings.quality as Quality); if (engine.quality !== w || settings.quality !== "auto") engine.scale = 1; if (soft && settings.quality === "auto") engine.scale = 0.62; if (engine.quality !== w) engine.setQuality(w);
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
   },
-  async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look = 0) {
-    wake(); play("tool"); if (kind === "retry") { const s = await load("before"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } kind = "new"; }
-    if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
-    use(new Valley((Math.random() * 1e6) | 0, false, look), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
+  async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look = -1) {
+    wake(); play("tool"); if (playing && !wishes.lost && kind !== "retry") { playing = false; await save(v, wishes, view()); } if (kind === "retry") { const s = await load("before"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } kind = "new"; }
+    if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox" ? "sandbox" : look < 0 ? "last" : look); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
+    use(new Valley((Math.random() * 1e6) | 0, false, Math.max(0, look)), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
   },
   async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
 };

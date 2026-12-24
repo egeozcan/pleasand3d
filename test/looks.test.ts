@@ -27,5 +27,5 @@ test("paint goes on, and comes off again", () => { const c = DEF[M.STONE].cols; 
 test("what hangs in the air with nothing under it comes down. houses, trees and what somebody built stay up", () => {
   const v = new Valley(7), [vx, vz] = v.land.village, y = 50; for (let k = 0; k < 6; k++) v.w.set(vx + k, y, vz, M.DIRT); const x = vx - 8, g = v.w.ground(x, vz + 12); for (let k = 1; k < 9; k++) v.w.set(x, g + k, vz + 12, M.PLANK); for (let k = 1; k < 6; k++) v.w.set(x + k, g + 8, vz + 12, M.PLANK);
   const wood = () => { let n = 0; for (const t of v.w.trees) for (const i of t.cells) if (v.w.m[i] === M.WOOD) n++; return n; }, a = wood(); for (let k = 0; k < 60 * TPS; k++) { v.step(); v.w.events.length = 0; v.cues.length = 0; }
-  assert.equal(v.w.get(x + 5, g + 8, vz + 12), M.PLANK); assert.ok(wood() > a * 0.8, `${wood()} of ${a}`); let n = 0; for (let k = 0; k < 6; k++) if (v.w.get(vx + k, y, vz) === M.DIRT) n++; assert.equal(n, 0);
+  /* (or it has become part of a roof: people build where they like) */ assert.notEqual(v.w.get(x + 5, g + 8, vz + 12), M.EMPTY); assert.ok(wood() > a * 0.8, `${wood()} of ${a}`); let n = 0; for (let k = 0; k < 6; k++) if (v.w.get(vx + k, y, vz) === M.DIRT) n++; assert.equal(n, 0);
 });

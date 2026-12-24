@@ -41,9 +41,14 @@ export class Hand {
   constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
     this.cam = cam; this.el = el; this.actors = actors;
     el.addEventListener("pointerdown", e => this.pd(e)); addEventListener("pointermove", e => this.pm(e)); addEventListener("pointerup", e => this.pu(e)); addEventListener("pointercancel", e => this.pu(e));
-    el.addEventListener("wheel", e => { e.preventDefault(); const k = e.deltaMode ? 18 : 1, d = clamp(e.deltaY * k, -160, 160); if (this.held) this.lift = clamp(this.lift - d * 0.05, 3, 70); else if (e.shiftKey || e.altKey) this.setSize(this.size - Math.sign(d || e.deltaX)); else this.zoom(Math.exp(d * 0.0014)); }, { passive: false });
+    el.addEventListener("wheel", e => { e.preventDefault(); const k = e.deltaMode ? 18 : 1, d = clamp(e.deltaY * k, -160, 160); if (this.held) this.lift = clamp(this.lift - d * 0.05, 3, 70); /* (they got away: that is no reason to dive into the grass) */ else if (this.down && this.tool === "hand") return; else if (e.shiftKey || e.altKey) this.setSize(this.size - Math.sign(d || e.deltaX)); else this.toward(Math.exp(d * 0.0014)); }, { passive: false });
     el.addEventListener("contextmenu", e => e.preventDefault()); el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !this.down) this.inside = false; });
     addEventListener("keydown", e => { if ((e.target as HTMLElement).tagName !== "INPUT") this.keys.add(e.code); }); addEventListener("keyup", e => this.keys.delete(e.code)); addEventListener("blur", () => { this.keys.clear(); this.release(true); });
+  }
+  /* closer to what the pointer is on, and not to the middle of nowhere in particular */
+  private toward(k: number) {
+    const d0 = this.tdist; this.zoom(k); if (this.follow || this.sky || this.flight || !this.inside) return; const h = this.hit, q = 1 - this.tdist / d0; if (!h || Math.abs(q) < 1e-4) return;
+    const m = q > 0 ? 1 : 0.5; this.tf.x = clamp(this.tf.x + clamp(h.x + 0.5 - this.tf.x, -60, 60) * q * m, -6, W + 6); this.tf.z = clamp(this.tf.z + clamp(h.z + 0.5 - this.tf.z, -60, 60) * q * m, -6, D + 6); this.sight = null;
   }
   setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
   zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 22, 215); this.tpitch = Math.max(this.tpitch, this.low()); const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q; }

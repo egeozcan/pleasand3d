@@ -37,7 +37,7 @@ export function begin(w: Wishes, k: MomentKind): boolean {
   }
   if (v.folk.length < 6 || v.sad || v.folk.length >= v.most + 1) return false;
   for (let n = 0; n < 80; n++) { const a = Math.random() * 6.283, r = 44 + Math.random() * 24, x = Math.round(vx + Math.cos(a) * r), z = Math.round(vz + Math.sin(a) * r); if (x < 6 || z < 6 || x > W - 7 || z > D - 7) continue; const y = v.nav.surface(x, z), c = v.w.get(x, y - 1, z); if (y < 1 || v.nav.stand(x, y, z) !== 1 || c === M.LEAF || c === M.PINE || c === M.BLOSSOM) continue;
-    const f = v.addFolk(x, z); f.job = "lost"; f.doing = "looking at a map, upside down"; f.task = waiting(v, f, ["is this the way to the seaside?", "HELLO?", "i've been past that rock before", "anybody?"]); return put({ y0: y, f, name: `${f.name} is lost`, say: `there is a stranger out there, and they are lost. carry them to the village` }); }
+    const f = v.addFolk(x, z); f.job = "lost"; f.doing = "lost: take them to the campfire"; f.task = waiting(v, f, ["is this the way to the seaside?", "HELLO?", "i've been past that rock before", "anybody?"]); return put({ y0: y, f, name: `${f.name} is lost: to the campfire, please`, say: `there is a stranger out there, and they are lost. pick them up with the HAND, and put them down by the campfire` }); }
   return false;
 }
 function reward(w: Wishes, s: "food" | "gold" | "star" | "wood", n: number, x: number, y: number, z: number, said: string) {
@@ -62,7 +62,7 @@ export function moments(w: Wishes) {
     else if (m.t <= 0) { v.drop(b); b.hole = 0; v.tell(`${b.name} jumped, in the end`); w.moment = null; v.toss(b, rnd(-0.2, 0.2), 0.2, rnd(-0.2, 0.2)); } else if (b.job !== "treed") { b.job = "treed"; b.doing = "stuck up a tree"; b.task = waiting(v, b, ["HELP!", "it was easier going up"]); }
     return;
   }
-  if (Math.hypot(b.x - vx, b.z - vz) < 24) { const t = TRADES[irnd(TRADES.length)]; b.trade = t.id; b.joy = 100; v.drop(b); v.say(b, "oh, this will do", true); w.bag.push({ k: "gain", s: "people", n: 1, x: b.x, y: b.y + 6, z: b.z }); reward(w, "star", 1, b.x, b.y + 5, b.z, `${b.name} is staying, and turns out to be a ${t.name.toLowerCase()}`); }
+  if (Math.hypot(b.x - vx, b.z - vz) < 24 || v.sites.some(s => s.once && b.x > s.x - 7 && b.z > s.z - 7 && b.x < s.x + s.w + 7 && b.z < s.z + s.d + 7)) { const t = TRADES[irnd(TRADES.length)]; b.trade = t.id; b.joy = 100; v.drop(b); v.say(b, "oh, this will do", true); w.bag.push({ k: "gain", s: "people", n: 1, x: b.x, y: b.y + 6, z: b.z }); reward(w, "star", 1, b.x, b.y + 5, b.z, `${b.name} is staying, and turns out to be a ${t.name.toLowerCase()}`); }
   else if (m.t <= 0) { v.folk = v.folk.filter(q => q !== b); b.dead = true; v.cue("steam", b.x, b.y + 2, b.z); v.tell(`${b.name} went to look for the seaside`); w.moment = null; }
-  else if (b.job !== "lost") { v.drop(b); b.job = "lost"; b.doing = "looking at a map, upside down"; b.task = waiting(v, b, ["HELLO?", "was that a hand?", "anybody?"]); }
+  else if (b.job !== "lost") { v.drop(b); b.job = "lost"; b.doing = "lost: take them to the campfire"; b.task = waiting(v, b, ["HELLO?", "was that a hand?", "anybody?"]); }
 }

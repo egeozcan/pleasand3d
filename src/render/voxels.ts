@@ -287,6 +287,8 @@ const VERT_CLEAR = VERT.replace("vP = cell+p;", `
     p.y = .86; vec2 q = cell.xz+p.xz;
     p.y += sin(uTime*1.5+q.x*.55+q.y*.3)*.035+sin(uTime*2.2-q.y*.7+q.x*.2)*.03;
   }
+  /* (and so whatever stands a step higher has to reach down to it, or there is a crack to look through) */
+  else if ((abs(a0.z-${M.WATER}.)<.5||abs(a0.z-${M.OIL}.)<.5||abs(a0.z-${M.ACID}.)<.5||abs(a0.z-${M.HONEY}.)<.5) && p.y<.5 && abs(n.y)<.5 && shape<.5) p.y = -.22;
   vP = cell+p;`).replace("vAO = vec4(mod(a1.x,4.), mod(floor(a1.x/4.),4.), mod(floor(a1.x/16.),4.), floor(a1.x/64.))/3.;",
   "vAO = vec4(mod(a1.x,2.), mod(floor(a1.x/2.),2.), mod(floor(a1.x/4.),2.), mod(floor(a1.x/8.),2.));");
 

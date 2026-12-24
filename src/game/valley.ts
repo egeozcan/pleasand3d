@@ -97,7 +97,7 @@ export class Valley {
   look = 0; raised = 0;
   constructor(seed: number, bare = false, look = 0) {
     this.seed = seed; this.look = look; this.land = generate(this.w, seed, look); this.w.wood = look === 1 ? [3, 3, 0] : look === 3 ? [1, 1, 1, 0] : null; this.nav = new Nav(this.w);
-    this.pond = [0, 0, 0, 0]; for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const g = this.w.ground(x, z); this.wasY[z * W + x] = g; this.wasM[z * W + x] = this.w.m[at(x, g + 1, z)] === M.LAVA ? M.LAVA : this.w.m[at(x, g, z)]; }
+    this.pond = [0, 0, 0, 0]; for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const g = this.w.ground(x, z); this.wasY[z * W + x] = g; { const t = this.w.top(x, z); this.wasS[z * W + x] = this.w.m[at(x, t, z)] === M.WATER ? t : 0; } this.wasM[z * W + x] = this.w.m[at(x, g + 1, z)] === M.LAVA ? M.LAVA : this.w.m[at(x, g, z)]; }
     this.goat = { ...newBody(this.ids++, this.land.mesa[0] + 0.5, 0, this.land.mesa[1] + 0.5, 3), gait: 0, moved: 0, t: 0, tx: 0, tz: 0, home: false, bleat: 200, chew: 0, burning: 0 };
     this.goat.y = this.w.ground(this.land.mesa[0], this.land.mesa[1]) + 1;
     if (!bare) { const L = LOOKS[look]; this.stock.wood = L.wood; this.stock.stone = L.stone; this.stock.food = L.food; for (const k of L.knows) this.ideas.add(k); this.settle(); }
@@ -274,6 +274,8 @@ export class Valley {
     const w = this.w;
     for (let k = 0; k < 70; k++) {
       const x = irnd(W), z = irnd(D), y = w.top(x, z); if (y < 2) continue; const i = at(x, y, z), c = w.m[i], u = w.m[i - YS];
+      /* the lake lies flat again after whatever fell in it: the odd drop on top goes, the odd dent fills */
+      if (c === M.WATER && u === M.WATER && this.wasS[z * W + x]) { const s = this.wasS[z * W + x]; if (y === s + 1) { let n = 0; for (const d of [1, -1, SX, -SX]) if (w.m[i + d] === M.WATER) n++; if (n < 3) { w.clear(i); continue; } } else if (y === s - 1 && y < H - 2) { let n = 0; for (const d of [1, -1, SX, -SX]) if (w.m[i + YS + d] === M.WATER) n++; if (n > 1) { w.put(i + YS, M.WATER); continue; } } }
       if (c === M.SNOW && u === M.SPRINGMOSS) { w.clear(i); continue; }
       /* one lump by itself on the grass or the sand is what a bang left behind: it crumbles, wherever it is. a heap is somebody's idea, and stays */
       if ((c === M.RUBBLE || c === M.DIRT || c === M.SAND || c === M.STONE || c === M.ORE || c === M.COAL || c === M.ASH || c === M.GLASS || c === M.SEED) && y > this.wasY[z * W + x] && y <= this.wasY[z * W + x] + 2 && this.tick - this.flowed > TPS * 20 && Math.random() < 0.3 && x > 0 && z > 0 && x < W - 1 && z < D - 1 && [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([p, q]) => w.m[at(x + p, y, z + q)] !== M.EMPTY).length < 2 && !this.owned(i)) { if (c !== M.SEED || Math.random() < 0.1) w.clear(i); continue; }
@@ -400,7 +402,7 @@ export class Valley {
     if (f.dead) return;
     f.joy += ((this.sad ? 22 : 58) - f.joy) * 0.004 + (byFire ? 0.4 : 0);
     f.joy = clamp(f.joy, 0, 100);
-    if (f.hunger < 70 && f.cold < 60 && !f.stun) if (!this.sad) this.thought += (this.perks.has("heads") ? 1.5 : 1) * (0.4 + f.joy * 0.012) * (byFire ? 1.7 : 1) * this.bustle;
+    if (f.hunger < 70 && f.cold < 60 && !f.stun) this.thought += (this.sad ? 0.45 : 1) * (this.perks.has("heads") ? 1.5 : 1) * (0.4 + f.joy * 0.012) * (byFire ? 1.7 : 1) * this.bustle;
     /* honey underfoot is breakfast */
     const under = w.get(x, Math.floor(f.y), z), below = w.get(x, Math.floor(f.y) - 1, z);
     if ((under === M.HONEY || below === M.HONEY) && !f.honey) { f.honey = 900; f.hunger = Math.max(0, f.hunger - 50); f.joy = Math.min(100, f.joy + 18); this.say(f, "honey", true); this.note("honey", f.x, f.y, f.z, 1, f); const i = under === M.HONEY ? at(x, Math.floor(f.y), z) : at(x, Math.floor(f.y) - 1, z); w.clear(i); }
@@ -466,6 +468,7 @@ export class Valley {
   /* a valley gets over things. what was grass goes back to being grass, lava goes cold, and loose stones sink into the ground: slowly, and never through anybody's floor */
   private scar = new Uint8Array(W * D);
   private hurtGround(x: number, z: number, r: number) { for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) { const X = Math.floor(x) + p, Z = Math.floor(z) + q; if (p * p + q * q <= r * r && X > 0 && Z > 0 && X < W && Z < D) this.scar[Z * W + X] = 60; } }
+  /* where the lake, the river and the pond came up to on the first day */ wasS = new Uint8Array(W * D);
   wasY = new Uint8Array(W * D); wasM = new Uint8Array(W * D);
   /* bits of hillside and halves of trees that a bang has left hanging in the air come down. (what somebody has built stays where it was put) */
   private crumble() {
@@ -544,8 +547,8 @@ export class Valley {
       if (c.t <= 0) { this.clouds.splice(k, 1); continue; }
       const cold = c.kind === "snow" || (w.warmth < -0.4), n = c.kind === "storm" && !c.wee ? 5 : 3, r = c.kind === "storm" ? (c.wee ? 11 : 22) : 9;
       for (let q = 0; q < n; q++) if (w.nb < 2600) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r; w.throwBit(clamp(c.x + Math.cos(a) * d, 0.5, W - 0.5), c.y - 2, clamp(c.z + Math.sin(a) * d * 0.75, 0.5, D - 0.5), 0, cold ? -0.12 : -0.7, 0, cold ? M.SNOW : (c.kind === "storm" && Math.random() < 0.6) ? M.EMPTY : M.WATER); }
-      if (c.kind === "storm" && c.t < TPS * 34 && Math.random() < (c.wee ? 0.007 : 0.013)) { /* it likes a chimney, if there is one underneath */
-        const s = Math.random() < 0.4 ? this.sites.filter(q => q.beds && q.once && Math.abs(q.x + q.w / 2 - c.x) < 24 && Math.abs(q.z + q.d / 2 - c.z) < 20) : [], q = s.length ? pick(s) : null; if (q) this.bolt(q.x + 1 + irnd(q.w - 2), q.z + 1 + irnd(q.d - 2), true); else this.bolt(clamp(c.x + rnd(-19, 19), 3, W - 4) | 0, clamp(c.z + rnd(-15, 15), 3, D - 4) | 0, true); }
+      if (c.kind === "storm" && c.t < TPS * 34 && Math.random() < (c.wee ? 0.008 : 0.016)) { /* it likes a chimney, if there is one underneath */
+        const s = Math.random() < 0.6 ? this.sites.filter(q => q.beds && q.once && Math.abs(q.x + q.w / 2 - c.x) < 24 && Math.abs(q.z + q.d / 2 - c.z) < 20) : [], q = s.length ? pick(s) : null; if (q) this.bolt(q.x + 1 + irnd(q.w - 2), q.z + 1 + irnd(q.d - 2), true); else this.bolt(clamp(c.x + rnd(-19, 19), 3, W - 4) | 0, clamp(c.z + rnd(-15, 15), 3, D - 4) | 0, true); }
     }
     /* a shower of its own now and then, and snow in winter */
     if (this.tick % (TPS * 30) === 0 && this.clouds.length === 0 && !this.freeze) { if (this.winter > 0.4) { if (Math.random() < 0.6) this.cloud(rnd(20, 120), rnd(20, 120), "snow", TPS * 16); } else if (this.tick > TPS * 90 && Math.random() < 0.3) this.cloud(rnd(20, 120), rnd(20, 120), "rain", TPS * 12); }
@@ -693,10 +696,12 @@ export class Valley {
   /* ---- the village ---- */
   hearth() { return this.sites[0]; }
   private byHearth(b: Body) { const h = this.sites[0]; return Math.hypot(b.x - h.x - 3.5, b.z - h.z - 3.5) < 4.5 && b.mode === "ground"; }
-  private bare = 0;
+  private bare = 0; private bailed = 0;
   private keepHearth() {
     const h = this.sites[0]; if (!h || h.kind !== "hearth") return;
     const cx = h.x + 3, cz = h.z + 3, i = at(cx, h.y + 1, cz), w = this.w;
+    /* nobody warms their hands at a pond: whatever has run in is bailed out again, bucket by bucket */
+    if (this.tick % 6 === 0 && this.folk.length) { let n = 0; for (let k = 0; k < 90 && n < 3; k++) { const X = h.x - 6 + irnd(19), Z = h.z - 6 + irnd(19), Y = h.y + 1 + irnd(5); if (Math.hypot(X - cx, Z - cz) < 9 && w.get(X, Y, Z) === M.WATER) { w.clear(at(X, Y, Z)); n++; } } if (n) this.bailed++; else if (this.tick % 60 === 0) this.bailed = 0; if (this.bailed === 25) { const f = this.folk.filter(q => q.mode === "ground" && !q.inside).sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0]; if (f) { this.say(f, "bucket", true); this.tell("they are bailing out the fireplace"); this.cue("splash", cx, h.y + 2, cz, 0.6); } } }
     if (!h.lit) {
       if (this.tick % 5) return;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let dy = 0; dy < 3; dy++) { const c = w.m[i + dx + dz * SX + dy * YS]; if (c === M.EMBER || c === M.FIRE) { h.lit = this.tick; } }
@@ -912,7 +917,7 @@ export class Valley {
     const most = 20 + this.folk.length * 6; if (this.stock.food > most) this.stock.food = most;
     /* ideas */
     const cost = 90 + this.ideas.size * 55;
-    if (this.thought >= cost && !this.sad) {
+    if (this.thought >= cost) {
       const idea = IDEAS.find(q => !this.ideas.has(q.id) && q.ready(this)), awake = this.folk.filter(f => f.mode === "ground" && f.anim !== "sleep" && !f.burning);
       if (idea && awake.length) { this.thought = 0; this.learn(idea.id, pick(awake)); } else this.thought = cost;
     }
