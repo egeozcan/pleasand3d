@@ -66,7 +66,14 @@ export class Hand {
   }
   /* go and look at something, properly */
   show(x: number, y: number, z: number, dist: number, pitch: number, up = false) { this.jump(x, y, z, dist); const [a, p] = this.clearest(this.tf.x, this.tf.y, this.tf.z, dist, pitch); this.tyaw = a; this.tpitch = Math.min(1.3, p); this.sky = up ? y : 0; }
-  jump(x: number, y: number, z: number, dist?: number) { this.follow = 0; this.flight = null; this.sky = 0; this.tf.set(clamp(x, 0, W), clamp(y, 6, 60), clamp(z, 0, D)); this.tdist = dist ?? Math.min(this.tdist, 74); }
+  /* what it is all about has to end up in the clear, and not under a card or the edge of the sky */
+  sight: [number, number, number, number] | null = null; private seen_ = V();
+  private centre(dt: number) {
+    const s = this.sight; if (!s) return; if ((s[3] -= dt) < 0 || this.follow || this.panning) { this.sight = null; return; } if (s[3] > 3.4) return;
+    const p = this.seen_.set(s[0], s[1], s[2]).project(this.cam), off = p.z > 1 || p.x < -0.42 || p.x > 0.5 || p.y > 0.42 || p.y < -0.5; if (!off) return;
+    this.tf.x += (s[0] - this.tf.x) * Math.min(1, dt * 1.6); this.tf.z += (s[2] - this.tf.z) * Math.min(1, dt * 1.6); if (p.y > 0.42 && Math.hypot(s[0] - this.tf.x, s[2] - this.tf.z) < 12) { this.sky = clamp((this.sky || this.tf.y) + (s[1] - this.tf.y) * Math.min(1, dt * 1.2), 6, 60); this.tf.y = this.sky; }
+  }
+  jump(x: number, y: number, z: number, dist?: number) { this.follow = 0; this.sight = null; this.flight = null; this.sky = 0; this.tf.set(clamp(x, 0, W), clamp(y, 6, 60), clamp(z, 0, D)); this.tdist = dist ?? Math.min(this.tdist, 74); }
 
   private pd(e: PointerEvent) {
     if (!this.on) return; this.downT = this.upT = e.timeStamp;
@@ -218,8 +225,11 @@ export class Hand {
   /* a parcel on a string, for anybody who looks up */
   balloonUnder() { const q = this.v.balloon; if (!q || q.got) return false; const r = this.el.getBoundingClientRect(), D0 = Math.hypot(q.x - this.cam.position.x, q.y - this.cam.position.y, q.z - this.cam.position.z), px = r.height / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * D0); for (const [h, w] of [[0, 3.5], [8, 6]]) { const p = V().set(q.x, q.y + h, q.z).project(this.cam); if (p.z < 1 && Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my) < Math.max(this.touch ? 40 : 26, w * px)) return true; } return false; }
   private post() { const q = this.v.balloon; if (!q || !this.balloonUnder()) return false; const g = this.v.parcel(); if (!g) return false; this.wishes.bag.push({ k: "gain", s: g.k, n: g.m, x: q.x, y: q.y, z: q.z }); this.actors.burst(q.x, q.y, q.z, 70, 12, 0.7, 1, [rgb("#ffd23f"), rgb("#ffffff"), rgb("#ff7aa8"), rgb("#7ad8ff")], 1.6, 12); play("fanfare"); this.used.add("post"); return true; }
+  private swatT = -1e9;
   private swat(m: Meteor) {
-    const [vx, vz] = this.v.land.village, a = Math.atan2(m.x - vx, m.z - vz) + rnd(-0.5, 0.5); m.hit = true; m.vx = Math.sin(a) * 2.1; m.vz = Math.cos(a) * 2.1; m.vy = 1.0;
+    this.swatT = performance.now();
+    const [vx, vz] = this.v.land.village, a = Math.atan2(m.x - vx, m.z - vz) + rnd(-0.5, 0.5); if ((m.hp ?? 1) > 1 && !m.gold) { /* a big one goes back up, has a think, and comes down again */ m.hp!--; const g = this.v.w.top(m.gx! | 0, m.gz! | 0), up = 26, n = 150; m.y += up; m.vx = (m.gx! - m.x) / n; m.vz = (m.gz! - m.z) / n; m.vy = (g - m.y) / n; this.sfx("boom", m, 3); this.sfx("boing", m, 1); this.v.shake = Math.max(this.v.shake, 0.6); this.v.tell("that was a big one. once more!", "plain"); this.actors.burst(m.x, m.y - up, m.z, 60, 16, 0.8, 0.7, [rgb("#ffd23f"), rgb("#ffffff"), rgb("#ff8a30")], 2.6, 10); return; }
+    m.hit = true; m.vx = Math.sin(a) * 2.1; m.vz = Math.cos(a) * 2.1; m.vy = 1.0;
     this.wishes.act("hand", m.x, m.z); this.v.note("swat", m.x, m.y, m.z); this.sfx("boom", m, 3); this.sfx("boing", m, 1); this.v.shake = Math.max(this.v.shake, 0.6); this.actors.burst(m.x, m.y, m.z, 60, 16, 0.8, 0.7, [rgb("#ffd23f"), rgb("#ffffff"), rgb("#ff8a30")], 2.6, 10);
   }
   private cloudUnder(o: THREE.Vector3, d: THREE.Vector3): Cloud | null {
@@ -280,7 +290,7 @@ export class Hand {
     }
     /* pressed and let go again without going anywhere, however slowly: that is a click */
     if (this.pressSite && this.down && !quiet && (this.panning || this.fishing) && Math.hypot(this.mx - this.px, this.my - this.py) < 7 && this.upT - this.downT < 1200) this.onSite(this.pressSite);
-    if (this.down && !quiet && this.tool === "hand" && this.upT - this.downT < 300) {
+    if (this.down && !quiet && this.tool === "hand" && this.upT - this.downT < 300 && performance.now() - this.swatT > 900) {
       const t = performance.now(); if (this.prey?.kind === "folk") { if (t - this.lastTap < 450) this.follow = this.prey.b.id; else this.tapped = this.prey.b as Folk; } this.lastTap = t;
     }
     if (this.rect && this.down && !quiet && TOOL[this.tool].how === "paint") this.raiseUp(TOOL[this.tool].mat!); this.rect = null;
@@ -470,7 +480,10 @@ export class Hand {
     if (n) this.sfx("place", { x: h.x, y: h.y, z: h.z });
   }
   private light(h: Hit) {
-    if (this.pressT % 3 !== 1) return; const w = this.v.w, r = Math.min(3, 1 + this.size * 0.4); let hot = false;
+    if (this.pressT % 3 !== 1) return; const w = this.v.w, F = this.v.hearth();
+    /* the first match anybody strikes lights what it was meant to light, and not the woodpile beside it */
+    if (this.wishes.open.some(q => q.id === "fire" && !q.done) && Math.hypot(h.x - F.x - 3, h.z - F.z - 3) < 13) h = { ...h, x: F.x + 3, y: F.y + 1, z: F.z + 3, px: F.x + 3, py: F.y + 2, pz: F.z + 3 };
+    const r = Math.min(3, 1 + this.size * 0.4); let hot = false;
     for (let y = -2; y <= 2; y++) for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) { if (Math.hypot(x, y, z) > r || !w.inside(h.x + x, h.y + y, h.z + z)) continue; const i = at(h.x + x, h.y + y, h.z + z), m = w.m[i]; if (BURN[m] > 0.08 && (BURN[m] > 0.4 || Math.random() < 0.5)) { w.ignite(i); hot = true; } else if (m === M.THERMITE) { w.put(i, M.BURNTHERMITE); hot = true; } else if (m === M.SNOW || m === M.ICE) w.put(i, M.WATER); }
     if (!w.get(h.px, h.py, h.pz)) w.set(h.px, h.py, h.pz, M.FIRE, 12); for (const f of this.v.folk) if (f.mode === "ground" && !f.burning && Math.hypot(f.x - h.px - 0.5, f.y + 2 - h.py, f.z - h.pz - 0.5) < 1.6) f.burning = 90;
     if (this.pressT < 4 || hot && this.pressT % 12 === 1) this.sfx("ignite", { x: h.x, y: h.y, z: h.z }); for (let k = 0; k < 3; k++) this.actors.puff(h.px + rnd(0, 1), h.py + 0.4, h.pz + rnd(0, 1), rnd(-1, 1), rnd(2, 5), rnd(-1, 1), 0.5, 0.3, rgb("#ffb040"), 2.6, 0);
@@ -504,7 +517,7 @@ export class Hand {
     else if (this.sky) this.tf.y = this.sky;
     else if (this.on && !this.poked) { /* (it goes by the ground as it was when the eye last moved, or it would sink into every hole it digs) */
       const x = clamp(this.tf.x | 0, 0, W - 1), z = clamp(this.tf.z | 0, 0, D - 1); if (Math.hypot(this.tf.x - this.over0[0], this.tf.z - this.over0[1]) > 0.6) this.over0 = [this.tf.x, this.tf.z, clamp(this.v.w.ground(x, z), 12, 58) + 2]; this.tf.y += (this.over0[2] - this.tf.y) * Math.min(1, dt * 2.4); }
-    const e = 1 - Math.exp(-dt * 11); this.f.lerp(this.tf, e); this.yaw += (this.tyaw - this.yaw) * e; this.pitch += (this.tpitch - this.pitch) * e; this.dist += (this.tdist - this.dist) * e;
+    this.centre(dt); const e = 1 - Math.exp(-dt * 11); this.f.lerp(this.tf, e); this.yaw += (this.tyaw - this.yaw) * e; this.pitch += (this.tpitch - this.pitch) * e; this.dist += (this.tdist - this.dist) * e;
     this.back += ((this.held || this.scoop.length ? Math.max(0, this.lift - 6) * 1.25 : 0) - this.back) * Math.min(1, dt * 3);
     const s = this.v.shake, t = this.v.tick * 0.9, cp = Math.cos(this.pitch), c = this.cam.position, dist = this.dist + this.back;
     c.set(this.f.x + Math.sin(this.yaw) * cp * dist, this.f.y + Math.sin(this.pitch) * dist, this.f.z + Math.cos(this.yaw) * cp * dist);

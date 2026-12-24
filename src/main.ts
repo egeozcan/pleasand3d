@@ -102,8 +102,8 @@ function frame(now: number) {
   lids(clock); e.remesh(w, hand.f, e.frame < 3 ? 900 : soft ? 14 : 6); e.render(clock, v.hour, v.gloom, v.winter);
   ui.frame(dt, al); ui.tick(dt);
   /* how things stood when the last trouble came: worth keeping, in case it is the last one */
-  { const bad = playing && !wishes.sandbox && wishes.open.some(o => o.trouble && !o.done); if (bad && !troubled) save(v, wishes, view(), "before"); troubled = bad; }
-  if (playing && !wishes.lost && (clock - savedAt > 6 || wishes.stars !== starsAt && clock - savedAt > 1.5) && !hand.down) { savedAt = clock; starsAt = wishes.stars; save(v, wishes, view()); }
+  { const bad = playing && !wishes.sandbox && wishes.open.some(o => o.trouble && !o.done); if (bad && !troubled) save(v, wishes, view(), "before"); /* and how it ended, before anything else can happen to it */ if (!bad && troubled && playing) savedAt = -99; troubled = bad; }
+  if (playing && !wishes.lost && (clock - savedAt > 6 || savedAt < 0 || wishes.stars !== starsAt && clock - savedAt > 1.5) && !hand.down) { savedAt = clock; starsAt = wishes.stars; save(v, wishes, view()); }
 }
 requestAnimationFrame(t => { last = t; frame(t + 1); });
 setInterval(() => {

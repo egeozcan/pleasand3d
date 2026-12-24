@@ -9,7 +9,7 @@ export type SiteKind = "house" | "stonehouse" | "farm" | "lamp" | "tower" | "mil
 /* one log, or one block of stone, makes this many voxels of house */
 export const PER = 12;
 /* and gold goes a shorter way than wood does */
-export const AU = 3;
+export const AU = 5;
 const sorted = (c: Map<string, Cell>) => [...c.values()].sort((a, b) => a[1] - b[1] || (a[0] + a[2]) - (b[0] + b[2]));
 class Draft {
   c = new Map<string, Cell>();

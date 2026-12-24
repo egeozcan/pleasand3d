@@ -30,5 +30,6 @@ export const QUIRKS = ["loves ducks", "does not trust ducks", "talks to trees", 
 /* a name that has to be earned, and is worn from then on. the higher, the grander */
 export const TITLES: Record<string, [string, number, string]> = {
   singed: ["THE SINGED", 1, "was on fire, and got over it"], swimmer: ["THE FISH", 1, "swam in the big lake"], axe: ["THE AXE", 2, "felled ten trees"], builder: ["THE BUILDER", 2, "built two houses"], baker: ["THE BAKER", 2, "brought in three harvests"], digger: ["THE MOLE", 2, "dug out a cartload of stone"],
+  angler: ["THE HOOK", 2, "caught ten fish"], berry: ["THE BASKET", 1, "picked seven baskets of breadberries"], voice: ["THE LARK", 2, "sang the same song six times over"], broom: ["THE BROOM", 3, "saw off three geese"], bucket: ["THE WET", 3, "threw three buckets at a fire, and hit it"], green: ["THE GREEN", 3, "planted five trees"], sieve: ["THE PATIENT", 3, "washed a hatful of gold out of the sand"],
   clever: ["THE CLEVER", 3, "had an idea"], islander: ["THE ISLANDER", 3, "had a picnic on the island"], sparky: ["THE SPARK", 3, "was struck by lightning"], rich: ["THE GOLDEN", 3, "found the first gold"], flyer: ["THE CANNONBALL", 4, "flew sixty paces"], climber: ["THE TALL", 4, "stood on top of the mountain"], bold: ["THE FAR-FLUNG", 5, "flew a hundred paces"], space: ["THE ASTRONAUT", 6, "has been to space"],
 };

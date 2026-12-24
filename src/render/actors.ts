@@ -127,6 +127,7 @@ export class Actors {
     const w = up ? Math.sin(t * 24 + d.id) * 0.9 + 0.3 : 0.08; for (const s of [-1, 1]) { P(s * (up ? 1.35 : 0.76), 1.25, -0.1, up ? 1.5 : 0.25, up ? 0.16 : 0.75, 1.5, rgb("#77747e"), 0, 0, 0, s * w, s * 0.65); if (up) P(s * 2.4, 1.25, -0.2, 0.8, 0.13, 1.1, N, 0, 0, 0, s * w, s * 0.65); }
     const q = Math.sin(d.gait * 3) * 0.3; P(-0.3, 0.22, q, 0.2, 0.5, 0.34, ORANGE); P(0.3, 0.22, -q, 0.2, 0.5, 0.34, ORANGE);
     if (g.got && !g.gone) P(0, 1.7, -0.3, 0.6, 0.5, 0.6, rgb("#c98a4a"));
+    if (g.boss) { const G = [1, 0.8, 0.2]; H(0, 3.5, 1.05, 0.95, 0.24, 0.95, G); for (const [p, r] of [[-0.36, 0.7], [0.36, 0.7], [-0.36, 1.4], [0.36, 1.4]]) H(p, 3.75, r, 0.22, 0.34, 0.22, G); }
   }
   /* what the eye is resting on: a cloud does not hang about in front of that */
   look = { x: 0, y: 0, z: 0 };
@@ -209,10 +210,10 @@ export class Actors {
 
   /* whose roof is off */
   lids = new Set<number>(); private static shell: number[][] = [];
-  private ball(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; r: number; roll: number; yaw: number; id: number; back: number }, al: number) {
+  private ball(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; r: number; roll: number; yaw: number; id: number; back: number; core?: boolean }, al: number) {
     const S = Actors.shell; if (!S.length) for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) { const d = Math.hypot(x, y, z); if (d < 4.4 && d > 3.05) S.push([x, y, z, ((x * 7 + y * 13 + z * 29) & 7) / 7]); }
     const e = frame(lerp(g.ox, g.x, al), lerp(g.oy, g.y, al), lerp(g.oz, g.z, al), g.yaw, 0, 1, 0), k = g.r / 4.3, s = k * 1.04;
-    for (const [x, y, z, h] of S) b.part(e, x * k, y * k, z * k, s, s, s, h < 0.12 ? [0.32, 0.25, 0.2] : [0.66 + h * 0.16, 0.74 + h * 0.13, 0.88 + h * 0.08], 1, g.roll, 0, 0);
+    for (const [x, y, z, h] of S) b.part(e, x * k, y * k, z * k, s, s, s, h < (g.core ? 0.5 : 0.12) ? [0.32, 0.25, 0.2] : [0.66 + h * 0.16, 0.74 + h * 0.13, 0.88 + h * 0.08], 1, g.roll, 0, 0);
   }
   private ship(b: Boxes, s: Ship, al: number, t: number, light: LightBox) {
     if (s.t < 150 || s.y < 320) { const y = lerp(s.oy, s.y, al), j = s.t > 40 && s.t < 190 ? 0.12 : 0; for (const [a, c, d, m] of s.cells) { const q = rgb(DEF[m].cols[(a * 7 + c * 13 + d * 5 & 3) % DEF[m].cols.length]); b.box(s.x + a + rnd(-j, j), y + c, s.z + d + rnd(-j, j), 1, 1, 1, q[0], q[1], q[2], m === M.WINDOW ? 2.2 : 1); }
@@ -220,10 +221,11 @@ export class Actors {
     void t;
   }
   posts: [number, number, number][] = []; veil: Boxes | null = null;
-  private spook(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; t: number; hp: number; gone: number; id: number }, al: number, t: number, light: LightBox) {
+  private spook(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; t: number; hp: number; gone: number; id: number; cap?: boolean }, al: number, t: number, light: LightBox) {
     const k = g.gone ? 1 - g.gone / 60 : 1, sc = 1.25 * (0.4 + 0.6 * k), x = lerp(g.ox, g.x, al), y = lerp(g.oy, g.y, al), z = lerp(g.oz, g.z, al), e = frame(x + (g.hp < 60 ? rnd(-0.18, 0.18) : 0), y, z, g.yaw, Math.sin(t * 1.6 + g.id) * 0.12, sc, 1), W0 = [0.3, 0.52, 0.66] as const, gl = 2 + 0.7 * k, P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, u = gl, rx = 0, py = 0, pz = 0) => b.part(e, a, c, q, sx, sy, sz, col, u, rx, py, pz);
     P(0, 4.3, 0, 1.9, 1.7, 1.7, W0); P(0, 2.7, 0, 2.3, 1.9, 1.9, W0); for (let q = 0; q < 6; q++) { const a = q * 1.047, w = Math.sin(t * 3 + q * 1.9 + g.id) * 0.25; P(Math.cos(a) * 0.8, 1.35 + w, Math.sin(a) * 0.65, 0.72, 1.3, 0.72, W0, gl); }
     for (const s of [-0.45, 0.45]) P(s, 4.5, 0.87, 0.42, 0.6, 0.08, [0.06, 0.05, 0.14], 0.95 * k); P(0, 3.75, 0.87, 0.5, 0.35 + Math.abs(Math.sin(t * 2 + g.id)) * 0.35, 0.08, [0.06, 0.05, 0.14], 0.95 * k);
+    if (g.cap) { P(0, 5.35, 0, 2.1, 0.5, 1.9, rgb("#c23a3a"), 1.3); P(0.2, 5.9, -0.1, 1.5, 0.8, 1.4, rgb("#c23a3a"), 1.3); P(0.8, 6.4, -0.3, 0.9, 0.6, 0.9, rgb("#c23a3a"), 1.3); P(1.4, 6.1, -0.4, 0.6, 0.6, 0.6, [1, 1, 1], 1.6); }
     const r = Math.sin(t * 2.3 + g.id) * 0.3; for (const s of [-1, 1]) P(s * 1.35, 3.1 + r * s, 0.8, 0.55, 0.55, 1.5, W0, gl, -0.5, 3, 0.4); light.add(clamp(x, 0, W - 1), clamp(y + 2, 0, H - 1), clamp(z, 0, D - 1), 0.25 * k, 0.45 * k, 0.7 * k);
   }
   /* where there is gold to be seen, if somebody is asking for it */
@@ -247,7 +249,7 @@ export class Actors {
       /* (a drop right in front of the eye is a bar across the picture) */
       if (Math.abs(w.bx[k] - ex) < 22 && Math.abs(w.by[k] - ey) < 22 && Math.abs(w.bz[k] - ez) < 22) continue;
       const m = w.bm[k]; if (!m) { bits.box(w.bx[k], w.by[k] - w.vy[k] * (1 - al), w.bz[k], 0.1, 1.8, 0.1, 0.5, 0.65, 0.9, 1.2); continue; }
-      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : m === M.LAVA ? 1.05 : liq ? 0.62 - Math.min(0.36, Math.abs(w.vy[k]) * 0.42) : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 0.8 : 1, st = liq ? Math.min(2.2, Math.abs(w.vy[k]) * 1.1) : 0;
+      const c = rgb(DEF[m].cols[w.bs[k] % DEF[m].cols.length]), q = 1 - al, liq = LIQUID[m], s = m === M.SNOW ? 0.5 : m === M.LAVA ? 1.3 : liq ? (m === M.WATER ? 0.72 : 1.05) - Math.min(0.32, Math.abs(w.vy[k]) * 0.34) : KINDS[m] === KIND.POWDER ? 0.8 : 0.95, gl = DEF[m].glow ? 1 + DEF[m].glow![0] * 0.8 : 1, st = liq ? Math.min(3, Math.abs(w.vy[k]) * 1.9) : 0;
       bits.box(w.bx[k] - w.vx[k] * q, w.by[k] - w.vy[k] * q, w.bz[k] - w.vz[k] * q, s, s + st, s, m === M.WATER ? 0.3 : c[0], m === M.WATER ? 0.62 : c[1], m === M.WATER ? 0.95 : c[2], m === M.WATER ? 1.12 : gl);
       if (m === M.LAVA && (k & 15) === 0) light.add(w.bx[k], w.by[k], w.bz[k], 0.8, 0.3, 0.06);
     }
@@ -258,7 +260,7 @@ export class Actors {
       const R = [1.6, 3, 4, 4.6, 4.8, 4.6, 4, 3, 1.6]; for (let k = 0; k < 9; k++) for (let a = 0; a < 8; a++) { const an = a * 0.785 + 0.39, r = R[k] * 0.72; b.box(q.x + Math.cos(an) * r, y + 4 + k * 1.15, q.z + Math.sin(an) * r, R[k] * 0.72, 1.16, R[k] * 0.72, ...C[a & 1], 1.12); }
       for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(q.x + a * 0.9, y + 2, q.z + c * 0.9, 0.14, 3.6, 0.14, 0.4, 0.28, 0.18);
       if (!q.got) { b.box(q.x, y - 0.4, q.z, 2.6, 2.2, 2.6, 0.72, 0.48, 0.25); b.box(q.x, y - 0.4, q.z, 2.7, 0.4, 2.7, 0.9, 0.2, 0.2, 1.1); b.box(q.x, y + 0.85, q.z, 0.5, 0.5, 1.4, 0.95, 0.3, 0.3, 1.2); } }
-    for (const m of v.meteors) { if (m.gold) { const a = t * 3, c = Math.cos(a) * 1.6, s = Math.sin(a) * 1.6; b.box(m.x, m.y, m.z, 3.2, 3.2, 3.2, 1, 0.8, 0.2, 2.6); for (const q of [-1, 1]) { b.box(m.x + c * q * 1.4, m.y, m.z + s * q * 1.4, 1.5, 1.5, 1.5, 1, 0.9, 0.4, 2.6); b.box(m.x, m.y + q * 2.3, m.z, 1.5, 1.5, 1.5, 1, 0.9, 0.4, 2.6); } light.add(clamp(m.x, 0, W - 1), clamp(m.y, 0, H - 1), clamp(m.z, 0, D - 1), 2.4, 1.9, 0.5); for (let k = 0; k < 3; k++) this.puff(m.x + rnd(-1.5, 1.5), m.y + rnd(-1.5, 1.5), m.z + rnd(-1.5, 1.5), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(1, 2.4), rnd(0.4, 1), rgb(pick(["#ffd23f", "#fff2a8", "#ffffff"])), 2.2, 0, -0.4); continue; } b.box(m.x, m.y, m.z, 4, 4, 4, 1, 0.5, 0.15, 4); light.add(clamp(m.x, 0, W - 1), clamp(m.y, 0, H - 1), clamp(m.z, 0, D - 1), 3, 1.3, 0.3); for (let k = 0; k < 5; k++) this.puff(m.x + rnd(-1.5, 1.5), m.y + rnd(-1.5, 1.5), m.z + rnd(-1.5, 1.5), rnd(-1, 1), rnd(0, 2), rnd(-1, 1), rnd(0.5, 1.3), rnd(1.4, 3), pick(HOT), 2.4, 0, -0.9); }
+    for (const m of v.meteors) { if (m.gold) { const a = t * 3, c = Math.cos(a) * 1.6, s = Math.sin(a) * 1.6; b.box(m.x, m.y, m.z, 3.2, 3.2, 3.2, 1, 0.8, 0.2, 2.6); for (const q of [-1, 1]) { b.box(m.x + c * q * 1.4, m.y, m.z + s * q * 1.4, 1.5, 1.5, 1.5, 1, 0.9, 0.4, 2.6); b.box(m.x, m.y + q * 2.3, m.z, 1.5, 1.5, 1.5, 1, 0.9, 0.4, 2.6); } light.add(clamp(m.x, 0, W - 1), clamp(m.y, 0, H - 1), clamp(m.z, 0, D - 1), 2.4, 1.9, 0.5); for (let k = 0; k < 3; k++) this.puff(m.x + rnd(-1.5, 1.5), m.y + rnd(-1.5, 1.5), m.z + rnd(-1.5, 1.5), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(1, 2.4), rnd(0.4, 1), rgb(pick(["#ffd23f", "#fff2a8", "#ffffff"])), 2.2, 0, -0.4); continue; } { const q = (m.hp ?? 1) > 1 ? 7 : 4; b.box(m.x, m.y, m.z, q, q, q, 1, 0.5, 0.15, 4); } light.add(clamp(m.x, 0, W - 1), clamp(m.y, 0, H - 1), clamp(m.z, 0, D - 1), 3, 1.3, 0.3); for (let k = 0; k < 5; k++) this.puff(m.x + rnd(-1.5, 1.5), m.y + rnd(-1.5, 1.5), m.z + rnd(-1.5, 1.5), rnd(-1, 1), rnd(0, 2), rnd(-1, 1), rnd(0.5, 1.3), rnd(1.4, 3), pick(HOT), 2.4, 0, -0.9); }
     for (const r of v.rockets) { if (r.nuke) { b.box(r.x, r.y + 2, r.z, 2.6, 6, 2.6, 0.25, 0.3, 0.32); b.box(r.x, r.y + 5.6, r.z, 4, 1.4, 0.5, 0.7, 0.1, 0.1); b.box(r.x, r.y + 5.6, r.z, 0.5, 1.4, 4, 0.7, 0.1, 0.1); b.box(r.x, r.y - 1, r.z, 2, 1.2, 2, 0.9, 0.75, 0.1); } else { b.box(r.x, r.y, r.z, 0.6, 1.8, 0.6, 0.9, 0.2, 0.2); light.add(clamp(r.x, 0, W - 1), clamp(r.y, 0, H - 1), clamp(r.z, 0, D - 1), 0.9, 0.6, 0.3); for (let k = 0; k < 2; k++) this.puff(r.x, r.y - 1, r.z, rnd(-1, 1), rnd(-5, -2), rnd(-1, 1), 0.6, 0.45, pick(HOT), 2.6, 3); } }
     /* the village's own bits and pieces */
     const h = v.hearth();

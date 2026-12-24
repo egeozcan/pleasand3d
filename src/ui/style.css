@@ -198,3 +198,9 @@ details summary { cursor: pointer; color: var(--gold); padding: 10px 0 6px; font
 @media (pointer: coarse) { .wish .nah { padding: 9px 10px; margin: -11px -10px -11px 4px; } }
 
 .vals button { position: relative; } .vals .been { position: absolute; top: 5px; right: 5px; display: flex; align-items: center; gap: 4px; padding: 1px 7px; background: rgba(20, 13, 36, .85); color: var(--gold); font-style: normal; } .vals .been img, .vals .been .px { width: 16px; height: 16px; } @media (max-width: 760px) { .vals .been { right: auto; left: 5px; } }
+
+/* on a telephone the valley comes first */
+@media (pointer: coarse) and (max-width: 760px) { #top { top: 4px; gap: 3px; row-gap: 3px; } #town .chip { min-height: 30px; } #town .chip .px { width: 20px; height: 20px; } #speed button, .sq { min-width: 40px; min-height: 40px; width: 40px; height: 40px; } #when { padding: 2px 6px; } .wish { padding: 5px 7px 6px; } .wish .do { min-height: 36px; } #hud .tool { width: 40px; height: 45px; } #hud .tool .px { width: 28px; height: 28px; } #hud:has(.wish.known, .wish:not(.small)) #tip:not(:has(.cost)) { font-size: .86em; padding: 5px 9px 6px; } #banner b { font-size: 1.5em; } #banner span { font-size: 1.05em; } }
+@media (max-width: 760px) { #hud:has(#bag, #works, #site.village, #site.ahead) #when::after { content: "waiting"; top: 0; bottom: 0; display: grid; place-content: center; padding: 0 2px; } #hud:has(#bag, #works) #wishes { visibility: hidden; } }
+/* a wish come true is a small thing next to a village that is still standing */
+#banner .wee { padding: 6px 30px 8px; } #banner .wee b { font-size: 1.35em; } #banner .wee span { font-size: 1.02em; } #banner .wee p .px { width: 22px; height: 22px; }

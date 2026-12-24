@@ -54,9 +54,9 @@ void main(){
   float pk = abs(a0.z-${M.FLOWER}.)<.5 ? floor(min(3.99, hash2(floor(cell.xz/11.+vnoise(cell.xz*.13)*1.4))*4.)) : mod(sh,4.);
   vec4 pal = texelFetch(uPal, ivec2(int(pk), int(a0.z)), 0);
   /* the ground is there to be stood on, not looked at: earth, grass and sand keep closer to one colour, so that whoever stands on them can be seen */
-  float calm = a0.z==${M.SAND}. ? .72 : a0.z==${M.TURF}. ? .5 : a0.z==${M.DIRT}. ? .4 : a0.z==${M.SNOW}. ? .8 : a0.z==${M.RUBBLE}. ? .72 : a0.z==${M.ASH}. ? .8 : 0.;
+  float calm = a0.z==${M.SAND}. ? .72 : a0.z==${M.TURF}. ? .62 : a0.z==${M.DIRT}. ? .6 : a0.z==${M.SNOW}. ? .8 : a0.z==${M.RUBBLE}. ? .72 : a0.z==${M.ASH}. ? .8 : 0.;
   /* and from far away nobody sees a single stone: the further off, the more everything keeps to its own colour */
-  if (a0.z!=${M.FLOWER}.) calm = max(calm, smoothstep(55.,190.,distance(cell,uEye))*.8);
+  if (a0.z!=${M.FLOWER}.) calm = max(calm, smoothstep(45.,140.,distance(cell,uEye))*.88);
   if (calm>0.) { vec3 av = vec3(0.); for (int k=0;k<4;k++) av += texelFetch(uPal, ivec2(k, int(a0.z)), 0).rgb*.25; pal.rgb = mix(pal.rgb, av, calm); }
   vCol = pal.rgb*(1.+(fract(sh*.137)-.5)*.14*(1.-calm));
   vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;

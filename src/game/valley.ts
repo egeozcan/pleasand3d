@@ -35,7 +35,7 @@ export interface Folk extends Body {
 }
 export interface Duck extends Body { kid: number; hue: number; gait: number; moved: number; t: number; tx: number; tz: number; fed: number; flap: number; dead: boolean; quack: number; burning: number; goose?: Goose; eyed?: number; stare?: number; }
 /* a duck with a criminal record: what it has had out of the pantry, how long until it does the next thing, how brave it still is, and whether it is on its way out */
-export interface Goose { got: number; t: number; nerve: number; scared: number; side: number; gone: number; }
+export interface Goose { got: number; t: number; nerve: number; scared: number; side: number; gone: number; boss?: number; }
 export interface Goat extends Body { gait: number; moved: number; t: number; tx: number; tz: number; home: boolean; bleat: number; chew: number; burning: number; }
 export interface Site {
   id: number; kind: plans.SiteKind; name: string; x: number; y: number; z: number; rot: number; w: number; d: number; h: number;
@@ -52,7 +52,7 @@ export interface News { t: number; s: string; k: "good" | "bad" | "plain" | "ide
 export interface Grave { x: number; y: number; z: number; name: string; }
 export interface Ghost { x: number; y: number; z: number; t: number; hat: string; }
 export interface Cloud { wee?: boolean; x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; pushed?: number; }
-export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; gold?: boolean; }
+export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; gold?: boolean; hp?: number; }
 /* somebody else's balloon, with somebody else's parcel under it */
 export interface Balloon { x: number; y: number; z: number; vx: number; vz: number; t: number; hue: number; got: number; }
 export interface Rocket { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hue: number; nuke?: boolean; gift?: boolean; dull?: boolean; }
@@ -94,7 +94,7 @@ export class Valley {
   /* which way the player is looking, so that what falls out of the sky falls where it can be seen */
   ahead: [number, number, number] | null = null;
 
-  look = 0;
+  look = 0; raised = 0;
   constructor(seed: number, bare = false, look = 0) {
     this.seed = seed; this.look = look; this.land = generate(this.w, seed, look); this.w.wood = look === 1 ? [3, 3, 0] : look === 3 ? [1, 1, 1, 0] : null; this.nav = new Nav(this.w);
     this.pond = [0, 0, 0, 0]; for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const g = this.w.ground(x, z); this.wasY[z * W + x] = g; this.wasM[z * W + x] = this.w.m[at(x, g + 1, z)] === M.LAVA ? M.LAVA : this.w.m[at(x, g, z)]; }
@@ -173,7 +173,7 @@ export class Valley {
     this.ducks.push(d); return d;
   }
   /* what they did, counted; and at some point it goes in front of everything else about them */
-  deed(f: Folk, k: string, n = 1, want = 1) { const T = TITLES[k], d = (f.did ??= {}); d[k] = (d[k] ?? 0) + n; if (!T || d[k] < want || f.rank >= T[1] || f.dead) return; f.rank = T[1]; f.title = T[0]; f.mem = T[2]; this.tell(`${f.name} is now known as ${f.name} ${T[0]}`, "good"); this.cue("idea", f.x, f.y + 7, f.z, 1); this.note("named", f.x, f.y, f.z, 1, f, k); }
+  deed(f: Folk, k: string, n = 1, want = 1) { const T = TITLES[k], d = (f.did ??= {}); d[k] = (d[k] ?? 0) + n; /* (one of each at a time, or it would not be much of a name) */ if (!T || d[k] < want || f.rank >= T[1] || f.dead || T[1] < 4 && this.folk.some(q => q !== f && !q.dead && q.title === T[0])) return; f.rank = T[1]; f.title = T[0]; f.mem = T[2]; this.tell(`${f.name} is now known as ${f.name} ${T[0]}`, "good"); this.cue("idea", f.x, f.y + 7, f.z, 1); this.note("named", f.x, f.y, f.z, 1, f, k); }
   /* a small one, at home with two people who are happy enough about it */
   private family() {
     this.cradle -= 75; if (this.cradle > 0 || this.sad || this.folk.length >= this.most || this.folk.filter(f => f.kid).length > 4 || this.stock.food < 3) return;
@@ -456,11 +456,11 @@ export class Valley {
   /* ---- the geese ---- */
   get geese() { return this.ducks.filter(d => d.goose && !d.dead && !d.goose.gone); }
   /* they come down out of the sky in a wedge, a little way off, and walk the rest. that is how you know they mean it */
-  flock(n: number) {
+  flock(n: number, boss = 0) {
     this.puffed = {};
     const [vx, vz] = this.land.village; let best = -1e9, X = vx + 30, Z = vz;
     for (let k = 0; k < 40; k++) { const a = Math.random() * TAU, x = vx + Math.cos(a) * 31, z = vz + Math.sin(a) * 31; if (x < 10 || z < 10 || x > W - 10 || z > D - 10) continue; const y = this.w.ground(x | 0, z | 0), s = -Math.abs(y - this.hearth().y) - (LIQUID[this.w.get(x | 0, y + 1, z | 0)] ? 4 : 0) + rnd(0, 3); if (s > best) { best = s; X = x; Z = z; } }
-    for (let k = 0; k < n; k++) { const s = (k + 1) >> 1, q = k & 1 ? 1 : -1, d = this.addDuck(clamp(X + s * q * 2.2, 3, W - 3), clamp(Z + s * 2, 3, D - 3), this.w.ground(X | 0, Z | 0) + 34 + s * 3); d.hue = 0; d.flap = 90; d.goose = { got: 0, t: irnd(20), nerve: 2, scared: 0, side: 0, gone: 0 }; }
+    for (let k = 0; k < n; k++) { const s = (k + 1) >> 1, q = k & 1 ? 1 : -1, d = this.addDuck(clamp(X + s * q * 2.2, 3, W - 3), clamp(Z + s * 2, 3, D - 3), this.w.ground(X | 0, Z | 0) + 34 + s * 3); d.hue = 0; d.flap = 90; d.goose = { got: 0, t: irnd(20), nerve: 2, scared: 0, side: 0, gone: 0, boss: k < boss ? 1 : 0 }; }
     this.cue("honk", X, 40, Z, 2); return [X, Z];
   }
   /* a valley gets over things. what was grass goes back to being grass, lava goes cold, and loose stones sink into the ground: slowly, and never through anybody's floor */
@@ -492,8 +492,8 @@ export class Valley {
   private flowed = -99999;
   /* had enough: up, and away over the hills */
   /* one good sweep: over it goes, and after two of those it takes the hint */
-  swat(d: Duck, f: Folk) { const [vx, vz] = this.land.village, a = Math.atan2(d.x - vx, d.z - vz) + rnd(-0.4, 0.4); this.toss(d, Math.sin(a) * 0.5, 0.6, Math.cos(a) * 0.5); d.flap = 40; d.goose!.scared = TPS * 4; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("swept", d.x, d.y, d.z, 1, f); if (--d.goose!.nerve <= 0) { this.offWith(d); /* two geese is enough for anybody */ const n = this.puffed[f.id] = (this.puffed[f.id] ?? 0) + 1; if (n === 2) { this.say(f, "puffed", true); this.tell(`${f.name} is out of breath. The rest are yours`); } } }
-  offWith(d: Duck) { const g = d.goose!; if (g.gone) return; g.gone = 1; d.mode = "ground"; d.flap = 200; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("goose", d.x, d.y, d.z); const [vx, vz] = this.land.village; d.yaw = Math.atan2(d.x - vx, d.z - vz); }
+  swat(d: Duck, f: Folk) { const [vx, vz] = this.land.village, a = Math.atan2(d.x - vx, d.z - vz) + rnd(-0.4, 0.4); this.toss(d, Math.sin(a) * 0.5, 0.6, Math.cos(a) * 0.5); d.flap = 40; d.goose!.scared = TPS * 4; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("swept", d.x, d.y, d.z, 1, f); if (d.goose!.boss) { this.say(f, "oof", true); return; } if (--d.goose!.nerve <= 0) { this.offWith(d); /* two geese is enough for anybody */ const n = this.puffed[f.id] = (this.puffed[f.id] ?? 0) + 1; if (n === 2) { this.say(f, "puffed", true); this.tell(`${f.name} is out of breath. The rest are yours`); } } }
+  offWith(d: Duck) { const g = d.goose!; if (g.gone) return; /* the one with the crown does not take no for an answer the first time */ if (g.boss) { g.boss = 0; g.nerve = 3; g.scared = TPS * 5; d.flap = 60; this.cue("honk", d.x, d.y, d.z, 3); this.tell("the king of the geese has lost his crown, and is coming back for it", "bad"); return; } g.gone = 1; d.mode = "ground"; d.flap = 200; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("goose", d.x, d.y, d.z); const [vx, vz] = this.land.village; d.yaw = Math.atan2(d.x - vx, d.z - vz); }
   /* true: nothing left for the duck in it to decide */
   private plunder(d: Duck, g: Goose) {
     const h = this.hearth(), [vx, vz] = this.land.village; if (g.gone) { g.gone++; d.flap = 9; d.y += Math.min(0.5, g.gone * 0.02); d.x = clamp(d.x + Math.sin(d.yaw) * 0.3, 1.2, W - 1.2); d.z = clamp(d.z + Math.cos(d.yaw) * 0.3, 1.2, D - 1.2); if (g.gone > 150) d.dead = true; return true; }
@@ -653,9 +653,9 @@ export class Valley {
     const g = this.giant; if (!g || g.fly || Math.hypot(g.x - x, g.z - z) > r) return; const a = Math.atan2(g.x - x, g.z - z), [vx, vz] = this.land.village, b = Math.hypot(g.x - vx, g.z - vz) > 14 ? Math.atan2(g.x - vx, g.z - vz) : a; g.scared = TPS * 9; g.t = TPS * 9; g.seed = false; g.tx = clamp(g.x + Math.sin(b) * 60, 6, W - 6); g.tz = clamp(g.z + Math.cos(b) * 60, 6, D - 6); g.honk = 0; this.note("shooed", g.x, g.y, g.z); }
   rocket(x: number, z: number, gift = false, dull = false) { const y = this.w.top(x | 0, z | 0) + 1; this.rockets.push({ x, y, z, vx: rnd(-0.04, 0.04), vy: 0.35, vz: rnd(-0.04, 0.04), t: 62 + irnd(16), hue: Math.random(), gift, dull }); this.cue("whistle", x, y, z); }
   /* one that comes in low over the far hills, and takes its time */
-  star(x: number, z: number, r: number) {
+  star(x: number, z: number, r: number, hp = 1) {
     const y = this.w.top(x | 0, z | 0), n = TPS * 9, [X, Y, Z] = this.ahead ?? [x + 40, y + 50, z - 40];
-    this.meteors.push({ x: X, y: Y, z: Z, vx: (x - X) / n, vy: (y - Y) / n, vz: (z - Z) / n, r, gx: x, gz: z });
+    this.meteors.push({ x: X, y: Y, z: Z, vx: (x - X) / n, vy: (y - Y) / n, vz: (z - Z) / n, r, gx: x, gz: z, hp });
   }
   meteor(x: number, z: number, r = 6, slow = 1) { const y = this.w.top(x | 0, z | 0); this.meteors.push({ x: x + 62, y: y + 112, z: z - 38, vx: -0.62 * slow, vy: -1.12 * slow, vz: 0.38 * slow, r, gx: x, gz: z }); this.cue("whistle", x, y + 60, z, 3); }
   /* black ground, burning woods, nothing left standing, ash for a minute, and glowcaps where it hit */
@@ -873,7 +873,7 @@ export class Valley {
   }
   finish(s: Site) {
     s.done = true; s.fails = 0; s.ruin = false; s.urgent = undefined; if (s.once) { s.repair = false; this.tell(`${s.name} is as good as new`, "good"); this.note("repaired", s.x, s.y, s.z); return; }
-    s.once = true; this.tell(`${s.name} is finished!`, "good"); this.cue("fanfare", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.kind === "duck" || s.kind === "rocket" ? 3 : 1); this.note("built", s.x, s.y, s.z, 1, undefined, s.kind);
+    if (!s.once) this.raised++; s.once = true; this.tell(`${s.name} is finished!`, "good"); this.cue("fanfare", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.kind === "duck" || s.kind === "rocket" ? 3 : 1); this.note("built", s.x, s.y, s.z, 1, undefined, s.kind);
     for (const f of this.folk) if (Math.hypot(f.x - s.x, f.z - s.z) < 26) f.joy = Math.min(100, f.joy + 10);
   }
   count(k: string) { return this.sites.filter(s => s.kind === k || (k === "house" && s.kind === "stonehouse")).length; }
