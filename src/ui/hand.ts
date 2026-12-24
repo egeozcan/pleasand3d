@@ -30,6 +30,10 @@ export class Hand {
   used = new Set<string>(); on = false; reach = 0; private ox = 0; private oy = 0; touch = false; downAt = 0; tapped: Folk | null = null; private lastTap = 0; private poked = 0; private back = 0; private fling: { x: number; y: number; t: number }[] = [];
   /* a cloud in the fist; and where the eye was before it went to see how far somebody flew */
   cloud: Cloud | null = null; overCloud: Cloud | null = null; private flight: { id: number; back: THREE.Vector3; t: number } | null = null;
+  /* shaking a wet cloud: which way it went last, and from where. and with the clock stopped there is time for one good swat, and no more */
+  private wag = { d: 0, x: 0 }; frozen = false; private spent = false; word = "";
+  private late() { if (!this.frozen) { this.spent = false; return false; } if (this.spent) { this.word = "One at a time while the clock is stopped. <span>P lets it go on.</span>"; play("no"); return true; } this.spent = true; return false; }
+  private shake(x: number) { const c = this.cloud, g = this.wag; if (!c) { g.d = 0; g.x = x; return; } const d = x - g.x; if (Math.abs(d) < 24) return; const s = Math.sign(d); g.x = x; if (g.d && s !== g.d && c.full) { this.v.wring(c); this.wishes.act("cloud", c.x, c.z); } g.d = s; }
   /* a house on the end of a finger, looking for somewhere to stand */
   placing: { kind: SiteKind; look: number; turn: number } | null = null; spot: Fit | null = null; onPlaced: (s: Fit | null) => void = () => {};
   /* what has been dug up and not yet counted */
@@ -101,6 +105,7 @@ export class Hand {
     if (this.pinch && this.ptr.size >= 2) {
       const q = this.span(); this.zoom(this.pinch.d / Math.max(20, q.d)); let a = q.a - this.pinch.a; a = Math.atan2(Math.sin(a), Math.cos(a)); this.tyaw += a * 1.1; this.turn((q.x - this.pinch.x) * 0.005, (q.y - this.pinch.y) * 0.005); this.pinch = q; return;
     }
+    this.shake(e.clientX);
     if (this.touch && this.ptr.size > 1 && p !== [...this.ptr.values()][0]) return;
     this.mx = e.clientX; this.my = e.clientY; this.ox = e.clientX; this.oy = e.clientY;
     if (this.turning) this.turn(dx * 0.0052, dy * 0.0052);
@@ -197,7 +202,7 @@ export class Hand {
     if (this.placing) { this.strokeFrom = null; if (!this.touch) this.put(); return; }
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
-      this.flight = null; const star = this.starUnder(); if (star) { this.swat(star); return; } if (this.post()) return; const ball = this.ballUnder(); if (ball) { this.smash(ball); return; }
+      this.flight = null; const star = this.starUnder(); if (star) { if (!this.late()) this.swat(star); return; } if (this.post()) return; const ball = this.ballUnder(); if (ball) { if (!this.late()) this.smash(ball); return; }
       if (this.prey) { this.grab(this.prey); return; }
       if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
@@ -279,9 +284,9 @@ export class Hand {
   private swung = -1e9; private upT = 0; private downT = 0; frameMs = 16; private px = 0; private py = 0; private pressSite: Site | null = null;
   release(quiet = false) {
     if (this.placing && this.touch && this.down && !quiet) this.put();
-    if (this.cloud) { const c = this.cloud, l = this.vel.length(), k = Math.min(1, 0.95 / Math.max(0.01, l)); c.held = false; c.dx = this.vel.x * k; c.dz = this.vel.z * k; c.pushed = this.v.tick; this.cloud = null; if (l > 0.3) play("whoosh");
+    if (this.cloud) { const c = this.cloud, l = this.vel.length(), k = Math.min(1, 0.95 / Math.max(0.01, l)); c.held = false; c.dx = this.vel.x * k; c.dz = this.vel.z * k; c.pushed = this.v.tick; if (c.full) c.dx = c.dz = 0; this.cloud = null; if (l > 0.3) play("whoosh");
       /* let go of near enough to the edge, it goes over: nobody should have to aim at a weather system */
-      const e = Math.min(c.x, c.z, W - c.x, D - c.z); if (c.kind === "storm" && e < 27) { const X = c.x === e ? -1 : W - c.x === e ? 1 : 0, Z = X ? 0 : c.z === e ? -1 : 1; c.dx = X * 0.95 || c.dx; c.dz = Z * 0.95 || c.dz; } }
+      const e = Math.min(c.x, c.z, W - c.x, D - c.z); if (c.kind === "storm" && e < 27 && !c.full) { const X = c.x === e ? -1 : W - c.x === e ? 1 : 0, Z = X ? 0 : c.z === e ? -1 : 1; c.dx = X * 0.95 || c.dx; c.dz = Z * 0.95 || c.dz; } if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.dx = c.dx; q.dz = c.dz; q.pushed = this.v.tick; } }
     if (this.held) {
       const { b, kind } = this.held; this.held = null; if (!quiet) { this.guess0(b); this.flick(); } else this.vel.set(0, 0, 0); const [vx, vy, vz, h] = this.away(kind);
       if (!quiet && h < 0.3 && this.swung > performance.now() - 1600 && kind === "folk") this.telling = "Too late: let go WHILE the hand is still moving, and they fly.";
@@ -341,10 +346,10 @@ export class Hand {
     if (this.wishes.spent) { this.wishes.spent = false; this.forget(); }
     /* a swipe across the sky will do as well as a click */
     if (this.fishing && this.down && !this.held && this.prey) { this.fishing = false; this.pressSite = null; this.grab(this.prey); }
-    if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s) { this.panning = false; this.swat(s); } }
+    if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s && !(this.frozen && this.spent)) { this.panning = false; if (!this.late()) this.swat(s); } }
     if (this.cloud) {
       const { o, d } = this.ray(), c = this.cloud, t = (c.y - o.y) / d.y; if (!this.v.clouds.includes(c)) { this.cloud = null; return; }
-      if (t > 0 && t < 500) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = c.kind === "storm" ? 2 : 2.6, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; this.vel.lerp(V().set(mx, 0, mz), 0.3); }
+      if (t > 0 && t < 500) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = c.full ? 0.32 : c.kind === "storm" ? 2 : 2.6, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; /* the little ones hold hands */ if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.x += mx; q.z += mz; q.dx = q.dz = 0; q.pushed = this.v.tick; } this.vel.lerp(V().set(mx, 0, mz), 0.3); }
       this.wishes.act("cloud", c.x, c.z); return;
     }
     /* bodies: carried over the ground under the pointer */

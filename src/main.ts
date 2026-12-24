@@ -35,7 +35,7 @@ function use(nv: Valley, nw: Wishes) {
 }
 const host = {
   v: null as unknown as Valley, wishes: null as unknown as Wishes, hand, settings, speed: 1, hasSave,
-  setSpeed(n: number) { speed = host.speed = n; },
+  setSpeed(n: number) { speed = host.speed = n; hand.frozen = !n; if (n) hand.word = ""; },
   applySettings() {
     vol.sfx = settings.sfx; vol.music = settings.music; level(); const w = settings.quality === "auto" ? auto : (settings.quality as Quality); if (engine.quality !== w || settings.quality !== "auto") engine.scale = 1; if (soft && settings.quality === "auto") engine.scale = 0.62; if (engine.quality !== w) engine.setQuality(w);
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }

@@ -75,7 +75,7 @@ export function think(v: Valley, f: Folk): Task {
   if ((h > 0.88 || h < 0.2) && !alarm) return sleep(v, f);
   if (h > 0.8 && h < 0.9 && v.hearth().lit && Math.random() < 0.55) return campfire(v, f);
   const r = Math.random(), trade = f.kid ? undefined : f.trade;
-  if (trade === "guard" && v.geese.length && (v.puffed[f.id] ?? 0) < 2) return broom(v, f);
+  if (trade === "guard" && v.geese.length && (v.puffed[f.id] ?? 0) < 3) return broom(v, f);
   if (trade === "thinker" && !v.sad && r < 0.85) return ponder(v, f);
   if (trade === "singer" && r < 0.85) return sing(v, f);
   if (f.kid) return r < 0.7 ? frolic(v, f) : r < 0.85 ? chat(v, f) : wander(v, f);
@@ -87,14 +87,14 @@ export function think(v: Valley, f: Folk): Task {
   /* (and in autumn somebody remembers what winter was like) */
   const need = { wood: v.season === "autumn" || v.season === "winter" ? 26 : 6, stone: 0, gold: 0 };
   for (const s of v.sites) if (!s.done) { const k = 1 - s.built / s.cells.length; need.wood += Math.ceil(s.wood * k); need.stone += Math.ceil(s.stone * k); need.gold += Math.ceil(s.gold * k); }
-  const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && w.warmth > -0.2 && farmWork(v, s) > 5);
+  const ripe = v.sites.find(s => s.kind === "farm" && s.once && s.workers < 2 && !s.alarm && (w.warmth > -0.2 || v.under(s)) && farmWork(v, s) > 5);
   const jobs: [number, () => Task, Trade?][] = [], own = (t: Trade) => trade === t;
   /* what the hand in the sky wants done first goes to the front of the queue */
   const on = v.wants, up = (k: "food" | "wood" | "stone" | "build") => (on.has(k) ? (k !== "build" && v.stock[k] > (k === "food" ? v.folk.length * 2.5 : 60) ? 2.2 : 5) / Math.sqrt(on.size) : 1), share = 0.8 / Math.max(1, on.size), told = sites.filter(s => s.urgent).concat(sites.some(s => s.urgent) ? [] : sites.filter(s => s.ordered || s.ruin));
   /* nothing left to build with, and something waiting to be built: a few always see to that, whatever they were told */
   const dry = v.sites.some(s => !s.done && s.fails < 6 && !waits(v, s) && s.wood > 0), noWood = dry && v.stock.wood < 6 && !on.has("wood");
   if (sites.length) jobs.push([(told.length ? 8 : 5) * up("build"), () => build(v, f, pick(told.length ? told : sites)), "builder"]);
-  if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop ? 7 : 4) * up("food"), () => farm(v, f, ripe), "farmer"]);
+  if (ripe && busy("farm") < 3) jobs.push([(v.stock.food < pop * 1.6 ? 7 : 4) * up("food"), () => farm(v, f, ripe), "farmer"]);
   if ((v.stock.wood < need.wood + (own("woodcutter") ? 60 : 0) || on.has("wood")) && busy("chop") < Math.max(2, pop * (on.has("wood") ? share : 0.45)) && w.trees.length) jobs.push([noWood ? 24 : 5 * up("wood"), () => chop(v, f), "woodcutter"]);
   if ((v.ideas.has("masonry") || on.has("stone") || own("miner")) && v.stock.stone < need.stone + (on.has("stone") ? 120 : own("miner") ? 70 : 10) && busy("mine") < Math.max(1, pop * (on.has("stone") ? (noWood ? 0.5 : share) : 0.3))) jobs.push([(need.stone ? 4 : 1.5) * up("stone"), () => mine(v, f, false), "miner"]);
   if (v.ideas.has("goldwork") && v.stock.gold < need.gold + 2 && busy("mine") < pop * 0.5) jobs.push([v.sites.some(s => !s.done && s.kind === "duck") ? 9 : 5, () => mine(v, f, true), "miner"]);
@@ -289,7 +289,7 @@ function* warm(v: Valley, f: Folk): Task {
   v.say(f, "cold"); yield 60;
 }
 /* everybody has a place of their own by the fire, in rows, like a theatre */
-function seat(v: Valley, f: Folk): [number, number] { let k = Math.max(0, v.folk.indexOf(f)), r = 0; const cap = [9, 14, 19]; while (r < 2 && k >= cap[r]) k -= cap[r++]; const h = v.hearth(), a = ((k % cap[r]) / cap[r]) * TAU + r * 0.35 + 0.2, d = 6.4 + r * 3.3; return [clamp(Math.round(h.x + 3 + Math.cos(a) * d), 3, W - 4), clamp(Math.round(h.z + 3 + Math.sin(a) * d), 3, D - 4)]; }
+function seat(v: Valley, f: Folk): [number, number] { let k = Math.max(0, v.folk.indexOf(f)), r = 0; const cap = [7, 11, 16]; while (r < 2 && k >= cap[r]) k -= cap[r++]; const h = v.hearth(), a = ((k % cap[r]) / cap[r]) * TAU + r * 0.35 + 0.2, d = 6.4 + r * 4; return [clamp(Math.round(h.x + 3 + Math.cos(a) * d), 3, W - 4), clamp(Math.round(h.z + 3 + Math.sin(a) * d), 3, D - 4)]; }
 function* campfire(v: Valley, f: Folk): Task {
   const h = v.hearth(), [x, z] = seat(v, f); f.doing = "by the campfire";
   if (!(yield* go(v, f, x, h.y + 1, z, 1))) { yield 30; return; }

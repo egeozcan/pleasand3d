@@ -100,7 +100,9 @@ void main(){
     if (t < .6 && length(mid-a*t) < .55*max(1.,L*t+6.)*uNear) discard;
   }
   /* and whatever is right up against the eye is not worth looking at */
-  if (dot(mid,mid) < (wall ? 121. : IS(${M.SNOW}.) ? 49. : 9.)) discard;
+  if (dot(mid,mid) < (IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? 225. : wall ? 121. : IS(${M.SNOW}.) ? 49. : 9.)) discard;
+  /* a face seen almost edge-on is a splinter and nothing else: it takes its light from the same place as the top does */
+  float slim = vN.y>.5 ? 0. : 1.-smoothstep(.04,.16,abs(dot(vN,normalize(vP-uEye))));
   float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
   ao = 1.-(1.-ao)*.74;
   vec3 c = vCol;
@@ -151,13 +153,13 @@ void main(){
   /* winter lies on whatever can see the sky */
   /* (a roof is snowed over whole, eaves and all: stripes are for deckchairs) */
   float eave = IS(${M.THATCH}.)||IS(${M.TILE}.)||IS(${M.SLATE}.)||IS(${M.SHINGLE}.) ? 1.-.9*uSnow : 1.-.45*uSnow;
-  if (vSky>.5 && uSnow>.0 && (top||vUV.y>eave-.15)) {
+  if (vSky>.5 && uSnow>.0 && (top||slim>0.||vUV.y>eave-.15)) {
     float n = vLand.w;
-    float k = step(n, uSnow*1.25)*(top?1.:step(eave+px*.3,vUV.y));
-    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.42,.51,.72), vec3(.60,.68,.85), vnoise(floor(vCell.xz)*.21)*.6+vLand.w*.25+px*.15)*(top?1.:.86), k*.96);
+    float k = step(n, uSnow*1.25)*(top?1.:max(slim,step(eave+px*.3,vUV.y)));
+    if (!IS(${M.LAVA}.)&&!IS(${M.EMBER}.)&&!IS(${M.FIRE}.)&&!IS(${M.LAMP}.)&&!IS(${M.WINDOW}.)) c = mix(c, mix(vec3(.42,.51,.72), vec3(.60,.68,.85), vnoise(floor(vCell.xz)*.21)*.6+vLand.w*.25+px*.15)*(top?1.:mix(.86,1.,slim))*(eave<.7 ? vec3(1.12,1.03,1.) : vec3(.95,.98,1.)), k*.96);
   }
   if (uWet>0. && vSky>.5 && top) c *= mix(vec3(1.), vec3(.74,.77,.84), uWet);
-  vec3 l = lit(c, vP, vN, ao, IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);
+  vec3 l = lit(c, vP, slim>0. ? normalize(mix(vN,vec3(0.,1.,0.),slim)) : vN, mix(ao,1.,slim), IS(${M.LEAF}.)||IS(${M.PINE}.)||IS(${M.BLOSSOM}.) ? .35 : 0.);
   if (IS(${M.FIRE}.)) { float h = clamp((vP.y-vCell.y)*.8,0.,1.); l = mix(vec3(2.1,1.12,.26), vec3(1.75,.30,.04), h); }
   else if (IS(${M.LAVA}.)) {
     /* one skin over all of it, whatever steps it runs down: dark plates that drift, and the light in the cracks between them */

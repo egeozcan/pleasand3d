@@ -13,7 +13,7 @@ import type { Trade } from "./trades.ts";
 import * as plans from "./plans.ts";
 const PER = plans.PER;
 const ROUGH = new Set<number>([M.STONE, M.ORE, M.DIRT, M.TURF, M.RUBBLE, M.COAL, M.SAND, M.ASH]);
-const HANGS = new Uint8Array(256); for (const m of [...ROUGH, M.LEAF, M.PINE, M.BLOSSOM, M.WOOD, M.GOLD, M.GLASS, M.BERRY]) HANGS[m] = 1;
+const HANGS = new Uint8Array(256); for (const m of [...ROUGH, M.LEAF, M.PINE, M.BLOSSOM, M.WOOD, M.GOLD, M.BERRY]) HANGS[m] = 1;
 import { IDEAS, type IdeaId } from "./ideas.ts";
 import type { Ball, Folly, Lane, Ship, Spook } from "./extras.ts";
 import { stepShip } from "./extras.ts";
@@ -44,14 +44,14 @@ export interface Site {
 }
 /* twelve times the size of a duck, and with all of its table manners */
 const COTTAGES = ["Duck End", "Nettle Cottage", "Crumb Hall", "The Lean-to", "Goat View", "Number Two", "Soggy Bottom", "The Old House", "Turnip Lodge", "Slightly Uphill", "Mud Manor", "The Wonky One", "Little Leaks", "Porridge Place", "Bees' Rest", "Upper Crust", "Badger's Mistake", "Draughty Hall", "The New Old House", "Pickle Cottage"];
-export interface Giant { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; gait: number; moved: number; fed: number; need: number; t: number; tx: number; tz: number; seed: boolean; peck: number; fly: number; scared: number; honk: number; course?: number; no?: [number, number, number]; }
+export interface Giant { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; gait: number; moved: number; fed: number; need: number; /* seeds are dry work */ dry?: number; t: number; tx: number; tz: number; seed: boolean; peck: number; fly: number; scared: number; honk: number; course?: number; no?: [number, number, number]; }
 export type Want = "food" | "wood" | "stone" | "build";
 export interface Fit { ok: boolean; why: string; x: number; y: number; z: number; w: number; d: number; rot: number; plan: plans.Plan; }
 export interface Cue { t: string; x: number; y: number; z: number; n?: number; s?: string; }
 export interface News { t: number; s: string; k: "good" | "bad" | "plain" | "idea"; }
 export interface Grave { x: number; y: number; z: number; name: string; }
 export interface Ghost { x: number; y: number; z: number; t: number; hat: string; }
-export interface Cloud { wee?: boolean; x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; pushed?: number; }
+export interface Cloud { wee?: boolean; x: number; z: number; y: number; t: number; dx: number; dz: number; kind: "rain" | "snow" | "storm"; held?: boolean; pushed?: number; /* so full of rain that it can hardly be shifted: how many good shakes it wants */ full?: number; }
 export interface Meteor { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; gx?: number; gz?: number; hit?: boolean; gold?: boolean; hp?: number; }
 /* somebody else's balloon, with somebody else's parcel under it */
 export interface Balloon { x: number; y: number; z: number; vx: number; vz: number; t: number; hue: number; got: number; }
@@ -507,7 +507,7 @@ export class Valley {
   private flowed = -99999;
   /* had enough: up, and away over the hills */
   /* one good sweep: over it goes, and after two of those it takes the hint */
-  swat(d: Duck, f: Folk) { const [vx, vz] = this.land.village, a = Math.atan2(d.x - vx, d.z - vz) + rnd(-0.4, 0.4); this.toss(d, Math.sin(a) * 0.5, 0.6, Math.cos(a) * 0.5); d.flap = 40; d.goose!.scared = TPS * 4; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("swept", d.x, d.y, d.z, 1, f); if (d.goose!.boss) { this.say(f, "oof", true); return; } if (--d.goose!.nerve <= 0) { this.offWith(d); /* two geese is enough for anybody */ const n = this.puffed[f.id] = (this.puffed[f.id] ?? 0) + 1; if (n === 2) { this.say(f, "puffed", true); this.tell(`${f.name} is out of breath. The rest are yours`); } } }
+  swat(d: Duck, f: Folk) { const [vx, vz] = this.land.village, a = Math.atan2(d.x - vx, d.z - vz) + rnd(-0.4, 0.4); this.toss(d, Math.sin(a) * 0.5, 0.6, Math.cos(a) * 0.5); d.flap = 40; d.goose!.scared = TPS * 4; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("swept", d.x, d.y, d.z, 1, f); if (d.goose!.boss) { this.say(f, "oof", true); return; } if (--d.goose!.nerve <= 0) { this.offWith(d); /* three geese is enough for anybody */ const n = this.puffed[f.id] = (this.puffed[f.id] ?? 0) + 1; if (n === 3) { this.say(f, "puffed", true); this.tell(`${f.name} is out of breath. The rest are yours`); } } }
   offWith(d: Duck) { const g = d.goose!; if (g.gone) return; /* the one with the crown does not take no for an answer the first time */ if (g.boss) { g.boss = 0; g.nerve = 3; g.scared = TPS * 5; d.flap = 60; this.cue("honk", d.x, d.y, d.z, 3); this.tell("the king of the geese has lost his crown, and is coming back for it", "bad"); return; } g.gone = 1; d.mode = "ground"; d.flap = 200; this.cue("honk", d.x, d.y, d.z); this.cue("feathers", d.x, d.y + 1, d.z); this.note("goose", d.x, d.y, d.z); const [vx, vz] = this.land.village; d.yaw = Math.atan2(d.x - vx, d.z - vz); }
   /* true: nothing left for the duck in it to decide */
   private plunder(d: Duck, g: Goose) {
@@ -564,6 +564,11 @@ export class Valley {
     }
     /* a shower of its own now and then, and snow in winter */
     if (this.tick % (TPS * 30) === 0 && this.clouds.length === 0 && !this.freeze) { if (this.winter > 0.4) { if (Math.random() < 0.6) this.cloud(rnd(20, 120), rnd(20, 120), "snow", TPS * 16); } else if (this.tick > TPS * 90 && Math.random() < 0.3) this.cloud(rnd(20, 120), rnd(20, 120), "rain", TPS * 12); }
+  }
+  /* one good shake, and out comes a bathful */
+  wring(c: Cloud) {
+    if (!c.full) return; c.full--; const w = this.w, cold = w.warmth < -0.4; for (let q = 0; q < 46 && w.nb < 2900; q++) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * 13; w.throwBit(clamp(c.x + Math.cos(a) * d, 0.5, W - 0.5), c.y - 2 - Math.random() * 5, clamp(c.z + Math.sin(a) * d * 0.75, 0.5, D - 0.5), 0, cold ? -0.2 : -0.8, 0, cold ? M.SNOW : q % 3 ? M.EMPTY : M.WATER); }
+    this.cue("splash", c.x, c.y - 6, c.z, 1.4); this.shake = Math.max(this.shake, 0.35); if (!c.full) { c.wee = true; this.cue("boing", c.x, c.y, c.z, 1); this.tell("wrung out! there is hardly anything left of it. out it goes", "good"); }
   }
   /* the tallest thing anybody has put up, if it is tall enough to be interesting to lightning */
   rod(): { x: number; y: number; z: number } | null { const s = this.sites.find(q => (q.kind === "tower" || q.kind === "light") && q.once && q.done); if (s) return { x: s.x + s.w / 2, y: s.y + s.h, z: s.z + s.d / 2 }; const f = (this.follies ?? []).filter(q => q.h >= 14).sort((a, b) => b.h - a.h)[0]; return f ? { x: f.x + f.w / 2, y: f.y + f.h, z: f.z + f.d / 2 } : null; }
@@ -642,6 +647,8 @@ export class Valley {
     if (g.scared > 0) g.scared--;
     if (--g.t < 0) {
       g.t = 24; let best = 1e9; g.seed = false;
+      if (g.dry && !g.scared) { for (let k = 0; k < 1600; k++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 80, x = g.x + Math.cos(a) * r | 0, z = g.z + Math.sin(a) * r | 0; if (r > best || x < 1 || z < 1 || x > W - 2 || z > D - 2 || w.get(x, w.top(x, z), z) !== M.WATER) continue; best = r; g.tx = x; g.tz = z; g.seed = true; } if (!g.seed) g.dry = 0; }
+      else
       if (!g.scared) for (let k = 0; k < 900; k++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 52, x = g.x + Math.cos(a) * r | 0, z = g.z + Math.sin(a) * r | 0; if (x < 1 || z < 1 || x > W - 2 || z > D - 2 || r > best || g.no && this.tick < g.no[2] && Math.hypot(x - g.no[0], z - g.no[1]) < 15) continue; const y = this.seedAt(x, z); if (y > 0) { best = r; g.tx = x; g.tz = z; g.seed = true; } }
       if (!g.seed && !g.scared) { /* straw. nothing makes a nest like somebody's roof */ let s: Site | null = null, d = 1e9; for (const q of this.sites) if (q.beds && q.once) { const e = Math.hypot(q.x + q.w / 2 - g.x, q.z + q.d / 2 - g.z); if (e < d) { d = e; s = q; } } if (s) { g.tx = s.x + s.w / 2; g.tz = s.z + s.d / 2; } else { g.tx = this.land.village[0]; g.tz = this.land.village[1]; } }
     }
@@ -649,8 +656,10 @@ export class Valley {
     if (r > (g.seed ? 5.5 : 8)) {
       const sp = (g.scared ? 0.26 : 0.1) * Math.max(0.2, Math.cos(t)); g.x = clamp(g.x + Math.sin(g.yaw) * sp, 4, W - 4); g.z = clamp(g.z + Math.cos(g.yaw) * sp, 4, D - 4); g.moved = sp; const was = Math.floor(g.gait / Math.PI); g.gait += sp * 1.1;
       if (Math.floor(g.gait / Math.PI) !== was) { this.shake = Math.max(this.shake, 0.4); this.cue("thud", g.x, g.y, g.z, 2); this.tread3(g.x + cc * (was & 1 ? 2 : -2), g.y, g.z - cs * (was & 1 ? 2 : -2), 2.2); for (const f of this.folk) if (Math.hypot(f.x - g.x, f.z - g.z) < 15) this.scare(f, g.x, g.z); }
+    } else if (g.seed && g.dry) {
+      if (g.t % 8 === 0) { g.peck = 8; let n = 0; for (let q = -5; q <= 5 && n < 3; q++) for (let p = -5; p <= 5 && n < 3; p++) { const x = clamp(g.tx + p, 1, W - 2), z = clamp(g.tz + q, 1, D - 2), y = w.top(x, z); if (w.get(x, y, z) === M.WATER) { w.clear(at(x, y, z)); n++; } } if (n) this.cue("splash", g.tx, g.y, g.tz, 0.5); else g.t = 0; g.dry = Math.max(0, g.dry - n); if (!g.dry) { g.t = 0; g.honk = 0; this.tell("aaah. now, where was it? SEEDS", "good"); this.note("drunk", g.x, g.y, g.z); } }
     } else if (g.seed) {
-      if (g.t % 8 === 0) { g.peck = 8; let n = 0; for (let q = -6; q <= 6 && n < 5; q++) for (let p = -6; p <= 6 && n < 5; p++) { const x = clamp(g.tx + p, 1, W - 2), z = clamp(g.tz + q, 1, D - 2), y = this.seedAt(x, z); if (y > 0) { w.clear(at(x, y, z)); n++; } } g.fed += n; if (n) this.cue("peck", g.tx, g.y, g.tz); else g.t = 0; if (g.fed >= g.need) this.contented(g); else if (Math.floor((g.fed / g.need) * 4) > (g.course ?? 0)) { /* nobody eats a whole dinner standing in the same place */ g.course = Math.floor((g.fed / g.need) * 4); g.no = [g.x, g.z, this.tick + TPS * 14]; g.t = 0; g.honk = 0; this.note("course", g.x, g.y, g.z, g.course); } }
+      if (g.t % 8 === 0) { g.peck = 8; let n = 0; for (let q = -6; q <= 6 && n < 5; q++) for (let p = -6; p <= 6 && n < 5; p++) { const x = clamp(g.tx + p, 1, W - 2), z = clamp(g.tz + q, 1, D - 2), y = this.seedAt(x, z); if (y > 0) { w.clear(at(x, y, z)); n++; } } g.fed += n; if (n) this.cue("peck", g.tx, g.y, g.tz); else g.t = 0; if (g.fed >= g.need) this.contented(g); else if (Math.floor((g.fed / g.need) * 4) > (g.course ?? 0)) { /* nobody eats a whole dinner standing in the same place */ g.course = Math.floor((g.fed / g.need) * 4); g.no = [g.x, g.z, this.tick + TPS * 14]; g.t = 0; g.honk = 0; if (g.course === 2) g.dry = 30; this.note("course", g.x, g.y, g.z, g.course); } }
     } else if (this.tick % 34 === 0) {
       g.peck = 14; this.cue("place", g.tx, g.y + 8, g.tz, M.THATCH); let n = 0;
       for (let k = 0; k < 500 && n < 9; k++) { const x = clamp(g.tx + rnd(-6, 6) | 0, 1, W - 2), z = clamp(g.tz + rnd(-6, 6) | 0, 1, D - 2), y = w.ground(x, z), c = w.get(x, y, z); if (y < g.y + 3 || (c !== M.THATCH && c !== M.PLANK && !plastered(c) && c !== M.WOOD && c !== M.WINDOW && !(tiled(c) && Math.random() < 0.4))) continue; w.clear(at(x, y, z)); n++; if (n % 4 === 0) w.throwBit(x + 0.5, y + 1, z + 0.5, rnd(-0.3, 0.3), rnd(0.3, 0.7), rnd(-0.3, 0.3), M.ASH); }
@@ -734,7 +743,9 @@ export class Valley {
     if (this.winter > 0.6 && this.tick % (TPS * 5) === 0) { if (this.stock.wood > 0) { this.stock.wood--; this.bare = 0; } else if (++this.bare === 4) this.tell("there is no firewood left: the fire will go out", "bad"); else if (this.bare > 9) { this.bare = 0; h.lit = 0; this.cue("steam", cx, h.y + 2, cz); this.tell("nothing left to burn: the campfire has gone out", "bad"); return; } }
     if (this.tick % 8) return;
     let wet = 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let dy = 1; dy < 3; dy++) if (w.m[i + dx + dz * SX + dy * YS] === M.WATER) wet++;
-    if (wet > 2) { h.lit = 0; this.cue("steam", cx, h.y + 2, cz); this.tell("the campfire has gone out", "bad"); return; }
+    /* a drizzle, or what drips off the snow, only makes it hiss. it takes a bucketful */
+    if (wet && wet < 9) { for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let dy = 1; dy < 3; dy++) { const j = i + dx + dz * SX + dy * YS; if (w.m[j] === M.WATER) w.clear(j); } this.cue("steam", cx, h.y + 2, cz); }
+    else if (wet > 8) { h.lit = 0; this.cue("steam", cx, h.y + 2, cz); this.tell("the campfire has gone out", "bad"); return; }
     for (const d of [0, 1, -1, SX, -SX]) if (w.m[i + d] !== M.WOOD && w.m[i + d] !== M.VOID && !FLOOR[w.m[i + d]] || w.m[i + d] === M.EMBER) w.put(i + d, M.WOOD);
     for (const [d, y] of [[0, 1], [0, 2], [1, 1], [-SX, 1], [-1, 1], [SX, 1]] as const) { const j = i + d + y * YS, c = w.m[j]; if ((c === M.EMPTY || c === M.FIRE || c === M.SNOW) && Math.random() < 0.8) w.put(j, M.FIRE, 10 + irnd(8)); }
   }
@@ -955,7 +966,7 @@ export class Valley {
     const open = this.sites.filter(s => !s.done && s.fails < 6);
     this.asking = !this.sad && open.length < 1 && this.beds < grown + 1 && this.folk.length < this.most + 2 && this.stock.wood > 14;
     /* an empty pantry does not wait for its turn */
-    if (!this.sad && this.ideas.has("farming") && this.stock.food < grown * 1.5 && this.w.warmth > 0 && this.count("farm") < Math.min(5, Math.ceil(grown / 6)) && !this.sites.some(s => s.kind === "farm" && !s.once) && this.tick - this.sited > TPS * 25 && grown > 3) { const p = this.findPlot(13, 11, 18, 3); if (p) { const s = this.raise("farm", p.x, p.z, p.rot, false, irnd(24), p.y); s.ordered = true; this.tell(`they are hungry, and are marking out ${s.name}`); return; } }
+    if (!this.sad && this.ideas.has("farming") && this.stock.food < grown * 2.4 && this.w.warmth > 0 && this.count("farm") < Math.min(5, Math.ceil(grown / 6)) && !this.sites.some(s => s.kind === "farm" && !s.once) && this.tick - this.sited > TPS * 25 && grown > 3) { const p = this.findPlot(13, 11, 18, 3); if (p) { const s = this.raise("farm", p.x, p.z, p.rot, false, irnd(24), p.y); s.ordered = true; this.tell(`they are hungry, and are marking out ${s.name}`); return; } }
     if (open.length >= 2 || this.folk.length === 0 || this.sad) return;
     /* left to themselves they take their time over it: a village that is told what to build grows three times as fast */
     if (this.tick - this.sited < TPS * (grown < 7 ? 70 : 110)) return;
@@ -988,16 +999,20 @@ export class Valley {
     if (f) { this.drop(f); this.deed(f, "clever"); this.say(f, "idea", true); f.job = "cheer"; this.cue("idea", f.x, f.y + 7, f.z, 1); }
     this.tell(`${f ? f.name + " thought of" : "the village learned"} ${q.name.toUpperCase()}`, "idea"); this.note("idea", f?.x, f?.y, f?.z, 1, f, id);
   }
+  /* a glass roof over a field: summer all the year round */
+  glazed(s: Site) { let n = 0, of = 0; for (let z = s.z + 1; z < s.z + s.d - 1; z++) for (let x = s.x + 1; x < s.x + s.w - 1; x++) { of++; for (let y = s.y + 3; y < Math.min(H, s.y + 26); y++) { const c = this.w.m[at(x, y, z)]; if (c === M.GLASS || c === M.WINDOW) { n++; break; } } } return n / Math.max(1, of); }
+  private glassT = new Map<number, [number, boolean]>();
+  under(s: Site) { const q = this.glassT.get(s.id); if (q && Math.abs(this.tick - q[0]) < 90) return q[1]; const g = this.glazed(s) > 0.7; if (g && q && !q[1]) this.tell("it is summer under the glass: wheat, all winter long", "good"); this.glassT.set(s.id, [this.tick, g]); return g; }
   /* wheat: comes up, wants water, ripens */
   private fields() {
     for (const s of this.sites) {
       if (s.kind !== "farm" || !s.once) continue;
       const x = s.x + irnd(s.w), z = s.z + irnd(s.d), i = at(x, s.y + 1, z), c = this.w.m[i];
       if (c !== M.CROP) { if (c === M.BERRY) this.w.clear(i); continue; }
-      if (this.w.warmth < -0.2) { if (Math.random() < 0.06) this.w.clear(i); continue; }
+      const glass = this.under(s); if (this.w.warmth < -0.2 && !glass) { if (Math.random() < 0.06) this.w.clear(i); continue; }
       const wet = this.w.raining || this.w.wetBy(i) || this.w.wetBy(i - YS);
       if (this.w.wetBy(i) && Math.random() < 0.1) for (const d of [1, -1, SX, -SX]) if (this.w.m[i + d] === M.WATER) { this.w.clear(i + d); break; }
-      this.w.a[i] += wet ? 60 : 22;
+      this.w.a[i] += wet || glass ? 60 : 22;
       if (this.w.a[i] > 190) { this.w.put(i, M.WHEAT); if (this.w.m[i + YS] === M.EMPTY) this.w.put(i + YS, M.WHEAT); this.note("wheat", x, s.y, z); }
     }
     if (this.tick % 40 === 0 && this.w.warmth > 0 && this.bushes.length) {
