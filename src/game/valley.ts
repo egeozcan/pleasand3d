@@ -98,6 +98,7 @@ export class Valley {
   look = 0; raised = 0;
   constructor(seed: number, bare = false, look = 0) {
     this.seed = seed; this.look = look; this.land = generate(this.w, seed, look); this.w.wood = look === 1 ? [3, 3, 0] : look === 3 ? [1, 1, 1, 0] : null; this.nav = new Nav(this.w);
+    this.w.soaks = i => { const x = xOf(i), z = zOf(i); return !this.wasS[z * W + x] && yOf(i) > LAKE_Y && yOf(i) <= this.wasY[z * W + x] + 1 && (this.wasM[z * W + x] === M.TURF || this.wasM[z * W + x] === M.DIRT) && Math.hypot(x - this.pond[0], z - this.pond[2]) > 10; };
     this.pond = [0, 0, 0, 0]; for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const g = this.w.ground(x, z); this.wasY[z * W + x] = g; { const t = this.w.top(x, z); this.wasS[z * W + x] = this.w.m[at(x, t, z)] === M.WATER ? t : 0; } this.wasM[z * W + x] = this.w.m[at(x, g + 1, z)] === M.LAVA ? M.LAVA : this.w.m[at(x, g, z)]; }
     this.goat = { ...newBody(this.ids++, this.land.mesa[0] + 0.5, 0, this.land.mesa[1] + 0.5, 3), gait: 0, moved: 0, t: 0, tx: 0, tz: 0, home: false, bleat: 200, chew: 0, burning: 0 };
     this.goat.y = this.w.ground(this.land.mesa[0], this.land.mesa[1]) + 1;
@@ -292,6 +293,8 @@ export class Valley {
         if ((c === M.SAND || c === M.DIRT) && this.wasM[z * W + x] === M.TURF && y > this.wasY[z * W + x] && Math.random() < (this.owned(i - YS) ? 0.2 : 0.012) && !this.owned(i)) { w.clear(i); continue; }
         if ((c === M.FLOWER || c === M.TUFT || c === M.STEM || c === M.THATCH || c === M.PLANK) && (u === M.THATCH || tiled(u)) && this.owned(i - YS) && !this.owned(i) && Math.random() < 0.3) { w.clear(i); continue; }
       }
+      /* what floats about on the lake after a bang sinks, sooner or later */
+      if ((c === M.THATCH || c === M.PLANK || c === M.WOOD || c === M.BRICK || c === M.PLASTER || tiled(c)) && LIQUID[w.m[i - YS]] && [1, -1, SX, -SX].filter(d => w.m[i + d] && !LIQUID[w.m[i + d]]).length < (c === M.PLANK || c === M.BRICK ? 1 : 2) && !this.owned(i) && Math.random() < 0.3) { w.clear(i); continue; }
       if (!LIQUID[c] || c === M.LAVA) continue;
       if (c === M.HONEY) { if (Math.random() < 0.3) w.clear(i); continue; }
       if (u === c || y <= LAKE_Y || Math.random() > 0.3) continue;
@@ -475,10 +478,14 @@ export class Valley {
   /* bits of hillside and halves of trees that a bang has left hanging in the air come down. (what somebody has built stays where it was put) */
   private crumbT = 0; private firm = new Uint8Array(W * H * D); private pass = 1;
   /* (every column gets its turn, a few at a time and in no order anybody would notice: twice a minute, all the way round. what holds to the ground is not asked again until the next time) */
+  /* is there still a trunk, all the way up, with this leaf near it? */
+  private upheld(t: { cells: ArrayLike<number> }, leaf: number) {
+    const w = this.w, all = new Set<number>(Array.from(t.cells)); if (!all.has(leaf)) return false; const up = [t.cells[0]], seen = new Set(up), X = xOf(leaf), Y = yOf(leaf), Z = zOf(leaf); for (let k = 0; k < up.length; k++) { const i = up[k]; if (Math.abs(xOf(i) - X) < 9 && Math.abs(zOf(i) - Z) < 9 && Math.abs(yOf(i) - Y) < 9) return true; for (const d of AROUND) { const j = i + d; if (!seen.has(j) && all.has(j) && w.m[j] === M.WOOD) { seen.add(j); up.push(j); } } } return false;
+  }
   private crumble() {
     const n = this.crumbT++, N = (W - 2) * (D - 2); if (n % N === 0) { this.pass = (this.pass % 250) + 1; } const c0 = (n * 7919) % N, w = this.w, x = 1 + (c0 % (W - 2)), z = 1 + ((c0 / (W - 2)) | 0); let y = w.top(x, z); while (y > 4 && w.m[at(x, y - 1, z)]) y--; if (y < 6) return; let i = at(x, y, z); if (!HANGS[w.m[i]] || w.m[i - YS] || this.firm[i] === this.pass) return;
     const seen = new Set([i]), l = [i]; for (let k = 0; k < l.length; k++) { i = l[k]; const q0 = w.m[i], leafy = q0 === M.LEAF || q0 === M.PINE || q0 === M.BLOSSOM; /* (leaves hold on by their corners) */ for (const d of leafy ? AROUND : SIDES) { const j = i + d, c = w.m[j]; if (!c || seen.has(j) || LIQUID[c] || c === M.FIRE || c === M.SNOW || c === M.TUFT || c === M.FLOWER) continue; if (!HANGS[c] || l.length > 420 || this.firm[j] === this.pass || this.owned(j)) { for (const q of l) this.firm[q] = this.pass; return; } seen.add(j); l.push(j); } }
-    /* (the tip of a palm leaf on a palm that is still standing is where it ought to be) */ { const c = w.m[l[0]]; if ((c === M.LEAF || c === M.PINE || c === M.BLOSSOM) && w.trees.some(t => !t.dead && w.m[t.cells[0]] === M.WOOD && Math.hypot(t.x - x, t.z - z) < 14 && t.cells.includes(l[0]))) { for (const q of l) this.firm[q] = this.pass; return; } }
+    /* (the tip of a palm leaf on a palm that is still standing is where it ought to be) */ { const c = w.m[l[0]]; if ((c === M.LEAF || c === M.PINE || c === M.BLOSSOM) && w.trees.some(t => !t.dead && w.m[t.cells[0]] === M.WOOD && Math.hypot(t.x - x, t.z - z) < 14 && this.upheld(t, l[0]))) { for (const q of l) this.firm[q] = this.pass; return; } }
     for (const j of l) { const c = w.m[j]; w.clear(j); if (w.nb < 2400 && Math.random() < (c === M.LEAF || c === M.PINE || c === M.BLOSSOM ? 0.12 : 0.5)) w.throwBit(xOf(j) + 0.5, yOf(j) + 0.5, zOf(j) + 0.5, rnd(-0.04, 0.04), 0, rnd(-0.04, 0.04), c === M.TURF ? M.DIRT : c === M.STONE ? M.RUBBLE : c); }
   }
   private heal() {

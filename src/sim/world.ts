@@ -201,6 +201,8 @@ export class World {
   /* ---- fire and bangs ---- */
   /* how willing the thatch is to burn */
   damp = 1;
+  /* a puddle on the grass soaks away, winter or summer. only what was water on the first day is water to skate on */
+  soaks: ((i: number) => boolean) | null = null;
   ignite(i: number) {
     const c = this.m[i]; if (c === M.THATCH && this.damp < 1 && Math.random() > this.damp) return false;
     if (c === M.GUNPOWDER) { if (this.a[i] === 0) { this.a[i] = 5; this.stay(i); this.emit("ignite", i, 1, c); } return true; }
@@ -220,7 +222,7 @@ export class World {
   explode(x: number, y: number, z: number, r: number, hot = 0.25) {
     const R = Math.ceil(r), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
     const budget = Math.min(900, MAXBITS - this.nb - 200);
-    const vol = 4.2 * r * r * r, /* (a big bang makes dust, and not a field full of bricks) */ share = Math.min(r > 9 ? 0.16 : r > 5 ? 0.3 : 0.5, budget / vol);
+    const vol = 4.2 * r * r * r, /* (a big bang makes dust, and not a field full of bricks) */ share = Math.min(r > 9 ? 0.1 : r > 5 ? 0.2 : 0.36, budget / vol);
     for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d > r) continue;
@@ -706,7 +708,7 @@ export class World {
       const i = at(x, y, z), c = m[i];
       if (c === M.WATER) {
         const deep = m[i - YS] === M.WATER;
-        if (this.warmth < -0.4) { if (Math.random() < 0.3 && m[i - YS] !== M.EMPTY) { this.put(i, M.ICE); this.emit("freeze", i); } }
+        if (!deep && this.soaks?.(i)) { if (Math.random() < 0.5) this.clear(i); } else if (this.warmth < -0.4) { if (Math.random() < 0.3 && m[i - YS] !== M.EMPTY) { this.put(i, M.ICE); this.emit("freeze", i); } }
         else if (!deep && Math.random() < 0.10) { let n = 0; for (const d of SIDE) if (m[i + d] === M.WATER) n++; if (n < 3) this.clear(i); }
       } else if (c === M.ICE && this.warmth > 0) { if (Math.random() < 0.5 * this.warmth) { this.put(i, M.WATER); this.emit("melt", i); } }
       else if (c === M.SNOW && this.warmth > -0.1 && y < 44) { if (Math.random() < 0.4) this.put(i, Math.random() < 0.25 ? M.WATER : M.EMPTY); }

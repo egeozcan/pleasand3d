@@ -36,6 +36,8 @@ void main(){
   if (shape<.5 && a0.z != ${M.GLASS}. && dot(n, uEye-cell-p)<0. && uEye.y < 9000.) { gl_Position=vec4(2.,2.,2.,1.); return; }
 #endif
   float wd = a1.w/200.;
+  /* under the snow there are no flowers, and hardly any grass */
+  if (uSnow > .12 && (a0.z==${M.TUFT}. || a0.z==${M.FLOWER}.) && hash3(cell+11.) < uSnow*1.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
   if (shape>.5 && shape<1.5) {          /* a stalk: narrow, and it sways */
     p.xz = (p.xz-.5)*wd + .5 + (vec2(hash3(cell+3.),hash3(cell+7.))-.5)*(1.-wd)*.6*step(wd,.7);
     float sw = sin(uTime*1.7+cell.x*.35+cell.z*.27)*.11 + sin(uTime*3.1+cell.x*.9)*.04;

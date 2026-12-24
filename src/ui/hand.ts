@@ -285,6 +285,8 @@ export class Hand {
     if (this.held) {
       const { b, kind } = this.held; this.held = null; if (!quiet) { this.guess0(b); this.flick(); } else this.vel.set(0, 0, 0); const [vx, vy, vz, h] = this.away(kind);
       if (!quiet && h < 0.3 && this.swung > performance.now() - 1600 && kind === "folk") this.telling = "Too late: let go WHILE the hand is still moving, and they fly.";
+      if (!quiet && kind === "folk") this.wishes.howTo = () => this.how;
+      if (!quiet && kind === "folk") this.how = h < 1.2 ? "Swing FASTER, and let go in the middle of the swing" : vy < 0.75 ? "That one went flat. SPACE lifts them first, and from higher up they go further" : "That was all your arm has got. SPACE lifts them higher first, or throw from up a hill";
       this.v.toss(b, vx, vy, vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
       if (h > 0.62 && kind === "folk" && !quiet) { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
       if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
@@ -328,6 +330,7 @@ export class Hand {
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
     if (this.tool === "hand" && !this.prey && !this.overCloud && !this.scoop.length) this.over_ = this.siteAt(this.hit, o, d);
   }
+  /* what there is to be learnt from the last throw */ how = "";
   private guess0(b: Body) { this.held = { b, kind: "goat" }; const was = performance.now(); if (this.upT > was - 400) this.guess(); if (this.arc) this.arc.id = b.id; this.held = null; }
   /* once a turn of the world */
   turnOf() {
@@ -469,14 +472,22 @@ export class Hand {
   }
   /* a floor, or four walls, from corner to corner: shown while it is dragged out, and built when the button comes up */
   shape: "wall" | "free" | "floor" | "walls" | "roof" = "wall"; seg: { l: [number, number, number, number][]; bridge: boolean; n: number } | null = null;
+  /* over water, or on boards that are over water: that will be a bridge */
+  wet(h: Hit) { const w = this.v.w, u = w.get(h.px, h.py - 2, h.pz); return this.plane === null && (LIQUID[h.m] > 0 || (h.m === M.PLANK || h.m === M.BRICK) && (!u || LIQUID[u] > 0)); }
   /* which blocks a stroke from here to there is made of: x, z, the bottom one and the top one */
   private course(x0: number, z0: number, x1: number, z1: number, base: number) {
-    const w = this.v.w, F = this.v.hearth(), l: [number, number, number, number][] = [], line: [number, number][] = [[x0, z0]]; let x = x0, z = z0, gap = 0; const sx = Math.sign(x1 - x0), sz = Math.sign(z1 - z0), dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0); let e = dx - dz;
+    const w = this.v.w, F = this.v.hearth(), l: [number, number, number, number][] = [], steps: [number, number, number][] = [], line: [number, number][] = [[x0, z0]]; let x = x0, z = z0, gap = 0; const sx = Math.sign(x1 - x0), sz = Math.sign(z1 - z0), dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0); let e = dx - dz;
     while (x !== x1 || z !== z1) { if (e > 0 || e === 0 && dx) { x += sx; e -= 2 * dz; } else { z += sz; e += 2 * dx; } line.push([x, z]); if (line.length > 200) break; }
     const wet = (X: number, Z: number, g: number) => { const c = w.get(X, g + 1, Z); return c === M.WATER || c === M.ACID || c === M.HONEY || c === M.OIL; }; for (const [X, Z] of line) { const g = w.ground(X, Z); if (wet(X, Z, g) || g < base - 8) gap++; }
-    const bridge = gap > 2, seen = new Set<number>(), r = bridge ? Math.max(1, Math.floor(this.size * 0.7 + 0.2)) : this.size > 4 ? 1 : 0;
+    /* (boards over water are a bridge already, and what is drawn on from there is more of it, level with it) */
+    const on = (X: number, Z: number, y: number) => { const c = w.get(X, y, Z), u = w.get(X, y - 1, Z); return (c === M.PLANK || c === M.BRICK) && (!u || LIQUID[u] > 0 || u === M.ICE); }, more = this.plane === null && on(x0, z0, base - 1); if (more) base--;
+    const bridge = gap > 2 || more || gap > 0 && line.length < 9;
+    /* nobody means to stop one plank short: it goes on until it touches land, if that is a step or four away */
+    if (bridge && line.length > 1) { const [ax, az] = line[Math.max(0, line.length - 6)], [bx, bz] = line[line.length - 1], L = Math.hypot(bx - ax, bz - az) || 1, dry = (X: number, Z: number) => { const g = w.ground(X, Z); return g >= base - 1 && !wet(X, Z, g); }, add: [number, number][] = []; if (!dry(bx, bz)) for (let k = 1; k < 7; k++) { const X = Math.round(bx + (bx - ax) / L * k), Z = Math.round(bz + (bz - az) / L * k); if (X < 1 || Z < 1 || X > W - 2 || Z > D - 2) break; add.push([X, Z]); if (dry(X, Z)) { line.push(...add); break; } } }
+    const seen = new Set<number>(), r = bridge ? Math.max(1, Math.floor(this.size * 0.7 + 0.2)) : this.size > 4 ? 1 : 0;
     for (const [X0, Z0] of line) for (let q = -r; q <= r; q++) for (let p = -r; p <= r; p++) { if (!bridge && (p < 0 || q < 0)) continue; const X = X0 + p, Z = Z0 + q, k = Z * W + X; if (X < 0 || Z < 0 || X >= W || Z >= D || seen.has(k)) continue; seen.add(k); const s = this.v.siteAt(X, Z); if (s && s !== F) continue;
-      if (bridge) { if (w.ground(X, Z) < base) l.push([X, Z, base, base]); continue; } const g = this.plane !== null ? base - 1 : w.ground(X, Z); if (Math.abs(g - base) > 16) continue; /* (round the campfire they are all the same height: it is the wind that has to be kept out) */ const near = Math.hypot(X - F.x - 3, Z - F.z - 3) < 14; l.push([X, Z, g + 1, Math.min(H - 2, Math.max(g + this.tall, near && g > F.y - 7 ? F.y + 4 : 0))]); }
+      if (bridge) { if (w.ground(X, Z) < base) l.push([X, Z, base, base]); /* (and where the bank is steeper than a step, there are steps) */ else if (q === 0 || p === 0) { const g = w.ground(X, Z); if (g === base + 2 || g === base + 3) steps.push([X, Z, g]); } continue; } const g = this.plane !== null ? base - 1 : w.ground(X, Z); if (Math.abs(g - base) > 16) continue; /* (round the campfire they are all the same height: it is the wind that has to be kept out) */ const near = Math.hypot(X - F.x - 3, Z - F.z - 3) < 14; l.push([X, Z, g + 1, Math.min(H - 2, Math.max(g + this.tall, near && g > F.y - 7 ? F.y + 4 : 0))]); }
+    for (const [X, Z, g] of steps) for (const [p, q] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = l.find(o => o[0] === X + p && o[1] === Z + q && o[2] === base); if (c) c[3] = Math.max(c[3], g - 1); }
     return { l, bridge, n: line.length };
   }
   rect: [number, number, number, number, number] | null = null;

@@ -47,8 +47,8 @@ function reward(w: Wishes, s: "food" | "gold" | "star" | "wood", n: number, x: n
 export function moments(w: Wishes) {
   const v = w.v, m = w.moment, bad = w.open.some(o => o.trouble && !o.done);
   if (!m) {
-    if (w.sandbox || w.stars < 3 || bad || --w.momentT > 0) return; const c = w.coming(); if (c && c.secs < 22) { w.momentT = TPS * 30; return; }
-    for (let n = 0; n < NEXT.length; n++) { const k = NEXT[w.momentN++ % NEXT.length]; if (begin(w, k)) break; } w.momentT = TPS * (70 + irnd(45)); return;
+    if (w.sandbox || w.stars < 3 || bad || --w.momentT > 0) return; const c = w.coming(); if (c && c.secs < 50 || w.gifts || w.ask) { w.momentT = TPS * 30; return; }
+    for (let n = 0; n < NEXT.length; n++) { const k = NEXT[w.momentN++ % NEXT.length]; if (begin(w, k)) break; } w.momentT = TPS * (110 + irnd(70)); return;
   }
   m.t--; const [vx, vz] = v.land.village, f = m.f, gone = f && (f.dead || !v.folk.includes(f));
   if (gone) { w.moment = null; return; }

@@ -29,3 +29,13 @@ test("a roof over the fire is not a wall round it, and nobody knocks a hole in i
   const v = new Valley(7), w = new Wishes(v, true), h = v.hearth(); run(v, w, 1); for (let z = -2; z < 9; z++) for (let x = -2; x < 9; x++) { v.w.set(h.x + x, h.y + 10, h.z + z, M.BRICK); if ((x === -2 || x === 8) && (z === -2 || z === 8)) for (let y = 1; y < 10; y++) v.w.set(h.x + x, h.y + y, h.z + z, M.BRICK); }
   run(v, w, 30); assert.ok(!v.news.some(q => /doorway/.test(q.s))); let n = 0; for (let z = -2; z < 9; z++) for (let x = -2; x < 9; x++) if (v.w.get(h.x + x, h.y + 10, h.z + z) === M.BRICK) n++; assert.equal(n, 121);
 });
+test("puddles on the grass do not turn into ice, and the lake still does", () => {
+  const v = new Valley(7), w = new Wishes(v, true), [vx, vz] = v.land.village; v.year = Math.round(25200 * 0.62); run(v, w, 1); for (let k = 0; k < 160; k++) { v.w.throwBit(vx - 12 + Math.random() * 24, 34, vz - 12 + Math.random() * 24, 0, -0.4, 0, M.WATER); if (k % 4 === 0) run(v, w, 0.05); }
+  run(v, w, 50); let ice = 0, lake = 0; for (let z = 1; z < 143; z++) for (let x = 1; x < 143; x++) { const y = v.w.top(x, z); if (v.w.get(x, y, z) !== M.ICE) continue; if (v.wasS[z * 144 + x]) lake++; else if (Math.hypot(x - vx, z - vz) < 16) ice++; }
+  assert.ok(v.w.warmth < -0.4, String(v.w.warmth)); assert.ok(lake > 100, String(lake)); assert.ok(ice < 8, String(ice));
+});
+test("flowers sown thick by the fire are counted, and stay counted", () => {
+  const v = new Valley(7), w = new Wishes(v), [vx, vz] = v.land.village; w.troubleT = 1e9; run(v, w, 2); w.stars = 14; const o = (w as unknown as { makers: { id: string; make: () => object }[] }).makers.find(m => m.id === "meadow2")!.make(); w.open.length = 0; w.add(o as never, "meadow2"); const q = w.open.find(x => x.id === "meadow2")!; run(v, w, 1); assert.equal(q.have, 0);
+  run(v, w, 40); assert.equal(q.have, 0, "nobody sowed anything"); w.act("seed", vx, vz); let n = 0; for (let z = -6; z < 7; z++) for (let x = -6; x < 7; x++) { const y = v.w.top(vx + x, vz + z); if (v.w.get(vx + x, y, vz + z) === M.TURF) { v.w.set(vx + x, y + 1, vz + z, M.FLOWER); n++; } } run(v, w, 2); const had = q.have; assert.ok(had >= 10, String(had)); assert.ok(n >= had);
+  for (let z = -24; z < 24; z++) for (let x = -24; x < 24; x++) { const y = v.w.top(vx + x, vz + z); if (v.w.get(vx + x, y, vz + z) === M.FLOWER) v.w.set(vx + x, y, vz + z, 0); } run(v, w, 2); assert.ok(q.have >= had);
+});
