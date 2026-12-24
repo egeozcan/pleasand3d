@@ -233,8 +233,9 @@ export class Valley {
   /* bits that lie about on the grass go away again: soon round the houses, and everywhere in the end */
   private sweep() {
     const [vx, vz] = this.land.village, w = this.w, m = w.m;
-    for (let k = 0; k < 9; k++) {
-      const far = k > 4, x = far ? 1 + irnd(W - 2) : clamp(Math.round(vx + rnd(-36, 36)), 1, W - 2), z = far ? 1 + irnd(D - 2) : clamp(Math.round(vz + rnd(-36, 36)), 1, D - 2), y = w.top(x, z); if (y < 2) continue; const i = at(x, y, z), c = m[i];
+    for (let k = 0; k < 30; k++) {
+      const far = k > 9, x = far ? 1 + irnd(W - 2) : clamp(Math.round(vx + rnd(-36, 36)), 1, W - 2), z = far ? 1 + irnd(D - 2) : clamp(Math.round(vz + rnd(-36, 36)), 1, D - 2), y = w.top(x, z); if (y < 2) continue; const i = at(x, y, z), c = m[i];
+      /* (gold comes down in a heap, not in a pole) */ if (c === M.GOLD && m[i - YS] === M.GOLD && m[i - 2 * YS] === M.GOLD && [1, -1, SX, -SX].every(d => m[i + d] !== M.GOLD && m[i + d - YS] !== M.GOLD) && !this.owned(i)) { const a = Math.random() * TAU; w.clear(i); w.throwBit(x + 0.5, y + 0.5, z + 0.5, Math.cos(a) * 0.3, 0.15, Math.sin(a) * 0.3, c); continue; }
       if (c !== M.ASH && c !== M.RUBBLE && c !== M.COAL && c !== M.DIRT && c !== M.STONE && c !== M.SAND) continue;
       let bare = 0; for (const d of [1, -1, SX, -SX]) if (!FLOOR[m[i + d]]) bare++;
       /* (a heap is somebody's heap. crumbs are crumbs) */
@@ -620,9 +621,9 @@ export class Valley {
   hatch() {
     const [vx, vz] = this.land.village; let best = 0, X = 8, Z = 8;
     for (const [x, z] of [[8, D / 2], [W - 9, D / 2], [W / 2, D - 9], [9, D - 10], [W - 10, D - 10]]) { const d = Math.hypot(x - vx, z - vz) + Math.random() * 30; if (d > best) { best = d; X = x; Z = z; } }
-    const y = this.w.ground(X | 0, Z | 0) + 1; this.giant = { x: X, y: y + 50, z: Z, ox: X, oy: y + 50, oz: Z, yaw: Math.atan2(vx - X, vz - Z), gait: 0, moved: 0, fed: 0, need: 170, t: 0, tx: vx, tz: vz, seed: false, peck: 0, fly: 0, scared: 0, honk: 60 }; return this.giant;
+    const y = this.w.ground(X | 0, Z | 0) + 1; this.giant = { x: X, y: y + 50, z: Z, ox: X, oy: y + 50, oz: Z, yaw: Math.atan2(vx - X, vz - Z), gait: 0, moved: 0, fed: 0, need: 230, t: 0, tx: vx, tz: vz, seed: false, peck: 0, fly: 0, scared: 0, honk: 60 }; return this.giant;
   }
-  private rodT = -1e9;
+  private rodT = -1e9; private offT = -1e9;
   /* (a duck does not mind if they are wet) */
   private seedAt(x: number, z: number) { const w = this.w; let y = w.top(x, z); for (let k = 0; k < 7 && y > 0 && LIQUID[w.get(x, y, z)]; k++) y--; return y > 0 && w.get(x, y, z) === M.SEED ? y : -1; }
   private stepGiant(g: Giant) {
@@ -703,9 +704,9 @@ export class Valley {
   private bare = 0; private bailed = 0;
   /* walled in, all the way round? then somebody knocks a door in it: to get at the fire, and to let the rain out */
   private doorT = 0; private doorway() {
-    const h = this.hearth(), w = this.w, Y = new Map<number, number>(), up = (x: number, z: number) => { const k = z * W + x; let y = Y.get(k); if (y === undefined) Y.set(k, (y = this.nav.surface(x, z))); return y; }, seen = new Set<number>(), q: number[] = []; const cx = h.x + 3, cz = h.z + 3;
-    for (let b = 0; b < h.d; b++) for (let a = 0; a < h.w; a++) if (up(h.x + a, h.z + b) > 0) { const k = (h.z + b) * W + h.x + a; seen.add(k); q.push(k); }
-    while (q.length) { const k = q.pop()!, x = k % W, z = (k / W) | 0, y = up(x, z); if (Math.hypot(x - cx, z - cz) > 17) return; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Z = z + b, j = Z * W + X; if (X < 2 || Z < 2 || X > W - 3 || Z > D - 3 || seen.has(j)) continue; const t = up(X, Z); if (t < 0 || t - y > 2 || y - t > 4) continue; seen.add(j); q.push(j); } }
+    const h = this.hearth(), w = this.w, Y = new Map<number, number>(), /* (the ground there, and not the roof over it; and room enough for a hat) */ up = (x: number, z: number, near = h.y + 1) => { const g = w.ground(x, z, Math.min(H - 5, near + 3)); return FLOOR[w.get(x, g + 2, z)] || FLOOR[w.get(x, g + 3, z)] ? -1 : g + 1; }, seen = new Set<number>(), q: number[] = []; const cx = h.x + 3, cz = h.z + 3;
+    for (let b = 0; b < h.d; b++) for (let a = 0; a < h.w; a++) { const y = up(h.x + a, h.z + b); if (y < 1) continue; const k = (h.z + b) * W + h.x + a; seen.add(k); Y.set(k, y); q.push(k); }
+    while (q.length) { const k = q.pop()!, x = k % W, z = (k / W) | 0, y = Y.get(k)!; if (Math.hypot(x - cx, z - cz) > 17) return; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Z = z + b, j = Z * W + X; if (X < 2 || Z < 2 || X > W - 3 || Z > D - 3 || seen.has(j)) continue; const t = up(X, Z, y); if (t < 0 || t - y > 2 || y - t > 4) continue; seen.add(j); Y.set(j, t); q.push(j); } }
     let best: number[] | null = null, bn = 1e9; for (let k = 0; k < 24; k++) { const a = (k / 24) * TAU, l: number[] = []; let ok = true, out = false; for (let r = 3.5; r < 17 && ok; r += 0.5) for (const o of [-1, 0, 1]) { const x = Math.round(cx + Math.cos(a) * r - Math.sin(a) * o), z = Math.round(cz + Math.sin(a) * r + Math.cos(a) * o); if (this.siteAt(x, z, 0) && this.siteAt(x, z, 0) !== h) { ok = false; break; } const g = this.wasY[z * W + x]; if (Math.abs(g - h.y) > 3) { ok = false; break; } for (let y = g + 1; y < g + 8; y++) { const i = at(x, y, z), m = w.m[i]; if (m === M.BRICK || m === M.PLANK || m === M.STONE || m === M.WOOD || m === M.GLASS || m === M.ICE || m === M.RUBBLE || m === M.DIRT || m === M.SAND) { if (l[l.length - 1] !== i) l.push(i); out = true; } } } if (ok && out && l.length < bn) { bn = l.length; best = l; } }
     if (!best) return; for (const i of best) w.clear(i); this.doorT = this.tick; const [x, , z] = this.xyz(best[0]), f = this.folk.filter(q => q.mode === "ground" && !q.inside).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; this.cue("rubble", x, h.y + 2, z); this.tell(`${f ? f.name : "somebody"} knocked a doorway in your wall: to get at the fire, and to let the rain out`, "good"); if (f) this.say(f, "build", true);
   }
@@ -926,9 +927,11 @@ export class Valley {
       }
     }
     /* a village with more than it can eat does the sensible thing about it */
-    if (this.stock.food > this.folk.length * (this.sad ? 2.2 : 3.5) + 6 && this.folk.length > 5 && this.hour > 0.79 && this.hour < 0.85 && this.hearth().lit && this.tick > this.feast + TPS * 60 && !(this.alarm && this.tick - this.alarm.t < TPS * 12) && !this.giant) { const n = Math.round(this.folk.length * 1.2); this.stock.food -= n; this.feast = this.tick + TPS * 34; this.thought += 60; for (const f of this.folk) { f.hunger = 0; f.joy = 100; if (f.mode === "ground" && !f.inside) this.drop(f); } this.tell(`a feast! ${n} dinners, and everybody is invited`, "good"); this.note("feast", this.hearth().x, this.hearth().y, this.hearth().z, n); this.cue("fanfare", this.hearth().x, this.hearth().y + 6, this.hearth().z, 1); }
+    if (this.stock.food > this.folk.length * (this.sad ? 2.2 : 2.8) + 6 && this.folk.length > 5 && this.hour > 0.79 && this.hour < 0.85 && this.hearth().lit && this.tick > this.feast + TPS * 60 && !(this.alarm && this.tick - this.alarm.t < TPS * 12) && !this.giant) { const n = Math.round(this.folk.length * 1.2); this.stock.food -= n; this.feast = this.tick + TPS * 34; this.thought += 60; for (const f of this.folk) { f.hunger = 0; f.joy = 100; if (f.mode === "ground" && !f.inside) this.drop(f); } this.tell(`a feast! ${n} dinners, and everybody is invited`, "good"); this.note("feast", this.hearth().x, this.hearth().y, this.hearth().z, n); this.cue("fanfare", this.hearth().x, this.hearth().y + 6, this.hearth().z, 1); }
     /* and there is only so much room on the shelves */
     const most = 20 + this.folk.length * 6; if (this.stock.food > most) this.stock.food = most;
+    /* and what nobody gets round to eating goes off, from the back. (a market has shelves) */
+    { const keeps = Math.round(10 + this.folk.length * 3.2) + (this.count("market") ? 24 : 0); if (this.stock.food > keeps && Math.random() < 0.25) { this.stock.food -= Math.ceil((this.stock.food - keeps) * 0.06); if (this.tick - this.offT > TPS * 400) { this.offT = this.tick; this.tell(`more food than anybody can keep: whatever is over ${keeps} goes off. ${this.count("market") ? "Time for a feast" : "A MARKET would have shelves"}`); } } }
     /* ideas */
     const cost = 90 + this.ideas.size * 55;
     if (this.thought >= cost) {

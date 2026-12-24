@@ -118,9 +118,10 @@ export class Actors {
     if (f.burning && Math.random() < 0.7) { this.puff(x + rnd(-0.7, 0.7), y + rnd(0.5, 4.5), z + rnd(-0.7, 0.7), 0, rnd(2, 5), 0, 0.4, rnd(0.5, 1), pick(HOT), 2.4, 0); if (Math.random() < 0.3) this.smoke(x, y + 4.5, z, 1, 0.8); }
     if (lying && f.mode === "ground" && !f.stun && Math.random() < 0.012) this.puff(x, y + 2, z, 0.3, 1.1, 0, 2.2, 0.35, WHITE, 0.6, 0, 0.1);
   }
+  dark = 0;
   /* longer in the neck, and in the temper */
   private goose(b: Boxes, d: Duck, al: number, t: number) {
-    const x = lerp(d.ox, d.x, al), y = lerp(d.oy, d.y, al), z = lerp(d.oz, d.z, al), g = d.goose!, up = g.gone > 0 || d.mode !== "ground" || d.flap > 0, e = frame(x, y, z, d.yaw, d.roll + (d.moved ? Math.sin(d.gait * 3) * 0.06 : 0), 1.45, 0.9), A = rgb("#8d8a92"), B0 = rgb("#e6e1d8"), N = rgb("#2a2630"), P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1.06, rx, py, pz, rz, px);
+    const x = lerp(d.ox, d.x, al), y = lerp(d.oy, d.y, al), z = lerp(d.oz, d.z, al), g = d.goose!, up = g.gone > 0 || d.mode !== "ground" || d.flap > 0, e = frame(x, y, z, d.yaw, d.roll + (d.moved ? Math.sin(d.gait * 3) * 0.06 : 0), 1.45, 0.9), A = rgb("#aca8b0"), B0 = rgb("#e6e1d8"), N = rgb("#2a2630"), /* (they are up to something, and have to be found in the dark) */ own = 1.06 + this.dark * 0.42, P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rx = 0, py = 0, pz = 0, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, own, rx, py, pz, rz, px);
     P(0, 1.05, 0, 1.3, 1.0, 2.1, A); P(0, 0.72, 0.1, 1.1, 0.4, 1.8, B0); P(0, 1.35, -1.15, 0.8, 0.45, 0.55, B0); P(0, 1.45, -1.4, 0.5, 0.25, 0.4, N);
     const lunge = d.quack > 130 || g.scared ? 0 : 0.7 + Math.sin(t * 9 + d.id) * 0.12, H = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>) => P(a, c, q, sx, sy, sz, col, lunge, 1.3, 0.8);
     H(0, 2.1, 0.95, 0.5, 1.9, 0.5, N); H(0, 3.05, 1.1, 0.7, 0.62, 0.85, N); H(0, 2.85, 1.12, 0.74, 0.26, 0.5, B0); H(0, 2.98, 1.75, 0.4, 0.2, 0.55, ORANGE); for (const s of [-0.36, 0.36]) { H(s, 3.16, 1.24, 0.05, 0.16, 0.18, WHITE); H(s * 1.02, 3.29, 1.2, 0.06, 0.09, 0.32, rgb("#c23a3a")); }
@@ -135,7 +136,7 @@ export class Actors {
     if (d.goose) { this.goose(b, d, al, t); return; }
     const x = lerp(d.ox, d.x, al), y = lerp(d.oy, d.y, al), z = lerp(d.oz, d.z, al), k = d.kid ? 0.55 : 1;
     const e = frame(x, y, z, d.yaw, d.roll + (d.moved ? Math.sin(d.gait * 3) * 0.05 : 0), k, 0.9);
-    const body = d.kid ? rgb("#ffe070") : [rgb("#ffffff"), rgb("#f5ead2"), rgb("#e9eef6")][d.hue], P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1, 0, 0, 0, rz, px);
+    const body = d.kid ? rgb("#ffe070") : [rgb("#ffffff"), rgb("#f5ead2"), rgb("#e9eef6")][d.hue], P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, rz = 0, px = 0) => b.part(e, a, c, q, sx, sy, sz, col, 1 + this.dark * 0.22, 0, 0, 0, rz, px);
     P(0, 0.95, 0, 1.25, 0.95, 1.9, body); P(0, 1.25, -1.0, 0.8, 0.5, 0.5, body);
     P(0, 1.75, 0.7, 0.75, 1.0, 0.7, body); P(0, 2.25, 0.78, 0.95, 0.8, 0.95, body); P(0, 2.12, 1.45, 0.6, 0.24, 0.6, ORANGE);
     for (const s of [-0.38, 0.38]) P(s * 1.27, 2.38, 0.95, 0.06, 0.2, 0.2, DARK);
@@ -233,7 +234,7 @@ export class Actors {
   glint: [number, number] | null = null;
   /* a frame of everything */
   draw(b: Boxes, bits: Boxes, v: Valley, al: number, t: number, dt: number, light: LightBox, eye: { x: number; y: number; z: number }) {
-    const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
+    const w = v.w, night = v.hour > 0.8 || v.hour < 0.22; this.dark = clamp(night ? this.dark + dt * 0.4 : this.dark - dt * 0.4, 0, 1);
     for (const f of v.folk) { if (f.inside && f.anim === "sleep" && !(f.home && this.lids.has(f.home.id))) continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.big = 1 + 0.5 * clamp((dd - 70) / 90, 0, 1); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
     for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
     this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t); this.also?.(b, t); b.alive = b.n;

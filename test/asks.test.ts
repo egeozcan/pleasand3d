@@ -25,3 +25,7 @@ test("walled in, they knock a door in it, and the rest of the wall still keeps t
   const v = new Valley(11), w = new Wishes(v, true), h = v.hearth(); run(v, w, 1); for (let y = 1; y < 6; y++) for (let k = -5; k <= 11; k++) for (const [x, z] of [[k, -5], [k, 11], [-5, k], [11, k]]) v.w.set(h.x + x, h.y + y, h.z + z, M.BRICK); const all = w.shelter();
   run(v, w, 20); assert.ok(v.news.some(q => /knocked a doorway/.test(q.s)), "no door"); assert.ok(w.shelter() >= Math.max(9, all - 4), `${w.shelter()} of ${all}`); const said = v.news.filter(q => /doorway/.test(q.s)).length; run(v, w, 100); assert.equal(v.news.filter(q => /doorway/.test(q.s)).length, said, "and another, and another");
 });
+test("a roof over the fire is not a wall round it, and nobody knocks a hole in it", () => {
+  const v = new Valley(7), w = new Wishes(v, true), h = v.hearth(); run(v, w, 1); for (let z = -2; z < 9; z++) for (let x = -2; x < 9; x++) { v.w.set(h.x + x, h.y + 10, h.z + z, M.BRICK); if ((x === -2 || x === 8) && (z === -2 || z === 8)) for (let y = 1; y < 10; y++) v.w.set(h.x + x, h.y + y, h.z + z, M.BRICK); }
+  run(v, w, 30); assert.ok(!v.news.some(q => /doorway/.test(q.s))); let n = 0; for (let z = -2; z < 9; z++) for (let x = -2; x < 9; x++) if (v.w.get(h.x + x, h.y + 10, h.z + z) === M.BRICK) n++; assert.equal(n, 121);
+});

@@ -525,6 +525,7 @@ export class World {
     }
     const u = i + YS;
     if (m[u] === M.EMPTY && Math.random() < (fed ? 0.22 : 0.45)) {
+      /* (a flame does not float off powder without having lit it) */ if (m[i - YS] === M.GUNPOWDER) this.ignite(i - YS);
       if (fed && Math.random() < 0.6) this.put(u, M.FIRE, 6 + irnd(10));
       else { const j = Math.random() < 0.35 && m[u + SIDE[left & 3]] === M.EMPTY ? u + SIDE[left & 3] : u; const t = this.a[i]; this.swap(i, j); this.a[j] = Math.max(1, t - 3); }
     }
