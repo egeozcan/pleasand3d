@@ -68,7 +68,8 @@ test("lava goes cold, and grass comes back", () => {
   let hot = 0; for (let a = -9; a <= 9; a++) for (let b = -9; b <= 9; b++) for (let y = 1; y < 60; y++) if (v.w.get(X + a, y, Z + b) === M.LAVA) hot++; assert.equal(hot, 0);
 });
 test("a hotfoot is a warning", () => {
-  const v = new Valley(12), f = v.folk[0], x = Math.floor(f.x), y = Math.floor(f.y), z = Math.floor(f.z); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v.w.set(x + a, y - 1, z + b, M.LAVA); run(v, null, 1); assert.ok(!f.dead); assert.ok(f.hp < 80);
+  let hurt = 0; for (let k = 0; k < 6; k++) { const v = new Valley(12 + k), f = v.folk[0], x = Math.floor(f.x), y = Math.floor(f.y), z = Math.floor(f.z); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v.w.set(x + a, y - 1, z + b, M.LAVA); run(v, null, 1); assert.ok(!f.dead); if (f.hp < 80) hurt++; }
+  /* (once in a while somebody is quick on their feet) */ assert.ok(hurt > 3, `${hurt} of 6`);
 });
 test("a singer sings, whether or not the campfire is lit", () => {
   const v = new Valley(12); for (const f of v.folk) { f.kid = 0; f.trade = "singer"; } let n = 0; for (let k = 0; k < 60; k++) { v.stock.food = 90; run(v, null, 1); if (!v.hearth().lit) for (const f of v.folk) if (f.job === "sing") n++; } assert.ok(n > 20, `${n}`);

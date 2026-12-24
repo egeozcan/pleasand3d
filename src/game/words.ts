@@ -32,7 +32,7 @@ export const SAY: Record<string, readonly string[]> = {
   zap: ["bzzt", "my fillings!", "i've seen the light", "...ow", "crispy"],
   ooh: ["ooooh", "aaaah", "pretty!", "wow", "best day ever", "do it again", "ooh, sparkly", "magic!"],
   flower: ["ooh, a flower", "smells nice", "lovely"],
-  buried: ["mmmph", "mmf mmf", "it's dark", "sand in my ears"],
+  buried: ["mmmph", "mmf mmf", "it's dark in here", "sand in my ears"],
   mourn: ["NOOO {n}!", "rip {n}", "i'll take their hat", "{n} owed me money", "not {n}!", "i liked {n}", "more room for me", "F"],
   greet: ["hi {n}", "morning", "'sup", "lovely hat", "hey {n}", "oh, {n}"],
   ghost: ["boo", "worth it", "tell my goat i loved it", "free at last", "it's nice up here", "wooOOoo", "i'll haunt you"],

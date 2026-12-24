@@ -1,0 +1,17 @@
+/* four sorts of valley. the same people live in all of them, but not the same life. */
+import { DEF, M } from "./mats.ts";
+import type { IdeaId } from "../game/ideas.ts";
+
+export interface Look { id: number; name: string; say: string; good: string; /* what they know, and what they have in the shed, on the first day */ knows: IdeaId[]; wood: number; stone: number; food: number; paint: Record<number, string[]>; /* which troubles come first, and in what order after that */ first: number[]; round: number[]; /* what the hills outside are made of: grass, earth, rock, trees */ far: [number, number, number][]; }
+export const LOOKS: Look[] = [
+  { id: 0, name: "The Meadow", say: "Grass, a lake, and a hill that clears its throat.", good: "A good first valley.", first: [0, 4, 2, 1, 3], round: [5, 2, 6, 0, 4, 1, 3], knows: [], wood: 14, stone: 0, food: 6, paint: {}, far: [[0.1, 0.225, 0.085], [0.19, 0.115, 0.085], [0.2, 0.165, 0.25], [0.045, 0.13, 0.12]] },
+  { id: 1, name: "The Dunes", say: "Red rock, palms, and sand in everything.", good: "They can cut stone already. Expect fire.", first: [0, 5, 2, 3, 1], round: [4, 5, 6, 2, 3, 0, 1], knows: ["masonry"], wood: 30, stone: 40, food: 8, far: [[0.5, 0.33, 0.13], [0.42, 0.2, 0.09], [0.4, 0.15, 0.09], [0.1, 0.2, 0.06]],
+    paint: { [M.STONE]: ["#b8674a", "#a95c44", "#c57352", "#99503c"], [M.TURF]: ["#a3b548", "#96a840", "#b1c252", "#8a9b3a"], [M.TUFT]: ["#b9c258", "#a9b34e", "#c7ce66", "#9aa446"], [M.DIRT]: ["#a4623c", "#985836", "#b06c44", "#8a4e30"], [M.SAND]: ["#edbf74", "#e4b266", "#f4cc86", "#d9a45a"], [M.LEAF]: ["#5fa83a", "#529a34", "#70b843", "#478a2e"], [M.RUBBLE]: ["#b06a50", "#a05c46", "#bd785c", "#90503c"], [M.BEDROCK]: ["#5a2f36", "#50292f", "#64363c", "#472429"] } },
+  { id: 2, name: "The Skerries", say: "More water than land, and ducks on all of it.", good: "They can fish already. Expect geese, and worse out of the water.", first: [4, 0, 6, 2, 1], round: [2, 6, 5, 4, 0, 3, 1], knows: ["fishing"], wood: 24, stone: 0, food: 12, far: [[0.13, 0.27, 0.13], [0.42, 0.33, 0.2], [0.24, 0.27, 0.33], [0.05, 0.17, 0.12]],
+    paint: { [M.STONE]: ["#7f8ea0", "#748396", "#8a99aa", "#69788b"], [M.TURF]: ["#63b965", "#57ad5b", "#72c672", "#4d9f52"], [M.TUFT]: ["#78cc78", "#6abd6c", "#88d886", "#5fae62"], [M.SAND]: ["#f0dcae", "#e8d2a0", "#f6e5bd", "#dfc792"], [M.BEDROCK]: ["#2f3d55", "#29364c", "#36455f", "#242f43"] } },
+  { id: 3, name: "The High Moor", say: "Heather, pines, and stones that somebody stood on end.", good: "Plenty of wood, and scarves. Expect a giant.", first: [0, 1, 4, 2, 3], round: [6, 1, 2, 5, 0, 3, 4], knows: ["coats"], wood: 45, stone: 6, food: 6, far: [[0.2, 0.14, 0.24], [0.14, 0.1, 0.09], [0.14, 0.15, 0.2], [0.035, 0.1, 0.11]],
+    paint: { [M.STONE]: ["#6c7484", "#626a7a", "#777f8f", "#585f6f"], [M.TURF]: ["#7c9a52", "#8a6f94", "#87a45a", "#6f8c4a"], [M.TUFT]: ["#b078c4", "#9a64b4", "#c48cd2", "#8a9a58"], [M.FLOWER]: ["#d58cf0", "#f0c8ff", "#b86ae0", "#ffffff"], [M.DIRT]: ["#6a4a3c", "#5f4236", "#745244", "#543a30"], [M.PINE]: ["#2a6a58", "#235c4e", "#337864", "#1e5044"] } },
+];
+const plain = new Map<number, string[]>();
+/* one coat of paint for everything: what is drawn, and the bits that fly off it */
+export function paint(id: number) { for (const [m, c] of plain) DEF[m].cols = c; for (const [k, c] of Object.entries(LOOKS[id]?.paint ?? {})) { const m = +k; if (!plain.has(m)) plain.set(m, DEF[m].cols); DEF[m].cols = c; } }

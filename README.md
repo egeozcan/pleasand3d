@@ -6,6 +6,7 @@ You are the hand in the sky above a small valley made of 1.3 million voxels, and
 
 - **Pour and build.** Sand, water, honey, oil, lava, acid, gunpowder, springmoss, wood, stone and more. Thirty-five tools, unlocked with stars.
 - **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left (or two of them), and most people go for that first. Click a building to have it mended first, or taken down. Click the number of people for the whole list: who does what, and who has a trade.
+- **Pick a valley.** The Meadow, the Dunes, the Skerries or the High Moor. Each has its own land, its own start and its own troubles.
 - **Look after them.** They chop, build, farm, fish, get cold in winter and have ideas once something puts one in their heads.
 - **Grant wishes.** Fill the pond, find the goat, get somebody to the island (a bridge is polite, throwing is quicker).
 - **Know why.** When the shed is empty, the pantry is bare or somebody is down a hole, the village says so in one line, with a button that does something about it.

@@ -20,7 +20,7 @@ test("an empty shed and an empty pantry are explained, with something to be done
   const l = woes(v); for (const id of ["food", "wood"]) { const o = l.find(q => q.id === id); assert.ok(o, `not a word about ${id}`); assert.ok(o.say && o.more && o.cure && o.btn); } assert.match(traffic(v, "wood"), /still want \d+/);
 });
 test("oil burns on water, and is gone when it has", () => {
-  const { v } = start(7), w = v.w, x = Math.round(v.land.lake[0]) + 16, z = Math.round(v.land.lake[1]); let y = 60; while (!w.get(x, y, z)) y--; assert.equal(w.get(x, y, z), M.WATER);
+  const { v } = start(7), w = v.w, x = Math.round(v.land.lake[0]) + 16, z = Math.round(v.land.lake[1]); let y = 60; /* (the lake, and not a drop of it that a duck has kicked up) */ while (!w.get(x, y, z) || w.get(x, y, z) === M.WATER && w.get(x, y - 1, z) !== M.WATER) y--; assert.equal(w.get(x, y, z), M.WATER);
   for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (w.get(x + a, y, z + b) === M.WATER && !w.get(x + a, y + 1, z + b)) w.set(x + a, y + 1, z + b, M.OIL);
   const oil = () => { let n = 0; for (let i = 0; i < w.m.length; i++) if (w.m[i] === M.OIL) { n++; at = i; } return n; }; let at = -1; run(v, null, 2); const n = oil(); assert.ok(n > 25); let hot = 0; for (let k = 0; k < 4; k++) { oil(); w.ignite(at); for (let s = 0; s < 30 * 4; s++) { v.step(); hot = Math.max(hot, w.hot.length); w.hot.length = 0; w.events.length = 0; v.notes.length = 0; v.cues.length = 0; } } assert.ok(oil() < n * 0.4, `${oil()} of ${n} left`); assert.ok(hot > 8, `${hot} flames`);
 });

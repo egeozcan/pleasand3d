@@ -16,26 +16,30 @@ export interface Ship { x: number; y: number; z: number; oy: number; vy: number;
 export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "thing"; picnics: number; t: number; }
 
 export const DRY = new Set<number>([M.TURF, M.TUFT, M.FLOWER, M.STEM, M.WOOD, M.LEAF, M.PINE, M.BLOSSOM, M.PLANK, M.THATCH, M.DIRT, M.SOIL, M.CROP, M.WHEAT, M.PATH, M.REED, M.BERRY]);
+/* in the dunes there is dry scrub between the stones, and that goes up too. only sand that somebody has put there, or dug, is in the way */
+export function burns(v: Valley, x: number, z: number, g = v.w.ground(x, z)) { const c = v.w.get(x, g, z), k = z * W + x; return DRY.has(c) || v.look === 1 && c === M.SAND && v.wasM[k] === M.SAND && Math.abs(g - v.wasY[k]) < 2; }
 export function grassy(v: Valley) {
-  const [vx, vz] = v.land.village; let best = -1, A = 0; for (let k = 0; k < 24; k++) { const a = (k / 24) * 6.283; let s = Math.random() * 3; for (let r = 14; r < 44; r += 2) { const x = Math.round(vx + Math.cos(a) * r), z = Math.round(vz + Math.sin(a) * r); if (x < 5 || z < 5 || x > W - 6 || z > D - 6) break; const g = v.w.ground(x, z); if (DRY.has(v.w.get(x, g, z)) && Math.abs(g - v.w.ground(vx, vz)) < 10) s++; else s -= 3; } if (s > best) { best = s; A = a; } }
+  const [vx, vz] = v.land.village; let best = -1, A = 0; for (let k = 0; k < 24; k++) { const a = (k / 24) * 6.283; let s = Math.random() * 3; for (let r = 14; r < 44; r += 2) { const x = Math.round(vx + Math.cos(a) * r), z = Math.round(vz + Math.sin(a) * r); if (x < 5 || z < 5 || x > W - 6 || z > D - 6) break; const g = v.w.ground(x, z); if (burns(v, x, z, g) && Math.abs(g - v.w.ground(vx, vz)) < 10) s++; else s -= 3; } if (s > best) { best = s; A = a; } }
   return A;
 }
 export function startBlaze(v: Valley, n: number, from?: number): [number, number] {
   /* from wherever there is the most grass to burn, as far off as it goes */
   const [vx, vz] = v.land.village; const A = from ?? grassy(v);
   let R = 42; while (R > 24 && (Math.cos(A) * R + vx < 6 || Math.sin(A) * R + vz < 6 || Math.cos(A) * R + vx > W - 7 || Math.sin(A) * R + vz > D - 7)) R -= 2;
-  v.blaze = []; for (let k = 0; k < n; k++) { const a = A + (k - (n - 1) / 2) * 0.13, x = vx + Math.cos(a) * R, z = vz + Math.sin(a) * R; v.blaze.push({ x: clamp(x, 4, W - 5), z: clamp(z, 4, D - 5), a: a + Math.PI, t: irnd(20), out: 0, hit: false }); }
+  v.blaze = []; for (let k = 0; k < n; k++) { const a = A + (k - (n - 1) / 2) * 0.13; /* (sand does not burn: where there is a lot of it, it starts at the edge of the grass) */ let r = R; const dry = (q: number) => { const x = Math.round(vx + Math.cos(a) * q), z = Math.round(vz + Math.sin(a) * q); return burns(v, x, z); }; while (r > 17 && !(dry(r) && dry(r - 1) && dry(r - 2) && dry(r - 3))) r--; const x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r; v.blaze.push({ x: clamp(x, 4, W - 5), z: clamp(z, 4, D - 5), a: a + Math.PI, t: irnd(20), out: 0, hit: false }); }
   return [vx + Math.cos(A) * R, vz + Math.sin(A) * R];
 }
 const wetAt = (v: Valley, x: number, z: number, g: number) => { const w = v.w; for (let y = g - 1; y <= g + 3; y++) for (let q = -2; q <= 2; q++) for (let p = -2; p <= 2; p++) if (w.inside(x + p, y, z + q) && w.get(x + p, y, z + q) === M.WATER) return true; return v.clouds.some(c => c.kind !== "storm" && Math.hypot(c.x - x, c.z - z) < 10); };
 export function stepBlaze(v: Valley, pace: number) {
   const w = v.w, [vx, vz] = v.land.village; for (const L of v.blaze) {
     if (L.out) continue; L.t++; const x = Math.round(L.x), z = Math.round(L.z), g = w.ground(x, z);
-    if (L.t % 9 === 0) { const X = clamp(x + irnd(7) - 3, 2, W - 3), Z = clamp(z + irnd(7) - 3, 2, D - 3), G = w.ground(X, Z), c = w.get(X, G, Z); if (DRY.has(c) && !w.get(X, G + 1, Z)) { w.set(X, G + 1, Z, M.FIRE, 40 + irnd(40)); if (c === M.TURF && Math.random() < 0.5 && !v.owned(at(X, G, Z))) w.put(at(X, G, Z), M.DIRT); } }
+    if (L.t % 9 === 0) { const X = clamp(x + irnd(7) - 3, 2, W - 3), Z = clamp(z + irnd(7) - 3, 2, D - 3), G = w.ground(X, Z), c = w.get(X, G, Z); if (burns(v, X, Z, G) && !w.get(X, G + 1, Z)) { w.set(X, G + 1, Z, M.FIRE, 40 + irnd(40)); if (c === M.TURF && Math.random() < 0.5 && !v.owned(at(X, G, Z))) w.put(at(X, G, Z), M.DIRT); } }
     if (L.t % 10 === 0 && wetAt(v, x, z, g)) { L.out = v.tick; v.cue("steam", x, g + 2, z); v.cue("steam", x, g + 3, z); v.note("doused", x, g, z); continue; }
     /* a cloud of rain puts out more than it stands on; a ditch or a wall two wide is as far as it gets */
-    if (L.t % pace) continue; const a = Math.atan2(vz - L.z, vx - L.x) + Math.sin(L.t * 0.01 + L.a * 9) * 0.5, dx = Math.cos(a), dz = Math.sin(a), nx = L.x + dx, nz = L.z + dz; let stop = 0;
-    for (const q of [1, 2]) { const X = Math.round(L.x + dx * q), Z = Math.round(L.z + dz * q), G = w.ground(X, Z), c = w.get(X, G, Z); if (!DRY.has(c) || G < g - 2 || G > g + 5 || LIQUID[w.get(X, G + 1, Z)]) stop++; }
+    if (L.t % pace) continue; /* (from close by, it goes for the nearest roof) */
+    let tx = vx, tz = vz, near = 24; for (const s of v.sites) if (s.beds && s.once) { const d = Math.hypot(s.x + s.w / 2 - L.x, s.z + s.d / 2 - L.z); if (d < near) { near = d; tx = s.x + s.w / 2; tz = s.z + s.d / 2; } }
+    const a = Math.atan2(tz - L.z, tx - L.x) + Math.sin(L.t * 0.01 + L.a * 9) * 0.5, dx = Math.cos(a), dz = Math.sin(a), nx = L.x + dx, nz = L.z + dz; let stop = 0;
+    for (const q of [1, 2]) { const X = Math.round(L.x + dx * q), Z = Math.round(L.z + dz * q), G = w.ground(X, Z); if (!burns(v, X, Z, G) || G < g - 2 || G > g + 5 || LIQUID[w.get(X, G + 1, Z)]) stop++; }
     if (stop > 1) { L.out = v.tick; v.note("doused", x, g, z, 1, undefined, "ditch"); continue; }
     L.x = nx; L.z = nz; const s = v.siteAt(Math.round(nx + dx * 2), Math.round(nz + dz * 2), 1);
     if (s && s.kind !== "hearth" && s.kind !== "farm" && s.once) { L.hit = true; L.out = v.tick; let n = 0; for (let k = 0; k < 400 && n < 7; k++) { const i = s.cells[irnd(s.cells.length)], c = w.m[i]; if ((c === M.THATCH || c === M.PLANK) && Math.hypot(xOf(i) - nx, zOf(i) - nz) < 7 && !w.m[i + YS]) { w.put(i + YS, M.FIRE, 60); n++; } } }

@@ -5,7 +5,7 @@ import type { ToolId } from "./wishes.ts";
 import type { IdeaId } from "./ideas.ts";
 import { FLOOR, LIQUID, M } from "../sim/mats.ts";
 import { W, D } from "../sim/world.ts";
-import { DRY } from "./extras.ts";
+import { burns } from "./extras.ts";
 
 export interface Help { icon: string; text: string; ok: boolean; /* what to press to see to it */ go?: "works" | "people" | ToolId; /* somebody has to think of it first */ idea?: IdeaId; }
 export const COMING: { name: string; icon: string; say: string }[] = [
@@ -14,11 +14,11 @@ export const COMING: { name: string; icon: string; say: string }[] = [
   { name: "A grass fire", icon: "match", say: "Somebody up there has been careless with a pipe." }, { name: "Ghosts", icon: "star", say: "The lake has gone very quiet. They come after dark." },
   { name: "A hard frost", icon: "flake", say: "It will be a wind that blows campfires out." }, { name: "Heavy snow", icon: "snow", say: "The sky is the colour of a wet sheep." }, { name: "Snowballs", icon: "snow", say: "There is somebody up on the hill, and they are giggling." },
 ];
-const made = (m: number) => m === M.PLANK || m === M.BRICK || m === M.GLASS || m === M.ICE || m === M.STONE || m === M.SAND || m === M.RUBBLE || m === M.DIRT || m === M.SNOW;
+const made = (m: number) => m === M.PLANK || m === M.BRICK || m === M.GLASS || m === M.ICE || m === M.STONE || m === M.SAND || m === M.RUBBLE || m === M.DIRT;
 const leafy = (m: number) => m === M.LEAF || m === M.PINE || m === M.BLOSSOM || m === M.WOOD || m === M.BERRY;
 /* is there something here that was not here to begin with: a wall two up, or a ditch two down? */
 function altered(v: Valley, x: number, z: number) {
-  if (x < 1 || z < 1 || x > W - 2 || z > D - 2 || v.siteAt(x, z, 1)) return false; const g = v.w.ground(x, z), i = z * W + x, was = v.wasY[i], m = v.w.get(x, g, z);
+  if (x < 1 || z < 1 || x > W - 2 || z > D - 2 || v.siteAt(x, z, 1)) return false; let g = v.w.ground(x, z); /* (snow is not a wall. it only looks like one) */ while (g > 1 && v.w.get(x, g, z) === M.SNOW) g--; const i = z * W + x, was = v.wasY[i], m = v.w.get(x, g, z);
   if (leafy(v.wasM[i])) return m === M.BRICK || m === M.PLANK && !!FLOOR[v.w.get(x, g - 1, z)]; return g >= was + 2 && made(m) || g <= was - 2;
 }
 export interface Line { n: number; of: number; need: number; gaps: [number, number, number][]; }
@@ -33,7 +33,7 @@ export function round(v: Valley, a: number, half: number, of: number, near: numb
   const [vx, vz] = v.land.village, gaps: Line["gaps"] = []; let n = 0;
   for (let k = 0; k < of; k++) {
     const b = a + (k / (of - 1) - 0.5) * 2 * half, c = Math.cos(b), s = Math.sin(b); let ok = false, run = 0;
-    for (let r = near; r < far && !ok; r++) { const x = Math.round(vx + c * r), z = Math.round(vz + s * r); if (x < 2 || z < 2 || x > W - 3 || z > D - 3) break; if (dry) { const g = v.w.ground(x, z); if (v.siteAt(x, z)) { run = 0; continue; } run = !DRY.has(v.w.get(x, g, z)) && !leafy(v.w.get(x, g, z)) || LIQUID[v.w.get(x, g + 1, z)] || !leafy(v.wasM[z * W + x]) && g <= v.wasY[z * W + x] - 3 ? run + 1 : 0; ok = run >= 2; } else ok = altered(v, x, z); }
+    for (let r = near; r < far && !ok; r++) { const x = Math.round(vx + c * r), z = Math.round(vz + s * r); if (x < 2 || z < 2 || x > W - 3 || z > D - 3) break; if (dry) { const g = v.w.ground(x, z); if (v.siteAt(x, z)) { run = 0; continue; } run = !burns(v, x, z, g) && !leafy(v.w.get(x, g, z)) || LIQUID[v.w.get(x, g + 1, z)] || !leafy(v.wasM[z * W + x]) && g <= v.wasY[z * W + x] - 3 ? run + 1 : 0; ok = run >= 2; } else ok = altered(v, x, z); }
     if (ok) n++; else { const x = Math.round(vx + c * posts), z = Math.round(vz + s * posts); if (v.w.inside(x, 1, z)) gaps.push([x + 0.5, v.w.ground(x, z) + 1, z + 0.5]); }
   }
   return { n, of, need: Math.ceil(of * 0.66), gaps };

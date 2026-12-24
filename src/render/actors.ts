@@ -176,10 +176,10 @@ export class Actors {
   }
   /* a storm is somebody, and it is in a bad mood */
   private storm(b: Boxes, c: Cloud, ex: number, ey: number, ez: number, t: number, id: number, light: LightBox) {
-    const n = Math.min(1, c.t / 40), r = (c.wee ? 8.5 : 13) * n, q = clamp((c.y - this.look.y) / Math.max(1, ey - this.look.y), 0, 1), off = Math.hypot(lerp(this.look.x, ex, q) - c.x, lerp(this.look.z, ez, q) - c.z), al = clamp(0.9 + (off - r * 0.8) / r, 0.9, 1);
+    const n = Math.min(1, c.t / 40), r = (c.wee ? 8.5 : 13) * n, q = clamp((c.y - this.look.y) / Math.max(1, ey - this.look.y), 0, 1), off = Math.hypot(lerp(this.look.x, ex, q) - c.x, lerp(this.look.z, ez, q) - c.z), close = Math.hypot(ex - c.x, ey - c.y, ez - c.z), /* (and when it is right in front of your nose, it lets you see past it) */ al = Math.min(clamp(0.9 + (off - r * 0.8) / r, 0.9, 1), clamp((close - r * 1.5) / (r * 1.8), 0.12, 1));
     this.cloud(al < 1 ? this.veil! : b, c.x, c.y, c.z, r, 1.16, t, id, al);
     const yaw = Math.atan2(ex - c.x, ez - c.z), k = c.wee ? 0.62 : 1, dist = Math.hypot(ex - c.x, ez - c.z), up = clamp(Math.atan2(ey - c.y - 4, dist), 0, 1.1), R = r * 0.86, x = c.x + Math.sin(yaw) * R * Math.cos(up), z = c.z + Math.cos(yaw) * R * Math.cos(up) * 0.86, y = c.y + 3.4 * k + Math.sin(up) * r * 0.42 + Math.sin(t * 1.7) * 0.4, e = frame(x, y, z, yaw, Math.sin(t * 1.3) * 0.05 + (c.held ? Math.sin(t * 22) * 0.05 : 0), k * 1.5 * n, 0), Y = [1, 0.86, 0.25], O = [0.07, 0.05, 0.12], P = (a: number, h: number, d: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, g = 1, rz = 0) => b.part(e, a, h, d, sx, sy, sz, col, g, -up * 0.7, 0, 0, rz, a);
-    const shut = Math.sin(t * 0.9 + id) > 0.98;
+    if (al < 0.6) return; const shut = Math.sin(t * 0.9 + id) > 0.98;
     for (const s of [-1, 1]) { P(s * 2.1, 0.6, 0, 2.3, c.held ? 2.5 : shut ? 0.3 : 1.7, 0.7, Y, 3.2); if (!shut) P(s * 1.75, 0.5, 0.42, 0.8, 0.9, 0.3, O, 1); P(s * 2.1, c.held ? 2.9 : 1.75, 0.3, 3, 0.75, 0.9, O, 1, s * (c.held ? -0.3 : 0.42)); }
     if (c.held) P(0, -2, 0.1, 1.7, 1.8, 0.6, O, 1); else { P(0, -1.7, 0.1, 2.6, 0.55, 0.6, O, 1); for (const s of [-1, 1]) P(s * 1.6, -2.1, 0.1, 0.8, 0.8, 0.6, O, 1); }
     light.add(clamp(c.x, 0, W - 1), clamp(c.y - 5, 0, H - 1), clamp(c.z, 0, D - 1), 0.35, 0.35, 0.7);

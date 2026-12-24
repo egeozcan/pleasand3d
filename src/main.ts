@@ -6,6 +6,7 @@ import { Wishes } from "./game/wishes.ts";
 import { Hand } from "./ui/hand.ts";
 import { UI, type Settings } from "./ui/ui.ts";
 import { ambience, level, play, sleepAudio, vol, wake } from "./ui/audio.ts";
+import { paint } from "./sim/looks.ts";
 import { hasSave, load, save } from "./save.ts";
 import { clamp, smooth } from "./sim/util.ts";
 import { M, tiled } from "./sim/mats.ts";
@@ -26,8 +27,10 @@ let auto: Quality = soft ? "low" : small ? "medium" : "high";
 const actors = new Actors(), hand = new Hand(engine.cam, canvas, actors);
 let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0, starsAt = 0, troubled = false;
 
+let painted = 0;
 function use(nv: Valley, nw: Wishes) {
   v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; hand.forget(); v.w.dirty.fill(1);
+  if (v.look !== painted) { painted = v.look; paint(v.look); engine.vox.paint(); engine.outside(v.look); }
   engine.light.scanAll(v.w); for (let k = 0; k < 40; k++) engine.light.spread();
 }
 const host = {
@@ -37,17 +40,17 @@ const host = {
     vol.sfx = settings.sfx; vol.music = settings.music; level(); const w = settings.quality === "auto" ? auto : (settings.quality as Quality); if (engine.quality !== w || settings.quality !== "auto") engine.scale = 1; if (soft && settings.quality === "auto") engine.scale = 0.62; if (engine.quality !== w) engine.setQuality(w);
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
   },
-  async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry") {
+  async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look = 0) {
     wake(); play("tool"); if (kind === "retry") { const s = await load("before"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } kind = "new"; }
     if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
-    use(new Valley((Math.random() * 1e6) | 0), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
+    use(new Valley((Math.random() * 1e6) | 0, false, look), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
   },
   async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
 };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
 function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = clock; lead = 0; ui.show(true); }
 
-{ const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0)); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
+{ const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0), false, +(q.get("look") ?? 0) % 4); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
 const ui = new UI(host, hud, engine.cam); ui.title(); host.applySettings();
 for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => wake(), { capture: true });
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing && !wishes.lost) save(v, wishes, view()); sleepAudio(); } else wake(); });

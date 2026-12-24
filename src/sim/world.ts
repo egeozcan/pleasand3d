@@ -220,7 +220,7 @@ export class World {
   explode(x: number, y: number, z: number, r: number, hot = 0.25) {
     const R = Math.ceil(r), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
     const budget = Math.min(900, MAXBITS - this.nb - 200);
-    const vol = 4.2 * r * r * r, share = Math.min(0.55, budget / vol);
+    const vol = 4.2 * r * r * r, /* (a big bang makes dust, and not a field full of bricks) */ share = Math.min(r > 9 ? 0.16 : r > 5 ? 0.3 : 0.5, budget / vol);
     for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d > r) continue;
@@ -617,7 +617,7 @@ export class World {
     const near = this.trees.some(t => !t.dead && Math.abs(t.x - x) + Math.abs(t.z - z) < 7);
     if (!near && this.sky(x, y, z) && x > 3 && z > 3 && x < W - 4 && z < D - 4) {
       if (b === M.SAND) this.put(i - YS, M.DIRT);
-      this.plantTree(x, y, z, irnd(3));
+      this.plantTree(x, y, z, this.wood ? this.wood[irnd(this.wood.length)] : irnd(3));
       return;
     }
     this.emit("nogrow", i, near ? 1 : this.sky(x, y, z) ? 3 : 2);
@@ -627,13 +627,15 @@ export class World {
     this.emit("bloom", i);
   }
 
-  /* a tree that grows, a few voxels at a time. kind 0: broad, 1: pine, 2: blossom */
+  /* a tree that grows, a few voxels at a time. kind 0: broad, 1: pine, 2: blossom, 3: palm */
+  /* what comes up here, from a seed */
+  wood: number[] | null = null;
   growing: { t: Tree; list: number[]; k: number }[] = [];
   plantTree(x: number, y: number, z: number, kind: number, grown = false, size = 1) {
     const list: number[] = [], add = (X: number, Y: number, Z: number, mat: number) => {
       if (this.inside(X, Y, Z)) list.push(at(X, Y, Z) * 256 + mat);
     };
-    const h = kind === 1 ? Math.round((13 + irnd(6)) * size) : Math.round((7 + irnd(4)) * size);
+    const h = kind === 3 ? Math.round((9 + irnd(5)) * size) : kind === 1 ? Math.round((13 + irnd(6)) * size) : Math.round((7 + irnd(4)) * size);
     if (kind === 1) {
       for (let k = 0; k < h - 2; k++) add(x, y + k, z, M.WOOD);
       for (let k = 3; k <= h; k++) {
@@ -641,6 +643,10 @@ export class World {
         for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++)
           if (Math.hypot(dx, dz) <= r + (Math.random() - 0.5) * 0.5 && (dx || dz || k >= h - 2)) add(x + dx, y + k, z + dz, M.PINE);
       }
+    } else if (kind === 3) {
+      /* it leans, because of the view */
+      const a = Math.random() * 6.283, b = 1.5 + Math.random() * 2.5, X = x + Math.round(Math.cos(a) * b), Z = z + Math.round(Math.sin(a) * b); let px = x, pz = z; for (let k = 0; k < h; k++) { const u = (k / h) ** 1.6, qx = x + Math.round(Math.cos(a) * b * u), qz = z + Math.round(Math.sin(a) * b * u); if (qx !== px && qz !== pz) add(qx, y + k, pz, M.WOOD); if (qx !== px || qz !== pz) add(qx, y + k - 1, qz, M.WOOD); add(qx, y + k, qz, M.WOOD); px = qx; pz = qz; }
+      add(X, y + h, Z, M.LEAF); for (let q = 0; q < 8; q++) { const c = (q / 8) * 6.283 + 0.2, L = 5 + (q & 1); for (let k = 0.5; k <= L; k += 0.5) { const Y = y + h + (k < 2 ? 1 : k < 3.6 ? 0 : k < 5 ? -1 : -2), P = Math.round(X + Math.cos(c) * k), Q = Math.round(Z + Math.sin(c) * k); add(P, Y, Q, M.LEAF); if (k < 4 && k > 1) add(P + (Math.abs(Math.cos(c)) > 0.7 ? 0 : 1), Y, Q + (Math.abs(Math.cos(c)) > 0.7 ? 1 : 0), M.LEAF); } }
     } else {
       const leaf = kind === 2 ? M.BLOSSOM : M.LEAF;
       const lx = (Math.random() - 0.5) * 2, lz = (Math.random() - 0.5) * 2;

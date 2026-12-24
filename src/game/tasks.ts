@@ -4,7 +4,7 @@ import type { Valley, Folk, Site } from "./valley.ts";
 import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
 import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
-import { clamp, irnd, pick, rnd } from "../sim/util.ts";
+import { clamp, irnd, pick, rnd, TAU } from "../sim/util.ts";
 const TPS = 30;
 import type { Trade } from "./trades.ts";
 import { picnicSpot } from "./extras.ts";
@@ -56,6 +56,7 @@ export function think(v: Valley, f: Folk): Task {
   if (f.job === "flee") return flee(v, f);
   if (f.burning) return douse(v, f);
   if (v.nav.stand(X, Y, Z) === 3 || (LIQUID[w.get(X, Y, Z)] && !v.nav.stand(X, Y, Z))) return ashore(v, f);
+  if (f.stuck > 0 && under(v, X, Y, Z)) return crawl(v, f);
   if (f.stuck > 0 && (f.stuck > 3 || pit(v, X, Y, Z))) return leap(v, f);
   /* a snowdrift in a treetop is no place to stand */
   for (let y = Y - 1; y > Y - 5; y--) { const c = w.get(X, y, Z); if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) { for (let k = y + 1; k < Y; k++) for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (w.get(X + p, k, Z + q) === M.SNOW) w.set(X + p, k, Z + q, M.EMPTY); return leap(v, f); } if (c !== M.SNOW) break; }
@@ -220,6 +221,12 @@ function* climb(v: Valley, f: Folk): Task {
       f.anim = "chop"; f.act = 1; yield 22; v.w.put(at(X, Y, Z), M.DIRT); f.x = X + 0.5; f.z = Z + 0.5; f.y = Y + 1; v.cue("thud", f.x, f.y, f.z, 0.3); yield 8;
     }
   } finally { f.anim = "stand"; }
+}
+/* somebody has gone and built on top of them. out between the floorboards, then */
+const under = (v: Valley, X: number, Y: number, Z: number) => { const s = v.siteAt(X, Z, 3); return !!s && Y < s.y - 1 && v.nav.roam(X, Y, Z, 130) < 130; };
+function* crawl(v: Valley, f: Folk): Task {
+  f.job = "climb"; f.doing = "crawling out from under a building"; f.hole = v.tick; f.stuck = 0; f.anim = "chop"; f.act = 1; v.say(f, "hole", true); yield 90; const s = v.siteAt(Math.floor(f.x), Math.floor(f.z), 3); f.anim = "stand"; if (!s) return;
+  for (let r = 1; r < 9; r++) for (let k = 0; k < 24; k++) { const a = (k / 24) * TAU, x = Math.round(s.x + s.w / 2 + Math.cos(a) * (s.w / 2 + r)), z = Math.round(s.z + s.d / 2 + Math.sin(a) * (s.d / 2 + r)), y = v.nav.surface(x, z); if (y < 0 || v.siteAt(x, z) || v.nav.stand(x, y, z) !== 1 || v.nav.roam(x, y, z, 130) < 130) continue; v.cue("thud", f.x, f.y, f.z, 0.5); f.x = f.ox = x + 0.5; f.z = f.oz = z + 0.5; f.y = f.oy = y; f.hole = 0; v.cue("thud", f.x, y, f.z, 0.5); v.say(f, "phew", true); yield 20; return; }
 }
 /* up on a roof, or on top of a rock, with no way down but the quick one */
 function* leap(v: Valley, f: Folk): Task {

@@ -164,11 +164,18 @@ export class Hand {
     let best = 1, out: Prey | null = null; const p = V();
     const test = (b: Body, kind: Prey["kind"], h: number, w: number) => {
       p.set(b.x, b.y + h, b.z).sub(o); const t = p.dot(d); if (t < 2 || t > far + 9) return;
-      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.038) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
+      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.038) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : "goose" in b && b.goose ? 1.8 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
     };
     for (const f of this.v.folk) if (!f.dead && !(f.inside && f.anim === "sleep")) test(f, "folk", 2.5, 1.5);
     for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 1.8, 2);
     return out;
+  }
+
+  /* a near miss: somebody was only just not under the pointer. then the ground stays where it is, and the hand goes on feeling for them until the button is let go */
+  private fishing = false;
+  private close() {
+    if (this.touch) return false; const r = this.el.getBoundingClientRect(), p = V(), test = (b: Body, h: number, lim: number) => { p.set(b.x, b.y + h, b.z).project(this.cam); return p.z < 1 && Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my) < lim; };
+    return this.v.ducks.some(d => !d.dead && test(d, 1.2, d.goose ? 120 : 34)) || this.v.folk.some(f => !f.dead && !f.inside && test(f, 2.5, f.id === this.wanted ? 70 : 38));
   }
 
   /* ---- pressing, holding, letting go ---- */
@@ -182,6 +189,7 @@ export class Hand {
       if (this.prey) { this.grab(this.prey); return; }
       if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
+      if (this.close()) { this.fishing = true; return; }
       this.panning = true; return;
     }
     if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; this.bent = false; }
@@ -271,13 +279,13 @@ export class Hand {
       this.scoop = []; play("whoosh");
     }
     /* pressed and let go again without going anywhere, however slowly: that is a click */
-    if (this.pressSite && this.down && !quiet && this.panning && Math.hypot(this.mx - this.px, this.my - this.py) < 7 && this.upT - this.downT < 1200) this.onSite(this.pressSite);
+    if (this.pressSite && this.down && !quiet && (this.panning || this.fishing) && Math.hypot(this.mx - this.px, this.my - this.py) < 7 && this.upT - this.downT < 1200) this.onSite(this.pressSite);
     if (this.down && !quiet && this.tool === "hand" && this.upT - this.downT < 300) {
       const t = performance.now(); if (this.prey?.kind === "folk") { if (t - this.lastTap < 450) this.follow = this.prey.b.id; else this.tapped = this.prey.b as Folk; } this.lastTap = t;
     }
     if (this.rect && this.down && !quiet && TOOL[this.tool].how === "paint") this.raiseUp(TOOL[this.tool].mat!); this.rect = null;
     if (this.stroke_.length) { this.undone.push(this.stroke_); if (this.undone.length > 24) this.undone.shift(); this.stroke_ = []; }
-    this.down = false; this.panning = false; this.last = null; this.strokeFrom = null; if (this.touch) { this.inside = false; this.reach = 0; }
+    this.down = false; this.panning = this.fishing = false; this.last = null; this.strokeFrom = null; if (this.touch) { this.inside = false; this.reach = 0; }
   }
   sfx(k: string, b: { x: number; y: number; z: number }, n = 1) { const p = V().set(b.x, b.y, b.z).project(this.cam), d = Math.hypot(b.x - this.cam.position.x, b.y - this.cam.position.y, b.z - this.cam.position.z); play(k, n, p.z < 1 ? p.x * 0.7 : 0, clamp(1.35 - d / 190, 0.12, 1)); }
 
@@ -311,6 +319,7 @@ export class Hand {
     if (this.cool > 0) this.cool--;
     if (this.wishes.spent) { this.wishes.spent = false; this.forget(); }
     /* a swipe across the sky will do as well as a click */
+    if (this.fishing && this.down && !this.held && this.prey) { this.fishing = false; this.pressSite = null; this.grab(this.prey); }
     if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s) { this.panning = false; this.swat(s); } }
     if (this.cloud) {
       const { o, d } = this.ray(), c = this.cloud, t = (c.y - o.y) / d.y; if (!this.v.clouds.includes(c)) { this.cloud = null; return; }
@@ -545,7 +554,10 @@ export class Hand {
   /* going round something by itself, so many radians a second; and how high the lift is */
   orbit = 0; get high() { return this.lift; }
   private ghost(b: Boxes, t: number) {
-    const f = this.spot; if (!f) return; const w = this.v.w, p = f.plan, ok = f.ok, k = 0.86 + Math.sin(t * 5) * 0.08;
+    const f = this.spot; if (!f) return; const w = this.v.w, H0 = this.hit;
+    /* a trail of crumbs, when it is not where the pointer is */
+    if (H0 && f.ok) { const X = f.x + f.w / 2, Z = f.z + f.d / 2, L = Math.hypot(X - H0.px, Z - H0.pz); if (L > 5) for (let q = 1; q < L - 2; q += 1.6) { const x = H0.px + ((X - H0.px) * q) / L, z = H0.pz + ((Z - H0.pz) * q) / L; b.box(x, w.ground(clamp(x | 0, 0, W - 1), clamp(z | 0, 0, D - 1)) + 1.6 + Math.sin(t * 6 - q * 0.8) * 0.3, z, 0.55, 0.3, 0.55, 0.5, 1.4, 0.6, 1.8); } }
+    const p = f.plan, ok = f.ok, k = 0.86 + Math.sin(t * 5) * 0.08;
     for (const c of p.cells) {
       const [a, q] = turnPlan(p, f.rot, c[0], c[2]), X = f.x + a + 0.5, Z = f.z + q + 0.5; if (c[3] === M.EMPTY) continue; if (((c[0] + c[1] + c[2]) & 1) && c[1] > 0) continue; const col = rgb(DEF[c[3]].cols[0]);
       if (ok) b.box(X, f.y + c[1] + 0.5, Z, 0.9, 0.9, 0.9, col[0] * 0.6 + 0.12, col[1] * 0.6 + 0.42, col[2] * 0.6 + 0.3, k); else b.box(X, f.y + c[1] + 0.5, Z, 0.9, 0.9, 0.9, col[0] * 0.3 + 0.75, col[1] * 0.3 + 0.06, col[2] * 0.3 + 0.05, k);

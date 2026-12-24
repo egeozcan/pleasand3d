@@ -331,16 +331,17 @@ export class Voxels {
   private frustum = new THREE.Frustum(); private box = new THREE.Box3();
   origins: THREE.Vector3[] = [];
 
+  paint: () => void;
   constructor(shared: Uniforms) {
     this.quad.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
     this.quad.setIndex([0, 1, 2, 2, 1, 3]);
     /* the palette: four shades of each thing, then its glow. in linear light */
-    const pal = new Float32Array(8 * NMAT * 4), c = new THREE.Color();
+    const pal = new Float32Array(8 * NMAT * 4), c = new THREE.Color(); this.paint = () => {
     for (let m = 0; m < NMAT; m++) {
       for (let k = 0; k < 4; k++) { c.set(DEF[m].cols[k % DEF[m].cols.length]); pal.set([c.r, c.g, c.b, 1], (m * 8 + k) * 4); }
       const g = DEF[m].glow; if (g) pal.set([g[0], g[1], g[2], 1], (m * 8 + 4) * 4);
-    }
-    const tex = new THREE.DataTexture(pal, 8, NMAT, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
+    } }; this.paint();
+    const tex = new THREE.DataTexture(pal, 8, NMAT, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true; { const p = this.paint; this.paint = () => { p(); tex.needsUpdate = true; }; }
     const mk = (vs: string, fs: string, extra: Uniforms = {}) => new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: "precision highp float;\nin vec3 position;\n" + vs, fragmentShader: fs,
       uniforms: { ...shared, uPal: { value: tex }, ...extra }, side: THREE.DoubleSide,

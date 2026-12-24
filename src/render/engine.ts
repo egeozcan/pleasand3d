@@ -1,4 +1,5 @@
 /* the picture: shadows, the valley, everything made of boxes, then what you can see through, then the glow and the grade. */
+import { LOOKS } from "../sim/looks.ts";
 import * as THREE from "three";
 import { COMMON, SKY } from "./glsl.ts";
 import { Voxels, type Uniforms } from "./voxels.ts";
@@ -135,10 +136,10 @@ export class Engine {
     (this.u.uRes.value as THREE.Vector2).set(pw, ph);
   }
   /* the forest outside the valley, standing in the mist */
-  private outside() {
-    const r = mulberry(99), b = this.far; b.begin();
+  outside(look = 0) {
+    const r = mulberry(99 + look), b = this.far, [G, E, K, P] = LOOKS[look].far; b.begin();
     const pine = (x: number, y: number, z: number, s: number) => {
-      const t = 0.75 + r() * 0.4, c = [0.045 * t, 0.13 * t, 0.12 * t];
+      const t = 0.75 + r() * 0.4, c = [P[0] * t, P[1] * t, P[2] * t];
       b.box(x, y + s * 0.15, z, s * 0.14, s * 0.4, s * 0.14, 0.09, 0.05, 0.05);
       for (let k = 0; k < 5; k++) { const w = s * (0.52 - k * 0.098); b.box(x, y + s * (0.3 + k * 0.17), z, w, s * 0.17, w, c[0] * (1 + k * 0.16), c[1] * (1 + k * 0.16), c[2] * (1 + k * 0.1)); }
     };
@@ -148,15 +149,15 @@ export class Engine {
       const n0 = d < 270 ? 5 : 3, cw = (R * 1.25) / n0, ox = (r() - 0.5) * 1.2, oz = (r() - 0.5) * 1.2, hs: number[][] = [];
       for (let q = 0; q < n0; q++) for (let p = 0; p < n0; p++) {
         const u = p - (n0 - 1) / 2, w = q - (n0 - 1) / 2, e = Math.hypot(u, w); if (e > n0 * 0.56) continue; const y = Math.round(top + 2.5 - Math.pow(Math.hypot(u - ox, w - oz), 1.7) * (n0 > 3 ? 1.5 : 3) + r() * 2.4), X = x + u * cw, Z = z + w * cw, t = 0.88 + r() * 0.24, deep = 13 + r() * 9; hs.push([X, y, Z]);
-        b.box(X, y - 0.7, Z, cw, 1.4, cw, 0.1 * t, 0.225 * t, 0.085 * t); b.box(X, y - 2.4, Z, cw * 0.98, 2.2, cw * 0.98, 0.19 * t, 0.115 * t, 0.085 * t); b.box(X, y - 3.4 - deep / 2, Z, cw * 0.96, deep, cw * 0.96, 0.2 * t, 0.165 * t, 0.25 * t); b.box(X, y - 21 - deep / 2, Z, cw * 0.84, 36 - deep, cw * 0.84, 0.15 * t, 0.125 * t, 0.2 * t);
+        b.box(X, y - 0.7, Z, cw, 1.4, cw, G[0] * t, G[1] * t, G[2] * t); b.box(X, y - 2.4, Z, cw * 0.98, 2.2, cw * 0.98, E[0] * t, E[1] * t, E[2] * t); b.box(X, y - 3.4 - deep / 2, Z, cw * 0.96, deep, cw * 0.96, K[0] * t, K[1] * t, K[2] * t); b.box(X, y - 21 - deep / 2, Z, cw * 0.84, 36 - deep, cw * 0.84, K[0] * 0.75 * t, K[1] * 0.75 * t, K[2] * 0.8 * t);
       }
-      const n = 7 + r() * 9; for (let q = 0; q < n; q++) { const c = hs[Math.floor(r() * hs.length)]; pine(c[0] + (r() - 0.5) * cw * 0.7, c[1], c[2] + (r() - 0.5) * cw * 0.7, 9 + r() * 10); }
+      const n = look === 1 ? r() * 3 : 7 + r() * 9; for (let q = 0; q < n; q++) { const c = hs[Math.floor(r() * hs.length)]; pine(c[0] + (r() - 0.5) * cw * 0.7, c[1], c[2] + (r() - 0.5) * cw * 0.7, 9 + r() * 10); }
     }
     /* neighbours: a few of the nearer hills have a house or two on them, with the light on. somebody else has a hand in the sky */
     const nb: [number, number, number][] = [[-62, 30, 0], [205, 118, 1], [96, -70, 2], [40, 224, 3], [232, -20, 4], [-88, 160, 5]];
     for (const [x, z, k] of nb) {
       const top = 4 + (k % 3) * 2; for (let q = 0; q < 7; q++) b.box(x + (r() - 0.5) * 5, top - 3 - q * 5, z + (r() - 0.5) * 5, 34 - q * 3, 6, 30 - q * 2.6, 0.2 - q * 0.02, 0.16 - q * 0.015, 0.2);
-      b.box(x, top + 0.4, z, 34, 1.4, 30, 0.13, 0.27, 0.08); b.box(x + 3, top + 1, z - 2, 24, 1, 20, 0.16, 0.32, 0.09);
+      b.box(x, top + 0.4, z, 34, 1.4, 30, G[0] * 1.2, G[1] * 1.2, G[2] * 1.1); b.box(x + 3, top + 1, z - 2, 24, 1, 20, G[0] * 1.45, G[1] * 1.4, G[2] * 1.2);
       for (let q = 0; q < 2 + (k % 2); q++) { const X = x - 8 + q * 9, Z = z + (r() - 0.5) * 12, Y = top + 1; b.box(X, Y + 3, Z, 6.4, 6, 6, 0.74, 0.66, 0.54); for (let j = 0; j < 4; j++) b.box(X, Y + 6.6 + j * 1.05, Z, 7.6, 1.1, 7.6 - j * 2.1, 0.62, 0.42 - (k % 3) * 0.12, 0.13); b.box(X - 0.4, Y + 3.2, Z + 3.05, 1.6, 1.6, 0.1, 1, 0.72, 0.3, 1.9); b.box(X + 3.25, Y + 3.2, Z, 0.1, 1.6, 1.6, 1, 0.72, 0.3, 1.9); b.box(X - 3.25, Y + 3.2, Z, 0.1, 1.6, 1.6, 1, 0.72, 0.3, 1.9); b.box(X, Y + 3.2, Z - 3.05, 1.6, 1.6, 0.1, 1, 0.72, 0.3, 1.9); b.box(X + 2, Y + 10, Z, 1.2, 4, 1.2, 0.4, 0.34, 0.42); }
       if (k === 2) { /* and one of them has a castle, of course */ for (const [a, c] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) { b.box(x + a, top + 9, z + c, 5, 18, 5, 0.42, 0.38, 0.48); b.box(x + a, top + 18.6, z + c, 6, 1.6, 6, 0.36, 0.32, 0.42); for (let j = 0; j < 5; j++) b.box(x + a, top + 20 + j * 1.6, z + c, 5.4 - j * 1.1, 1.7, 5.4 - j * 1.1, 0.5, 0.12, 0.14); } b.box(x, top + 5, z, 17, 10, 17, 0.38, 0.34, 0.44); b.box(x, top + 10, z, 8, 22, 8, 0.44, 0.4, 0.5); for (let j = 0; j < 6; j++) b.box(x, top + 22 + j * 1.8, z, 9 - j * 1.5, 1.9, 9 - j * 1.5, 0.5, 0.12, 0.14); }
       for (let q = 0; q < 7; q++) { const a = r() * 6.28; pine(x + Math.cos(a) * 14, top + 0.6, z + Math.sin(a) * 12, 9 + r() * 8); }
