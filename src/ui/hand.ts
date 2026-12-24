@@ -177,11 +177,12 @@ export class Hand {
     return null;
   }
   wanted = -1;
+  private near_: { p: Prey | null; c: Cloud | null; t: number; x: number; y: number } = { p: null, c: null, t: -1e9, x: 0, y: 0 };
   private pick(o: THREE.Vector3, d: THREE.Vector3, far: number): Prey | null {
     let best = 1, out: Prey | null = null; const p = V();
     const test = (b: Body, kind: Prey["kind"], h: number, w: number) => {
       p.set(b.x, b.y + h, b.z).sub(o); const t = p.dot(d); if (t < 2 || t > far + 9) return;
-      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.038) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : "goose" in b && b.goose ? 1.8 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
+      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.046) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : "goose" in b && b.goose ? 1.8 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
     };
     for (const f of this.v.folk) if (!f.dead && !(f.inside && f.anim === "sleep")) test(f, "folk", 2.5, 1.5);
     for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 2.2, 3.2);
@@ -203,6 +204,8 @@ export class Hand {
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
       this.flight = null; const star = this.starUnder(); if (star) { if (!this.late()) this.swat(star); return; } if (this.post()) return; const ball = this.ballUnder(); if (ball) { if (!this.late()) this.smash(ball); return; }
+      /* a moment too late still counts: whoever was under the hand just now is the one that was meant */
+      if (!this.prey && !this.overCloud && performance.now() - this.near_.t < 420 && Math.hypot(this.mx - this.near_.x, this.my - this.near_.y) < 40) { const n = this.near_; if (n.p && !(n.p.b as Folk).dead && n.p.b.mode === "ground" && !(n.p.b as Folk).inside) this.prey = n.p; else if (n.c && this.v.clouds.includes(n.c)) this.overCloud = n.c; }
       if (this.prey) { this.grab(this.prey); return; }
       if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
@@ -333,6 +336,7 @@ export class Hand {
     /* (a storm hangs over everybody's heads: take hold of that first) */
     if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s && (s.kind === "storm" || this.wanted < 0 || (this.prey.b as Folk).id !== this.wanted)) this.prey = null; }
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
+    if (this.tool === "hand" && !this.held && !this.cloud && (this.prey || this.overCloud)) this.near_ = { p: this.prey, c: this.overCloud, t: performance.now(), x: this.mx, y: this.my };
     if (this.tool === "hand" && !this.prey && !this.overCloud && !this.scoop.length) this.over_ = this.siteAt(this.hit, o, d);
   }
   /* what there is to be learnt from the last throw */ how = "";

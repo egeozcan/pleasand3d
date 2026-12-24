@@ -223,3 +223,9 @@ details summary { cursor: pointer; color: var(--gold); padding: 10px 0 6px; font
 @media (max-width: 900px) { #tools .tool.build { position: sticky; left: 0; z-index: 2; background-color: var(--panel); } }
 @media (max-width: 760px) { .wish.small.trouble:not(.done):not(.failed) .do[data-tool]:not(.held) { display: inline-flex !important; } }
 .one > div button.wanted { border-color: #a9d8ff; background: #2c4468; }
+
+/* the right-hand side says one thing at a time */
+#side .later { display: none !important; }
+#gift.shy, #askb.shy { padding: 4px 7px; } #gift.shy:not(:hover) > div, #askb.shy:not(:hover) > div { display: none; } #gift.shy .px { width: 30px; height: 30px; animation: none; } #askb.shy i .px { width: 30px; height: 30px; }
+#ahead.far > div:not(.when), #ahead.far [data-n] { display: none; } #ahead.far { opacity: .85; padding: 3px 8px; } #ahead.far .when { border: 0; padding: 0; }
+#news div:not(:nth-last-child(-n+2)) { display: none; }

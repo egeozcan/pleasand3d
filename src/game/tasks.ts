@@ -7,7 +7,7 @@ import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd, TAU } from "../sim/util.ts";
 const TPS = 30;
 import type { Trade } from "./trades.ts";
-import { picnicSpot } from "./extras.ts";
+import { picnicSpot, type Folly } from "./extras.ts";
 
 export type Task = Generator<number, void, void>;
 type Go = Generator<number, boolean, void>;
@@ -128,10 +128,10 @@ function* soak(v: Valley, f: Folk, b: Site): Task {
   f.doing = "in the bath"; f.anim = "sit"; v.say(f, "bath"); for (let k = 0; k < 8; k++) { yield 30; v.cue("steam", f.x, f.y + 2, f.z); f.joy = Math.min(100, f.joy + 5); f.cold = Math.max(0, f.cold - 20); } if (v.sad && Math.random() < 0.5) v.sad = Math.max(0, v.sad - 0.4);
 }
 /* the big hand built it, nobody knows what for, and it is a lovely spot */
-function* outing(v: Valley, f: Folk, F: { x: number; z: number; w: number; d: number; name: string; picnics: number }): Task {
+function* outing(v: Valley, f: Folk, F: Folly): Task {
   f.job = "outing"; f.doing = `off to ${F.name}`; const a = Math.random() * 6.28, r = Math.max(F.w, F.d) / 2 + 3, x = clamp(Math.round(F.x + F.w / 2 + Math.cos(a) * r), 3, W - 4), z = clamp(Math.round(F.z + F.d / 2 + Math.sin(a) * r), 3, D - 4), y = v.nav.surface(x, z);
   if (y < 0 || !(yield* go(v, f, x, y, z, 3, { max: 5000 }))) { yield 20; return; }
-  face(f, F.x + F.w / 2, F.z + F.d / 2); f.doing = `having a sit by ${F.name}`; f.anim = "sit"; v.say(f, "folly"); yield 150 + irnd(150); f.joy = Math.min(100, f.joy + 14); v.thought += 9; F.picnics++; v.note("picnic", f.x, f.y, f.z, 1, f);
+  face(f, F.x + F.w / 2, F.z + F.d / 2); f.doing = `having a sit by ${F.name}`; f.anim = "sit"; v.say(f, "folly"); yield 150 + irnd(150); f.joy = Math.min(100, f.joy + 14); v.thought += F.kind === "hall" ? 22 : 9; if (F.kind === "bridge") { v.stock.food += 2; v.say(f, "fish"); v.note("fish", f.x, f.y, f.z); } if (F.kind === "pool") { f.cold = 0; f.joy = 100; } F.picnics++; v.note("picnic", f.x, f.y, f.z, 1, f);
 }
 function* ponder(v: Valley, f: Folk): Task {
   f.job = "ponder"; f.doing = "thinking very hard"; const h = v.hearth(), a = f.id * 1.7;
@@ -194,8 +194,10 @@ function* flee(v: Valley, f: Folk): Task {
 function* ashore(v: Valley, f: Folk): Task {
   f.job = "swim"; f.doing = "swimming for the bank";
   const s = v.nearestShore(f.x, f.z);
-  if (s && (yield* go(v, f, s.at[0], s.at[1], s.at[2], 1, { partial: true, max: 9000 }))) { yield 20; return; }
-  f.anim = "swim"; yield 30;
+  const x0 = f.x, z0 = f.z; if (s && (yield* go(v, f, s.at[0], s.at[1], s.at[2], 1, { partial: true, max: 9000 })) && Math.hypot(f.x - x0, f.z - z0) > 1) { yield 20; return; }
+  /* under a bridge, or wedged against one: heads down, and straight on */
+  f.anim = "swim"; if (s) for (let k = 0; k < 240; k++) { const dx = s.at[0] + 0.5 - f.x, dz = s.at[2] + 0.5 - f.z, d = Math.hypot(dx, dz), X = Math.floor(f.x + dx / d * 0.6), Z = Math.floor(f.z + dz / d * 0.6); if (d < 1 || !LIQUID[v.w.get(X, Math.floor(f.y), Z)]) break; turnTo(f, Math.atan2(dx, dz)); f.x += dx / d * 0.07; f.z += dz / d * 0.07; f.moved = 0.07; f.gait += 0.18; yield 0; if (k > 20 && v.nav.stand(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z))) return; }
+  yield 30;
 }
 /* the door is under a snowdrift. there is nothing to do but knock */
 function* snowed(v: Valley, f: Folk): Task {

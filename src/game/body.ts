@@ -53,12 +53,15 @@ export function fly(w: World, b: Body): Land | null {
   return null;
 }
 /* keep whoever is standing on something, standing on it; false if there is nothing there any more */
+const FEET = [[0.42, 0], [-0.42, 0], [0, 0.42], [0, -0.42], [0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]];
 export function settle(w: World, b: Body): "ok" | "fall" | "buried" {
   const X = clamp(Math.floor(b.x), 0, W - 1), Z = clamp(Math.floor(b.z), 0, D - 1), Y = Math.floor(b.y + 0.35);
   if (Y >= H - 1) return "fall";
   const i = at(X, Math.max(0, Y), Z), m = w.m;
   if (FLOOR[m[i]]) { if (!FLOOR[m[i + YS]]) { b.y = Math.min(Y + 1, b.y + 0.5); return "ok"; } return "buried"; }
   if (FLOOR[m[i - YS]] || FLOOR[m[i - 2 * YS]] || LIQUID[m[i]] || LIQUID[m[i - YS]]) return "ok";
+  /* feet have a width: cutting the corner of a bridge is not walking off it */
+  for (const [p, q] of FEET) { const a = Math.floor(b.x + p), c = Math.floor(b.z + q); if (a < 0 || c < 0 || a >= W || c >= D) continue; const j = at(a, Math.max(1, Y), c); if (!FLOOR[m[j]] && FLOOR[m[j - YS]]) return "ok"; }
   return "fall";
 }
 export const hurtAt = (w: World, b: Body) => { for (let k = -1; k < b.tall; k++) { const c = w.get(Math.floor(b.x), Math.floor(b.y + 0.2) + k, Math.floor(b.z)); if (HURTS[c]) return c; } return 0; };

@@ -403,7 +403,7 @@ export class Valley {
     if (chill && LIQUID[w.get(x, y, z)]) chill += 3;
     if (byFire || !out || w.warmth >= 0 || w.near(x, y, z, 3, M.FIRE) || w.near(x, y, z, 2, M.LAMP)) f.cold = Math.max(0, f.cold - (byFire ? 7 : 3)); else f.cold = Math.min(100, f.cold + chill);
     if (f.cold > 60) { f.joy -= 0.5; if (Math.random() < 0.1) this.say(f, "cold"); }
-    if (f.cold >= 100) this.hurt(f, 1.4, "cold"); else if (f.hp < 100 && f.hunger < 90) f.hp = Math.min(100, f.hp + 1);
+    if (f.cold >= 100 && /* (nobody comes to harm on an errand for the big hand) */ !f.islander && f.job !== "cross") this.hurt(f, 1.4, "cold"); else if (f.hp < 100 && f.hunger < 90) f.hp = Math.min(100, f.hp + 1);
     if (f.dead) return;
     f.joy += ((this.sad ? 22 : 58) - f.joy) * 0.004 + (byFire ? 0.4 : 0);
     f.joy = clamp(f.joy, 0, 100);
@@ -939,7 +939,7 @@ export class Valley {
     /* somebody new, if there is a bed for them */
     this.arrive -= 75;
     if (this.arrive <= 0) {
-      this.arrive = TPS * (16 + irnd(12)) * (this.perks.has("word") ? 0.5 : 1);
+      this.arrive = TPS * (16 + irnd(12)) * (this.perks.has("word") ? 0.5 : 1) * (this.follies.some(q => q.kind === "thing") ? 0.67 : 1);
       if (this.folk.length < 3 || (!this.sad && this.beds > grown && this.tick > this.shun && this.folk.length < this.most && (this.folk.length < 6 ? this.stock.food + this.folk.length > 4 : this.stock.food >= this.folk.length * 0.4))) {
         const [vx, vz] = this.land.village, f = this.addFolk(vx + rnd(-12, 12), vz + rnd(-10, 12), 92); f.chute = 1; f.vy = -0.2; this.say(f, "spawn", true); this.tell(`${f.name} drops in to stay`, "good"); this.note("arrive", f.x, f.y, f.z, 1, f);
       }
