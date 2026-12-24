@@ -41,13 +41,19 @@ export function house(stone: boolean, look: number): Plan {
   p.fill(mid - 1, 3, 0, mid + 1, 4, 0, M.WINDOW);
   for (const x of [0, W - 1]) p.fill(x, 3, 3, x, 4, 5, M.WINDOW);
   /* the roof: along x, with a bit of an overhang */
-  const top = (z: number) => T + 1 + Math.min(z + 1, D - z);
+  /* (and which way round: along the front, gable to the street, sloping on all four sides, or twice as steep, like something out of a book) */
+  const way = look === 0 || look === 1 || look === 2 || look === 4 ? (hue + look) % 4 : 0, top = (z: number) => T + 1 + Math.min(z + 1, D - z);
+  if (way) {
+    const H = (x: number, z: number) => { const a = Math.min(x + 1, W - x), b = Math.min(z + 1, D - z); return T + 1 + (way === 1 ? a : way === 2 ? Math.min(a, b) : b < 1 ? b : Math.min(b * 2 - 1, 8)); };
+    for (let z = -1; z <= D; z++) for (let x = -1; x <= W; x++) { const y = H(x, z), rim = way === 1 ? z === -1 || z === D : way === 3 && (x === -1 || x === W); p.put(x, y, z, roof); for (let k = 1; k <= (way === 3 ? 2 : 1); k++) if (y - k > T || x < 0 || z < 0 || x >= W || z >= D) if (y - k >= T) p.put(x, y - k, z, rim ? (stone ? slab : M.PLANK) : roof); }
+    if (way !== 2) for (const e of way === 1 ? [0, D - 1] : [0, W - 1]) for (let k = 0; k < (way === 1 ? W : D); k++) { const [x, z] = way === 1 ? [k, e] : [e, k]; for (let y = T + 1; y < H(x, z) - (way === 3 ? 2 : 1); y++) p.put(x, y, z, k === (way === 1 ? mid : (D - 1) / 2) && y > T + 1 && y < T + 4 ? M.WINDOW : wall); }
+  } else
   for (let z = -1; z <= D; z++) for (let x = -1; x <= W; x++) {
     const y = top(z);
     p.put(x, y, z, roof);
     if (y - 1 > T || z < 0 || z >= D) p.put(x, y - 1, z, x === -1 || x === W ? (stone ? slab : M.PLANK) : roof);
   }
-  for (const x of [0, W - 1]) for (let z = 0; z < D; z++) for (let y = T + 1; y < top(z) - 1; y++) p.put(x, y, z, y === T + 2 && z === (D - 1) / 2 ? M.WINDOW : wall);
+  if (!way) for (const x of [0, W - 1]) for (let z = 0; z < D; z++) for (let y = T + 1; y < top(z) - 1; y++) p.put(x, y, z, y === T + 2 && z === (D - 1) / 2 ? M.WINDOW : wall);
   if (look === 3) { /* upstairs: a beam all round, and windows to look down on people from */
     for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (x === 0 || z === 0 || x === W - 1 || z === D - 1) p.put(x, 6, z, beam);
     for (const x of [mid - 2, mid + 2]) p.fill(x, 8, D - 1, x, 9, D - 1, M.WINDOW); p.put(mid, 9, D - 1, M.WINDOW); for (const x of [0, W - 1]) p.fill(x, 8, 3, x, 9, 5, M.WINDOW); p.fill(mid - 1, 8, 0, mid + 1, 9, 0, M.WINDOW);

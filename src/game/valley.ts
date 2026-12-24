@@ -697,7 +697,16 @@ export class Valley {
   hearth() { return this.sites[0]; }
   private byHearth(b: Body) { const h = this.sites[0]; return Math.hypot(b.x - h.x - 3.5, b.z - h.z - 3.5) < 4.5 && b.mode === "ground"; }
   private bare = 0; private bailed = 0;
+  /* walled in, all the way round? then somebody knocks a door in it: to get at the fire, and to let the rain out */
+  private doorT = 0; private doorway() {
+    const h = this.hearth(), w = this.w, Y = new Map<number, number>(), up = (x: number, z: number) => { const k = z * W + x; let y = Y.get(k); if (y === undefined) Y.set(k, (y = this.nav.surface(x, z))); return y; }, seen = new Set<number>(), q: number[] = []; const cx = h.x + 3, cz = h.z + 3;
+    for (let b = 0; b < h.d; b++) for (let a = 0; a < h.w; a++) if (up(h.x + a, h.z + b) > 0) { const k = (h.z + b) * W + h.x + a; seen.add(k); q.push(k); }
+    while (q.length) { const k = q.pop()!, x = k % W, z = (k / W) | 0, y = up(x, z); if (Math.hypot(x - cx, z - cz) > 17) return; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Z = z + b, j = Z * W + X; if (X < 2 || Z < 2 || X > W - 3 || Z > D - 3 || seen.has(j)) continue; const t = up(X, Z); if (t < 0 || t - y > 2 || y - t > 4) continue; seen.add(j); q.push(j); } }
+    let best: number[] | null = null, bn = 1e9; for (let k = 0; k < 24; k++) { const a = (k / 24) * TAU, l: number[] = []; let ok = true, out = false; for (let r = 3.5; r < 17 && ok; r += 0.5) for (const o of [-1, 0, 1]) { const x = Math.round(cx + Math.cos(a) * r - Math.sin(a) * o), z = Math.round(cz + Math.sin(a) * r + Math.cos(a) * o); if (this.siteAt(x, z, 0) && this.siteAt(x, z, 0) !== h) { ok = false; break; } const g = this.wasY[z * W + x]; if (Math.abs(g - h.y) > 3) { ok = false; break; } for (let y = g + 1; y < g + 8; y++) { const i = at(x, y, z), m = w.m[i]; if (m === M.BRICK || m === M.PLANK || m === M.STONE || m === M.WOOD || m === M.GLASS || m === M.ICE || m === M.RUBBLE || m === M.DIRT || m === M.SAND) { if (l[l.length - 1] !== i) l.push(i); out = true; } } } if (ok && out && l.length < bn) { bn = l.length; best = l; } }
+    if (!best) return; for (const i of best) w.clear(i); this.doorT = this.tick; const [x, , z] = this.xyz(best[0]), f = this.folk.filter(q => q.mode === "ground" && !q.inside).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; this.cue("rubble", x, h.y + 2, z); this.tell(`${f ? f.name : "somebody"} knocked a doorway in your wall: to get at the fire, and to let the rain out`, "good"); if (f) this.say(f, "build", true);
+  }
   private keepHearth() {
+    if (this.tick % 240 === 120 && this.folk.length && (!this.doorT || this.tick - this.doorT > TPS * 90)) this.doorway();
     const h = this.sites[0]; if (!h || h.kind !== "hearth") return;
     const cx = h.x + 3, cz = h.z + 3, i = at(cx, h.y + 1, cz), w = this.w;
     /* nobody warms their hands at a pond: whatever has run in is bailed out again, bucket by bucket */
@@ -749,6 +758,7 @@ export class Valley {
     if (this.tick - this.reachT > TPS * 5 || this.tick < this.reachT) {
       this.reachT = this.tick; const R = this.reach, Y = new Int16Array(W * D).fill(-2), up = (x: number, z: number) => Y[z * W + x] === -2 ? (Y[z * W + x] = this.nav.surface(x, z)) : Y[z * W + x], h = this.hearth(), q: number[] = []; R.fill(0);
       for (let b = -2; b < h.d + 2; b++) for (let a = -2; a < h.w + 2; a++) if (up(h.x + a, h.z + b) > 0) { const i = (h.z + b) * W + h.x + a; R[i] = 1; q.push(i); }
+      /* (and from wherever anybody happens to be: a wall round the campfire is not the end of the world) */ for (const f of this.folk) if (f.mode === "ground" && !f.hole && !f.inside) { const X = f.x | 0, Z = f.z | 0; if (X > 1 && Z > 1 && X < W - 2 && Z < D - 2 && Math.abs(up(X, Z) - f.y) < 3) { const i = Z * W + X; if (!R[i]) { R[i] = 1; q.push(i); } } }
       while (q.length) { const i = q.pop()!, x = i % W, z = (i / W) | 0, y = Y[i]; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Z = z + b, j = Z * W + X; if (X < 1 || Z < 1 || X >= W - 1 || Z >= D - 1 || R[j]) continue; const t = up(X, Z); if (t < 0 || t - y > 2 || y - t > 4) continue; R[j] = 1; q.push(j); } }
     }
     let n = 0, all = 0; for (let a = -2; a <= w + 1; a++) for (const b of [-2, d + 1]) { all++; if (this.reach[clamp(z + b, 0, D - 1) * W + clamp(x + a, 0, W - 1)]) n++; } for (let b = -2; b <= d + 1; b++) for (const a of [-2, w + 1]) { all++; if (this.reach[clamp(z + b, 0, D - 1) * W + clamp(x + a, 0, W - 1)]) n++; }
@@ -764,7 +774,7 @@ export class Valley {
     let lo = 99, hi = 0, wet = false, odd = false; const hs: number[] = [];
     for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const g = this.w.ground(x + p, z + q), c = this.w.get(x + p, g, z + q); hs.push(g); if (g < lo) lo = g; if (g > hi) hi = g; if (LIQUID[this.w.get(x + p, g + 1, z + q)] || g < LAKE_Y) wet = true; if (c === M.PLANK || c === M.THATCH || tiled(c) || plastered(c) || c === M.BRICK || c === M.BEDROCK) odd = true; }
     hs.sort((a, b) => a - b); out.y = hs[hs.length >> 1];
-    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 2)) out.why = "something is there already"; else if (this.green(x, z, w, d, kind === "lamp" ? 1 : 6)) out.why = "leave some room round the campfire"; else if (wet) out.why = "too wet"; else if (this.folk.some(f => f.hole && this.tick - f.hole < TPS * 40 && f.x > x - 4 && f.z > z - 4 && f.x < x + w + 4 && f.z < z + d + 4)) out.why = "somebody is stuck in a hole there"; else if (hi - lo > (kind === "duck" ? 9 : 7)) out.why = "too steep"; else if (odd) out.why = "there is something in the way"; else if (!this.reachable(x, z, w, d)) out.why = "nobody can climb up there";
+    if (this.occupied(x, z, w, d, kind === "lamp" ? 0 : 2)) out.why = "something is there already"; else if (this.green(x, z, w, d, kind === "lamp" ? 1 : 6)) out.why = "leave some room round the campfire"; else if (wet) out.why = "too wet"; else if (this.folk.some(f => f.hole && this.tick - f.hole < TPS * 40 && f.x > x - 4 && f.z > z - 4 && f.x < x + w + 4 && f.z < z + d + 4)) out.why = "somebody is stuck in a hole there"; else if (hi - lo > (kind === "duck" ? 9 : 7)) out.why = "too steep"; else if (odd) out.why = "there is something in the way"; else if (!this.reachable(x, z, w, d)) out.why = "nobody can get there on foot";
     else out.ok = true;
     return out;
   }

@@ -179,15 +179,15 @@ export class Hand {
       /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.038) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : "goose" in b && b.goose ? 1.8 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
     };
     for (const f of this.v.folk) if (!f.dead && !(f.inside && f.anim === "sleep")) test(f, "folk", 2.5, 1.5);
-    for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 1.8, 2);
+    for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 2.2, 3.2);
     return out;
   }
 
   /* a near miss: somebody was only just not under the pointer. then the ground stays where it is, and the hand goes on feeling for them until the button is let go */
-  private fishing = false;
+  private fishing = false; private hoist = 0;
   private close() {
     if (this.touch) return false; const r = this.el.getBoundingClientRect(), p = V(), test = (b: Body, h: number, lim: number) => { p.set(b.x, b.y + h, b.z).project(this.cam); return p.z < 1 && Math.hypot(r.left + (p.x * 0.5 + 0.5) * r.width - this.mx, r.top + (-p.y * 0.5 + 0.5) * r.height - this.my) < lim; };
-    return this.v.ducks.some(d => !d.dead && test(d, 1.2, d.goose ? 120 : 34)) || this.v.folk.some(f => !f.dead && !f.inside && test(f, 2.5, f.id === this.wanted ? 70 : 38));
+    return test(this.v.goat, 2, 60) || this.v.ducks.some(d => !d.dead && test(d, 1.2, d.goose ? 120 : 34)) || this.v.folk.some(f => !f.dead && !f.inside && test(f, 2.5, f.id === this.wanted ? 70 : 38));
   }
 
   /* ---- pressing, holding, letting go ---- */
@@ -527,7 +527,8 @@ export class Hand {
     const s = this.v.shake, t = this.v.tick * 0.9, cp = Math.cos(this.pitch), c = this.cam.position, dist = this.dist + this.back;
     c.set(this.f.x + Math.sin(this.yaw) * cp * dist, this.f.y + Math.sin(this.pitch) * dist, this.f.z + Math.cos(this.yaw) * cp * dist);
     /* never inside a hill */
-    const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
+    const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; }
+    /* (nor with its nose against one) */ { let g = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, X = Math.round(c.x + Math.cos(a) * 4), Z = Math.round(c.z + Math.sin(a) * 4); if (X >= 0 && Z >= 0 && X < W && Z < D) g = Math.max(g, this.v.w.ground(X, Z) + 2.5); } const want = Math.max(lift, g - c.y, 0); this.hoist += (want - this.hoist) * Math.min(1, dt * 9); lift = Math.max(lift, this.hoist); } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
     if (s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
     this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
   }

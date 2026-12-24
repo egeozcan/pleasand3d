@@ -27,7 +27,7 @@ void main(){
     vec3 land = mix(field, tree, wood); float rv = abs(fbm(floor(w/4.)*4.*.0046+11.)-.5); land = mix(land, vec3(.52,.47,.30), step(rv,.017)*.8);
     land = mix(land, vec3(.58,.66,.84)*(wood>.5?.62+.3*h:.92), uSnow*.85); land *= skyLight(vec3(0,1,0))*.95+uSunCol*max(0.,uSun.y)*.5;
     /* a lit window here and there, after dark */
-    land += vec3(1.5,.8,.25)*step(.9935,hash2(g+7.))*(1.-wood)*uNight*fine;
+    land += vec3(1.5,.8,.25)*step(.9935,hash2(g+7.))*(1.-wood)*uNight*fine*step(max(abs(fract(w.x/5.)-.5),abs(fract(w.y/5.)-.5)),.13);
     land = mix(land, mix(uSkyMid,uSkyLow,.35)*.72, step(rv,.0105));
     land = mix(land, mix(uMist,uSkyLow,.3), .12+far*.78);
     c = mix(c, land, smoothstep(0.,-.05,d.y));

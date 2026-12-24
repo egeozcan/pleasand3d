@@ -6,6 +6,7 @@ import type { Folk, Valley } from "./valley.ts";
 import { DAY, TPS, YEAR } from "./valley.ts";
 import { at, W, D } from "../sim/world.ts";
 import { FLOOR, LIQUID, M } from "../sim/mats.ts";
+import { asks, type Ask } from "./asks.ts";
 import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 import { LAKE_Y } from "../sim/gen.ts";
 import { PERKS, type PerkId } from "./perks.ts";
@@ -65,7 +66,7 @@ type Maker = { id: string; ready: () => boolean; make: () => Partial<Wish> & Pic
 
 export class Wishes {
   v: Valley; stars = 0; open: Wish[] = []; granted: string[] = []; found = new Set<string>(); unlocked = new Set<ToolId>(); fresh = new Set<ToolId>();
-  sandbox = false; won = false; bag: { k: "star" | "tool" | "found" | "wish" | "trouble" | "win" | "level" | "newwish" | "paces" | "verdict" | "gain" | "year" | "gift" | "folly" | "aloft" | "moon" | "feather" | "heart" | "lost" | "minus"; s: string; more?: string; n?: number; x?: number; y?: number; z?: number }[] = [];
+  sandbox = false; won = false; bag: { k: "star" | "tool" | "found" | "wish" | "trouble" | "win" | "level" | "newwish" | "paces" | "verdict" | "gain" | "year" | "gift" | "folly" | "bet" | "aloft" | "moon" | "feather" | "heart" | "lost" | "minus"; s: string; more?: string; n?: number; x?: number; y?: number; z?: number }[] = [];
   looked = 0; turned = 0; zoomed = 0; cool = TPS * 2; troubleT = TPS * 252; troubles = 0; level = 0; winterDeaths = 0;
   private makers: Maker[]; private gold1 = -1; private record = 0;
   /* the first ten tools have a number each, and keep it. the rest live in the bag */
@@ -247,11 +248,11 @@ export class Wishes {
   private gold0 = 0; private pond0 = -1;
   private blasting() { const t = this.v.tick - TPS * 25; return this.acts.some(a => a.t >= t && /dig|gunpowder|lightning|meteor|nuke|thermite|acid|popseed|gas|lava/.test(a.k)); }
   /* the wishes hold on to all sorts of things, so what is kept is only which they were, and how far along */
-  keep() { return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live: this.living(), dropped: this.dropped, once: this.once, side: this.side,
+  keep() { return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live: this.living(), dropped: this.dropped, once: this.once, side: this.side, ask: this.ask, askT: this.askT, asked: this.asked, dare: this.dare, daring: this.daring, truce: this.truce, soaked: this.soaked,
     open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
   private living() { const l = this.live, w = l && this.open.find(q => q.id === l.id && !q.done && !q.verdict); return w ? { ...l, w: { have: w.have, stars: w.stars, born: w.born, title: w.title }, before: this.before, worst: this.worst, burnt: this.burnt, own: this.own, set: this.set, early: this.early, acts: this.acts.slice(-160) } : null; }
   restore(d: ReturnType<Wishes["keep"]>) {
-    const { open, live, ...rest } = d; Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.stars = this.stars; this.v.gusty = false; if (!live) { this.v.vent = null; this.v.giant = null; this.v.shut.clear(); this.v.blaze = []; this.v.spooks = []; this.v.balls = []; this.v.ducks = this.v.ducks.filter(d => !d.goose); this.v.clouds = this.v.clouds.filter(c => c.kind !== "storm"); this.v.meteors.length = 0; } this.v.follies ??= []; this.dropped ??= []; this.once ??= new Set(); this.v.w.damp = this.v.perks.has("damp") ? 0.5 : 1; this.nowKind = -1;
+    const { open, live, ...rest } = d; Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.stars = this.stars; this.v.gusty = false; if (!live) { this.v.vent = null; this.v.giant = null; this.v.shut.clear(); this.v.blaze = []; this.v.spooks = []; this.v.balls = []; this.v.ducks = this.v.ducks.filter(d => !d.goose); this.v.clouds = this.v.clouds.filter(c => c.kind !== "storm"); this.v.meteors.length = 0; } this.v.follies ??= []; this.dropped ??= []; this.once ??= new Set(); this.v.w.damp = this.soaked ? 0.15 : this.v.perks.has("damp") ? 0.5 : 1; this.nowKind = -1; this.said = null;
     /* going away in the middle of it does not make it go away: it goes on from where it was. (an older book only says which one it was, and that one starts again) */
     if (live) { this.again = -1; Object.assign(this, { before: live.before, worst: live.worst, burnt: live.burnt, own: live.own, set: live.set, early: live.early, acts: live.acts }); this.live = { id: live.id, kind: live.kind, hard: live.hard, s: live.s, w: live.w }; this.goOn(); }
     else if (this.again >= 0) { this.troubleT = 1; this.resume = this.sandbox; }
@@ -279,6 +280,9 @@ export class Wishes {
     const free = (m: Maker) => m.id !== w.id && !(this.shelf[m.id] > this.v.tick) && !this.open.some(o => o.id === m.id) && (/2$/.test(m.id) || !this.past(m.id)) && m.ready();
     if (!this.makers.some(free) || this.acts.some(a => this.v.tick - a.t < TPS * 75 && (a.k === w.tool || w.have > 0 && ["wood", "stone", "sand", "hand", "build"].includes(a.k)))) return false; this.shelve(w, 9); this.v.tell(`${w.who === "THE VILLAGE" ? "they have" : w.who + " has"} thought of something better`); return true;
   }
+  /* somebody with a question; and what was answered, for as long as it lasts: worse next time, no geese, wet roofs */
+  ask: { id: string; f: number; t: number } | null = null; said: Ask | null = null; askT = TPS * 60; asked: string[] = []; dare = 0; daring = false; truce = false; soaked = false;
+  later(secs: number) { this.troubleT += TPS * secs; }
   /* small things, in between */
   moment: Moment | null = null; momentT = TPS * 45; momentN = 0; helped = 0;
   private crossT = -99999; private spaceT = -1e9;
@@ -340,7 +344,7 @@ export class Wishes {
       this.cool = TPS * (this.stars < 4 ? 1 : 12);
     }
     if (this.ending) this.ending(); if (v.tick % 15 === 0) this.give(); this.admire(); if (v.spooks.length && !this.open.some(w => w.id === "spooks" && !w.done && !w.verdict)) { for (const g of v.spooks) g.gone ||= 1; stepSpooks(v, () => false); }
-    if (!this.sandbox) this.trouble(); moments(this);
+    if (!this.sandbox) this.trouble(); moments(this); asks(this);
     let l = 0; for (const [n] of Wishes.LEVELS) if (v.folk.length >= n) l++;
     if (l > this.level) { this.level = l; if (l > 2) { this.bag.push({ k: "level", s: this.rank }); this.star(1); this.gift(`now that this is ${this.rank}`); this.tale(`this is ${this.rank} now`, "good"); } }
     const yr = Math.floor(v.year / YEAR); if (yr > this.yearNo) { this.yearNo = yr; if (!this.sandbox) { this.bag.push({ k: "year", s: String(yr), n: v.raised - this.roofs }); this.roofs = v.raised; this.gift("for the new year"); } }
@@ -362,7 +366,7 @@ export class Wishes {
     /* (a house that is finished, or mended, while it goes on has as much to lose as the others) */ if (this.eye % 7 === 0) for (const s of this.v.sites) if (s.beds && s.once && !s.alarm && !s.repair && !this.before.has(s.id) && !this.own.has(s.id)) { const q = this.v.sound(s); if (q > 0.8) { this.before.set(s.id, q); this.worst.set(s.id, q); } }
     const ids = [...this.before.keys()]; if (ids.length) this.see({ id: ids[this.eye++ % ids.length] }); const gone: string[] = [], sore: string[] = [], name = (id: number) => this.v.sites.find(s => s.id === id)?.name ?? "a house";
     for (const id of ids) { const w = this.worst.get(id)!, b = this.before.get(id)!; if (w < 0.55 && !this.own.has(id)) gone.push(name(id)); else if (w < b - 0.04 || this.burnt.has(id)) sore.push(name(id)); }
-    const lost = gone.length, dead = Math.max(0, this.v.deaths - d0), l = [lost ? (lost === 1 ? gone[0] : lost + " houses") : "", sore.length ? (sore.length === 1 ? `a hole in ${sore[0]}` : `holes in ${sore.length} houses`) : "", dead ? (dead === 1 ? "one of the villagers" : dead + " of the villagers") : ""].filter(Boolean), list = l.length > 2 ? `${l[0]}, ${l[1]} and ${l[2]}` : l.join(" and "); return { lost, dead, sore: sore.length, list, stars: lost > 2 ? 0 : Math.max(1, 3 - lost - (dead ? 1 : 0) - (sore.length > 1 ? 1 : 0)) }; }
+    const lost = gone.length, dead = Math.max(0, this.v.deaths - d0), l = [lost ? (lost === 1 ? gone[0] : lost + " houses") : "", sore.length ? (sore.length === 1 ? `a hole in ${sore[0]}` : `holes in ${sore.length} houses`) : "", dead ? (dead === 1 ? "one of the villagers" : dead + " of the villagers") : ""].filter(Boolean), list = l.length > 2 ? `${l[0]}, ${l[1]} and ${l[2]}` : l.join(" and "); return { lost, dead, sore: sore.length, list, stars: lost > 2 || dead > 2 && dead >= this.v.folk.length ? 0 : Math.max(1, 3 - lost - Math.min(2, dead) - (sore.length > 1 ? 1 : 0)) }; }
   private sofar(w: Wish, h0: number, d0: number, most = 3, more = "") { if (this.v.tick % 5 || this.ending) return; const t = this.tally(h0, d0); w.stars = Math.min(most, t.stars); w.status = (t.list ? `Lost so far: ${t.list}.` : this.own.size ? "What burned was your own doing." : "Nothing lost so far.") + (more ? " " + more : ""); }
   private ending: (() => void) | null = null; private endT = 0;
   private over(w: Wish, h0: number, d0: number, t0: number, with_: string[], good = "Not a straw out of place", most = 3, again = false) {
@@ -372,6 +376,7 @@ export class Wishes {
     this.ending = null; this.endT = 0; const [vx, vz] = this.v.land.village, F = this.v.flow, acted = (this.eye = 0, [...this.before.keys()].forEach(id => this.see({ id })), true) && this.acts.some(a => a.t > t0 && with_.includes(a.k) && (!WET.includes(a.k) || Math.hypot(a.x - vx, a.z - vz) < 46 || F && Math.hypot(a.x - F[0], a.z - F[1]) < 26)), t = this.tally(h0, d0);
     this.toll = Math.max(1, t.lost); /* a hole in a roof is not the end of the world, whoever was asleep at the time */
     if (!acted) { if (t.lost || t.dead) this.judge(w, 0, `Nobody lifted a finger. It cost ${t.list}`); else if (t.sore > 1 || t.sore && this.v.folk.length > 13) this.judge(w, 0, `Nobody lifted a finger. There ${t.sore > 1 ? "are" : "is"} ${t.list}`); else if (t.list) { w.luck = true; this.judge(w, 0, `Nobody lifted a finger, and it only cost ${t.list}. You got away with that one`); } else { w.luck = true; this.judge(w, 0, this.v.blaze.some(b => b.hit) ? "They put it out by themselves, with a lot of shouting. That was luck, not judgement" : this.own.size ? "It missed. What is broken, you broke yourself" : "It missed. That was luck, not judgement"); } }
+    else if (this.own.size > 1 && t.stars) this.judge(w, 1, `It is over. So ${this.own.size > 2 ? `are ${this.own.size} houses` : "are two houses"}, and that was you, not them${t.dead ? `. It cost ${t.dead === 1 ? "one of the villagers" : t.dead + " of the villagers"}, too` : ""}`);
     else if (!t.stars) this.judge(w, 0, `You tried. It cost ${t.list} all the same`);
     else this.judge(w, Math.min(most, t.stars), t.list ? t.lost || t.dead ? `It cost ${t.list}, but the rest still stand` : `Everything still stands. Just ${t.list}, and that will mend` : good === "Not a straw out of place" && this.scares ? "It came as far as the houses, and went no further. Everything still stands" : good);
   }
@@ -390,6 +395,8 @@ export class Wishes {
     if (stars > 1) { this.party(); if (stars > 2) this.takeHeart(); if (v.feathers < 4) { v.feathers++; this.bag.push({ k: "feather", s: "", n: v.feathers }); this.tale(`a golden feather came down: ${v.feathers} of 4`, "good"); } } else if (w.failed) { const l = v.folk.filter(f => f.mode === "ground" && !f.dead); for (const f of v.folk) f.joy = Math.max(0, f.joy - 40); const toll = this.toll, go = Math.min(l.length - 4, l.length > 12 ? 3 : 2, toll); for (let k = 0; k < go; k++) v.leave(l.splice(irnd(l.length), 1)[0]);
       /* and word gets round: nobody new comes for a good while */
       v.shun = v.tick + TPS * 60 * 2; this.star(-Math.min(toll > 1 ? 2 : 1, this.stars)); this.loseHeart(); v.sad = 3; { const o = this.open.find(q => q.id === "heart"); if (o && !o.done) o.have = 0; else { const m = this.makers.find(q => q.id === "heart")!; this.add(m.make(), "heart"); } } this.tale("they have lost heart", "bad"); if (go > 0) v.tell(`${go === 1 ? "one of them has" : go + " of them have"} had enough, and nobody new will come for a while`, "bad"); }
+    if (this.daring) { this.daring = false; if (stars > 1) { this.star(4); this.bag.push({ k: "bet", s: "" }); this.tale("they won their bet on the big hand", "good"); } }
+    if (this.soaked) { this.soaked = false; v.w.damp = v.perks.has("damp") ? 0.5 : 1; }
     /* time to put things right before the next one */
     this.live = null; this.toll = 1; this.set = 0; this.early = false; this.troubleT = Math.max(this.troubleT, TPS * 60 * (stars > 1 ? 2.3 : 3.6) + (v.year > YEAR ? TPS * 24 : 0));
   }
@@ -438,9 +445,11 @@ export class Wishes {
     /* not while they are still picking up the pieces of the last one */
     if (this.again < 0 && v.sites.filter(s => s.ruin).length > 1 && this.waited < TPS * 200) { this.troubleT = TPS * 10; this.waited += TPS * 10; return; }
     /* every time round there is more of it */
-    const hard = Math.min(3, (this.troubles < 5 ? 0 : 1 + Math.floor((this.troubles - 5) / 7)) + (this.won ? 1 : 0) + (v.folk.length > 17 ? 1 : 0)), kind = this.again >= 0 ? this.again : this.which(this.troubles);
+    const hard = Math.min(3, (this.troubles < 5 ? 0 : 1 + Math.floor((this.troubles - 5) / 7)) + (this.won ? 1 : 0) + (v.folk.length > 17 ? 1 : 0) + this.dare), kind = this.again >= 0 ? this.again : this.which(this.troubles);
     /* (some of them only come out at night) */
     if (kind === 6 && !(v.hour > 0.83 && v.hour < 0.95)) { this.troubleT = TPS; return; }
+    if (kind === 4 && this.truce && this.again < 0) { this.truce = false; this.troubles++; this.troubleT = TPS * 100; v.tell("the geese flew over, very high up, and saluted. a treaty is a treaty", "good"); this.tale("the geese kept their word", "good"); return; }
+    this.daring = this.dare > 0; this.dare = 0;
     if (this.again < 0) this.troubles++; this.again = -1; this.waited = 0; this.nowKind = kind; this.set = this.helps(kind).filter(h => h.ok).length; this.count0();
     this.troubleT = TPS * 60 * 4; v.note("disaster"); this.raise(kind, hard);
   }
@@ -468,7 +477,7 @@ export class Wishes {
         check: n => {
           const w = find("giant"); if (!w) return; const A = ["seed", "firework", "gunpowder", "match", "lightning", "meteor", "popseed", "thermite"]; if (n) { if (n.k === "egg") this.over(w, S.h0, S.d0, S.t0, A, "Full to the beak, and it paid in gold"); else if (n.k === "shooed" && ++S.boo >= 5) { if (v.giant) v.giant.fly = 1; this.over(w, S.h0, S.d0, S.t0, A, "It has had enough of you", 2); } else if (/^(firework|boom)$/.test(n.k) && v.giant && !v.giant.scared && Math.hypot(n.x - v.giant.x, n.z - v.giant.z) > 30) { S.far = v.tick; S.note = `That bang was ${Math.round(Math.hypot(n.x - v.giant.x, n.z - v.giant.z))} paces away from it. Within 30, or it doesn't care.`; } return; }
           const q = v.giant; if (q) { w.have = Math.min(w.need - 1, q.fed); if (S.pan && !q.scared && Math.hypot(q.x - vx, q.z - vz) < 34) { S.pan = false; const g = this.guards[0]; if (g) { v.say(g, "SHOO!", true); v.cue("bell", g.x, g.y + 3, g.z, 1); v.shoo(q.x, q.z, 30); v.tell(`${g.name} went for it with a saucepan`, "good"); } }
-            if (v.tick % 30 === 0 && !q.seed && !q.scared) { const s = this.acts.filter(a => a.k === "seed" && v.tick - a.t < TPS * 20).at(-1), e = s ? Math.hypot(s.x - q.x, s.z - q.z) : 0; if (e > 50) { S.far = v.tick; S.note = `It can't smell those seeds: ${Math.round(e)} paces off. Within 50, please.`; } } this.sofar(w, S.h0, S.d0, 3, v.tick - S.far < TPS * 6 && S.far ? S.note : q.scared ? "It has taken fright." : q.seed ? "It has seen the seeds." : "It is making for a roof."); } if (!q || v.tick - S.t0 > TPS * (150 + hard * 20)) { if (q) q.fly = 1; this.over(w, S.h0, S.d0, S.t0, A, "It got bored and flew away", 2); }
+            if (v.tick % 30 === 0 && !q.seed && !q.scared) { const s = this.acts.filter(a => a.k === "seed" && v.tick - a.t < TPS * 20).at(-1), e = s ? Math.hypot(s.x - q.x, s.z - q.z) : 0; if (e > 50) { S.far = v.tick; S.note = `It can't smell those seeds: ${Math.round(e)} paces off. Within 50, please.`; } } this.sofar(w, S.h0, S.d0, 3, v.tick - S.far < TPS * 6 && S.far ? S.note : q.scared ? "It has taken fright." : q.seed ? "It has seen the seeds." : `It has had ${Math.floor(q.fed)} of the ${w.need} seeds it wants${q.fed < 1 ? ": pour them on the ground in front of it" : ", and it is making for a roof"}.`); } if (!q || v.tick - S.t0 > TPS * (150 + hard * 20)) { if (q) q.fly = 1; this.over(w, S.h0, S.d0, S.t0, A, "It got bored and flew away", 2); }
         } }, "giant");
     } else if (kind === 4) {
       const N = 6 + hard * 3, limit = TPS * (105 + hard * 15); const S = this.hold("geese", 4, hard, { ...base, n: 0, ate: 0, bit: 0, swept: 0, butt: v.butted, came: false, spot: null as number[] | null, land: v.tick + TPS * (early ? 12 : 5) + (v.perks.has("bell") ? TPS * 8 : 0) });

@@ -98,7 +98,7 @@ void main(){
     if (t < .6 && length(mid-a*t) < .55*max(1.,L*t+6.)*uNear) discard;
   }
   /* and whatever is right up against the eye is not worth looking at */
-  if (dot(mid,mid) < 121.) discard;
+  if (dot(mid,mid) < (wall ? 121. : IS(${M.SNOW}.) ? 49. : 9.)) discard;
   float ao = mix(mix(vAO.x,vAO.y,vUV.x), mix(vAO.z,vAO.w,vUV.x), vUV.y);
   ao = 1.-(1.-ao)*.74;
   vec3 c = vCol;
