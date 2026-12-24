@@ -415,6 +415,7 @@ export class Wishes {
     if (this.soaked) { this.soaked = false; v.w.damp = v.perks.has("damp") ? 0.5 : 1; }
     /* time to put things right before the next one */
     this.live = null; this.toll = 1; this.set = 0; this.early = false; this.troubleT = Math.max(this.troubleT, TPS * 60 * (stars > 1 ? 2.3 : 3.6) + (v.year > YEAR ? TPS * 24 : 0));
+    /* (with half a duck standing about, nobody wants to wait for the other half) */ if (stars > 1 && v.feathers < 4 && !this.won && !this.sandbox && v.sites.some(s => s.kind === "duck" && !s.once)) this.troubleT = Math.min(this.troubleT, TPS * 80);
   }
   /* what will go in the book about all this */
   story: { y: number; se: string; s: string; k: string }[] = []; seenOff = 0; private nowKind = -1; private again = -1; private waited = 0; private yearNo = 0; private roofs = 0;
@@ -427,11 +428,13 @@ export class Wishes {
     const v = this.v, [vx, vz] = v.land.village, far = this.acts.filter(a => a.k === "cloud").at(-1), a0 = (far ? Math.atan2(far.z - vz, far.x - vx) + 1.6 + Math.random() * 1.6 : 0.5) + wee * 1.9; let x = vx, z = vz; for (let r = 20; r < 62; r += 2) { const X = vx + Math.cos(a0) * r, Z = vz + Math.sin(a0) * r; if (X < 14 || Z < 14 || X > W - 14 || Z > D - 14) break; x = X; z = Z; }
     v.cloud(x, z, "storm", TPS * 90); const c = v.clouds[v.clouds.length - 1]; const T = (620 - hard * 90) * (wee ? 0.8 : 1); c.y = 47; if (wee) { c.wee = true; c.y = 43; } c.dx = (vx - c.x) / T; c.dz = (vz - c.z) / T; return c;
   }
+  /* how much of a windbreak it takes: more of it every year or so */
+  private get breeze() { const y = Math.floor(this.v.year / YEAR); return y < 1 ? 9 : y < 3 ? 11 : 12; }
   /* a wind that puts the fire out */
   private frost(wid: string, d00: number) {
     const v = this.v; if (!this.back) this.set = this.helps(7).filter(h => h.ok).length;
-      const need = 60, half = 9, S = this.hold(wid, 7, 0, { t0: v.tick, d0: d00, lit: 0, out: 0, froze: 0, gust: TPS * 12, last: v.hearth().lit > 0 });
-      this.add({ who: "TROUBLE", folk: -1, title: "A hard frost", text: "A wind blows the campfire out, and people freeze without it. Keep it burning for a minute.", hint: "A MATCH lights it. Drag a STONE wall across the striped posts, one side at a time: that keeps the wind out.", stars: 3, need, trouble: true, tool: "match", posts: () => (this.calm < half ? this.gaps : []), where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 6, h.z + 3.5]; }, frame: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 2, h.z + 3.5, 48, 0.75]; },
+      const need = 60, half = this.breeze, S = this.hold(wid, 7, 0, { t0: v.tick, d0: d00, lit: 0, out: 0, froze: 0, gust: TPS * 12, last: v.hearth().lit > 0 });
+      this.add({ who: "TROUBLE", folk: -1, title: half > 9 ? "A harder frost" : "A hard frost", text: `A wind blows the campfire out, and people freeze without it. Keep it burning for a minute.${half > 9 ? ` It has learned to come round corners: last time's windbreak will not do. It takes ${half} parts out of 16 now.` : ""}`, hint: "A MATCH lights it. Drag a STONE wall across the striped posts, one side at a time: that keeps the wind out.", stars: 3, need, trouble: true, tool: "match", posts: () => (this.calm < half ? this.gaps : []), where: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 6, h.z + 3.5]; }, frame: () => { const h = v.hearth(); return [h.x + 3.5, h.y + 2, h.z + 3.5, 48, 0.75]; },
         check: n => {
           const w = this.open.find(q => q.id === wid); if (n || !w || w.done || w.verdict) return; const h = v.hearth(), calm = v.tick % 15 === 0 ? (this.calm = this.shelter()) : this.calm; v.gusty = calm < half;
           if (h.lit) { S.lit++; if (!S.last) this.act("match", h.x + 3, h.z + 3); if (calm < half && --S.gust <= 0) { S.gust = TPS * (15 + irnd(9)); h.lit = 0; for (let y = 1; y < 4; y++) for (let z = 1; z < 6; z++) for (let x = 1; x < 6; x++) if (v.w.get(h.x + x, h.y + y, h.z + z) === M.FIRE) v.w.set(h.x + x, h.y + y, h.z + z, 0); v.cue("whoosh", h.x + 3, h.y + 4, h.z + 3); v.cue("steam", h.x + 3, h.y + 2, h.z + 3); v.tell("the wind has blown the campfire out!", "bad"); } }
@@ -487,7 +490,7 @@ export class Wishes {
         check: n => {
           const w = find("storm"); if (!w) return; if (n) { if (n.k === "blown") { if (w.have + 1 >= w.need) this.over(w, S.h0, S.d0, S.t0, ["cloud", ...WET], "All of them thrown out, and they have got the message"); else { w.have++; if (!v.clouds.some(c => c.kind === "storm")) { S.next = v.tick + TPS * 5; v.tell(w.have === 1 ? "gone! no, wait, what's that?" : "gone! but there is somebody behind them", "good"); } else v.tell("one gone! now the other one", "good"); } } return; }
           if (S.next && v.tick >= S.next) { S.next = 0; come(); } this.sofar(w, S.h0, S.d0, 3, S.next ? "There is more on the way." : (() => { const c = v.clouds.find(q => q.kind === "storm" && q.full), n = v.clouds.filter(q => q.wee && q.kind === "storm").length; return c ? `So full of rain that it hardly moves. Grab it, and SHAKE it from side to side: ${c.full} more.` : n > 1 ? "Two little ones. Drag one up to the other, and they hold hands." : ""; })());
-          if (!S.next && !v.clouds.some(c => c.kind === "storm") || v.tick - S.t0 > TPS * 145) { for (const c of v.clouds) if (c.kind === "storm") c.t = Math.min(c.t, 60); this.over(w, S.h0, S.d0, S.t0, ["cloud", ...WET], w.have > 1 ? `${w.have} of ${w.need} thrown out, and the rest rained itself out` : "It rained itself out, mostly on you", w.have >= w.need - 1 ? 2 : 1); }
+          if (!S.next && !v.clouds.some(c => c.kind === "storm") || v.tick - S.t0 > TPS * 145) { for (const c of v.clouds) if (c.kind === "storm") c.t = Math.min(c.t, 60); this.over(w, S.h0, S.d0, S.t0, ["cloud", ...WET], w.have > 1 ? `${w.have} of ${w.need} thrown out, and the rest rained itself out` : "It rained itself out, mostly on you", w.have >= Math.max(2, w.need - 2) ? 2 : 1); }
         } }, "storm");
     } else if (kind === 1) {
       if (fresh) { const g = v.hatch(); g.need = Math.round(g.need * (1 + hard * 0.3)); } const g = v.giant ?? { need: 1 }, S = this.hold("giant", 1, hard, { ...base, need: g.need, boo: 0, pan: this.guards.length > 0, far: 0, note: "" });
@@ -532,7 +535,7 @@ export class Wishes {
   line(kind: number): Line | null {
     const v = this.v; if (kind === this.lineK && v.tick - this.lineT < 25 && this.lineA === this.acts.length) return this.line_; this.lineA = this.acts.length; this.lineK = kind; this.lineT = v.tick; const [vx, vz] = v.land.village, [px, pz] = v.land.peak;
     if (kind === 5 && this.sideN !== this.troubles) { this.sideN = this.troubles; this.side = grassy(v); }
-    return (this.line_ = kind === 3 ? across(v, this.hole(), 8, 4, 22, 11) : kind === 5 ? round(v, this.side, 0.42, 9, 14, 38, 24, true) : kind === 9 ? round(v, Math.atan2(pz - vz, px - vx), 0.9, 12, 14, 40, 22, false) : kind === 7 ? { n: this.shelter(), of: 16, need: 9, gaps: this.gaps } : null);
+    return (this.line_ = kind === 3 ? across(v, this.hole(), 8, 4, 22, 11) : kind === 5 ? round(v, this.side, 0.42, 9, 14, 38, 24, true) : kind === 9 ? round(v, Math.atan2(pz - vz, px - vx), 0.9, 12, 14, 40, 22, false) : kind === 7 ? { n: this.shelter(), of: 16, need: this.breeze, gaps: this.gaps } : null);
   }
   helps(kind: number): Help[] { if (this.v.tick - this.helpT < 25 && this.help_.length && this.lineK === kind && this.lineA === this.acts.length) return this.help_; this.helpT = this.v.tick; return (this.help_ = helps(this.v, kind, this.line(kind), Math.min(3, (this.troubles < 4 ? 0 : 1 + Math.floor((this.troubles - 4) / 5)) + (this.won ? 1 : 0)))); }
   private get guards() { return this.v.folk.filter(f => f.trade === "guard" && !f.dead && f.mode === "ground"); }

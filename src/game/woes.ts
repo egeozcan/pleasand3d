@@ -5,7 +5,7 @@ import { TPS } from "./valley.ts";
 import type { SiteKind } from "./plans.ts";
 import { waits } from "./tasks.ts";
 
-export type Cure = { t: "want"; k: Want } | { t: "build"; k: SiteKind } | { t: "go"; x: number; y: number; z: number } | { t: "people" };
+export type Cure = { t: "want"; k: Want } | { t: "build"; k: SiteKind } | { t: "go"; x: number; y: number; z: number } | { t: "people" } | { t: "gold" };
 export interface Woe { id: string; icon: string; say: string; more: string; cure?: Cure; btn?: string; }
 const cap = (s: string) => s[0] + s.slice(1).toLowerCase();
 
@@ -27,7 +27,7 @@ export function woes(v: Valley): Woe[] {
   const N = wanted(v);
   if (N.wood > v.stock.wood && v.stock.wood < 5 && N.sites) { const c = at("chop"), t = v.w.trees.length, only = v.wants.size && !v.wants.has("wood"); l.push({ id: "wood", icon: "wood", say: `No wood, and ${N.sites === 1 ? "a building is" : N.sites + " buildings are"} waiting`, more: t < 4 ? "There is hardly a tree left. Sow SEEDS in the open, and water them." : only ? `Most people were told to fetch ${[...v.wants].join(" and ")} first.` : c ? `${c === 1 ? "One is" : c + " are"} off to cut some. They want ${N.wood} in all.` : `They want ${N.wood}, and nobody is cutting any just now.`, cure: v.wants.has("wood") ? { t: "people" } : { t: "want", k: "wood" }, btn: v.wants.has("wood") ? "who does what" : "fetch wood first" }); }
   if (N.stone > v.stock.stone && v.stock.stone < 3 && !(N.wood > v.stock.wood && v.stock.wood < 5)) { const c = at("mine"); l.push({ id: "stone", icon: "stone", say: "No stone, and somebody is waiting for it", more: c ? `${c === 1 ? "One is" : c + " are"} off to the quarry. They want ${N.stone} in all. The SPADE brings some in, too.` : `They want ${N.stone}. The SPADE brings some in, too: dig where the rock shows.`, cure: v.wants.has("stone") ? { t: "people" } : { t: "want", k: "stone" }, btn: v.wants.has("stone") ? "who does what" : "fetch stone first" }); }
-  if (N.gold > v.stock.gold && !l.some(o => o.id === "wood" || o.id === "stone")) l.push({ id: "gold", icon: "gold", say: `A building wants ${N.gold - v.stock.gold} more gold`, more: "It glitters in the rock of the mountain. Dig it out with the SPADE, or blow it out. The LOOKING GLASS shows where it is.", cure: { t: "go", x: v.land.peak[0], y: 30, z: v.land.peak[1] }, btn: "where?" });
+  if (N.gold > v.stock.gold && !l.some(o => o.id === "wood" || o.id === "stone")) l.push({ id: "gold", icon: "gold", say: `A building wants ${N.gold - v.stock.gold} more gold`, more: "It glitters in the rock of the mountain. Dig it out with the SPADE, or blow it out.", cure: { t: "gold" }, btn: "where?" });
   const out = v.folk.filter(f => !f.home && !f.kid).length, coming = v.sites.some(s => s.beds && !s.once);
   if (out > 1 && !coming && v.tick > TPS * 120) l.push({ id: "beds", icon: "home", say: `${out} people have no bed`, more: "And nobody new comes until there is one to spare.", cure: { t: "build", k: "house" }, btn: "build a house" });
   return l;

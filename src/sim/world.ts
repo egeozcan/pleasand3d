@@ -203,6 +203,8 @@ export class World {
   damp = 1;
   /* a puddle on the grass soaks away, winter or summer. only what was water on the first day is water to skate on */
   soaks: ((i: number) => boolean) | null = null;
+  /* what fire can't touch, whatever it is made of: the beams of a stone house */
+  proof: ((i: number) => boolean) | null = null;
   ignite(i: number) {
     const c = this.m[i]; if (c === M.THATCH && this.damp < 1 && Math.random() > this.damp) return false;
     if (c === M.GUNPOWDER) { if (this.a[i] === 0) { this.a[i] = 5; this.stay(i); this.emit("ignite", i, 1, c); } return true; }
@@ -210,7 +212,7 @@ export class World {
     if (c === M.THERMITE) { this.put(i, M.BURNTHERMITE, 60 + irnd(40)); this.emit("thermite", i); return true; }
     if (c === M.OIL) { this.put(i, M.FIRE, OILY + 50 + irnd(75)); this.emit("ignite", i, 1, c); return true; }
     if (c === M.HONEY) return false;
-    if (!BURN[c]) return false;
+    if (!BURN[c] || this.proof?.(i)) return false;
     const life = LIFE[c];
     if (life < 60) this.put(i, M.FIRE, life + irnd(life));
     else { const v = LEFT[c] === M.ASH ? 0 : 1; this.put(i, M.EMBER, Math.min(120, (life >> 2) + irnd(life >> 2)) * 2 + v, irnd(256)); }

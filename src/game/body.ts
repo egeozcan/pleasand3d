@@ -26,10 +26,12 @@ export function fly(w: World, b: Body): Land | null {
   if (b.y > b.peak) b.peak = b.y;
   const n = Math.ceil(Math.max(Math.abs(b.vx), Math.abs(b.vy), Math.abs(b.vz)) / 0.8) || 1;
   const wall = (x: number, y: number, z: number) => { for (let k = 0; k < b.tall; k++) { const Y = Math.floor(y + k + 0.3); if (Y >= H) continue; if (x < 1 || z < 1 || x >= W - 1 || z >= D - 1) return true; if (FLOOR[w.get(Math.floor(x), Y, Math.floor(z))]) return true; } return false; };
+  /* (at the edge of the world there is nothing to bounce off: they slide down the inside of it, and it still counts as far) */
+  const edge = (x: number, z: number) => x < 1 || z < 1 || x >= W - 1 || z >= D - 1;
   for (let q = 0; q < n; q++) {
     const nx = b.x + b.vx / n, nz = b.z + b.vz / n;
-    if (wall(nx, b.y, b.z)) b.vx *= -0.45; else b.x = nx;
-    if (wall(b.x, b.y, nz)) b.vz *= -0.45; else b.z = nz;
+    if (wall(nx, b.y, b.z)) b.vx = edge(nx, b.z) && !edge(b.x, b.z) ? 0 : b.vx * -0.45; else b.x = nx;
+    if (wall(b.x, b.y, nz)) b.vz = edge(b.x, nz) && !edge(b.x, b.z) ? 0 : b.vz * -0.45; else b.z = nz;
     const ny = b.y + b.vy / n, Y = Math.floor(ny);
     if (Y >= H) { b.y = ny; continue; }
     const X = Math.floor(b.x), Z = Math.floor(b.z);

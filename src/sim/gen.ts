@@ -89,6 +89,8 @@ export function generate(w: World, seed: number, look = 0): Land {
   for (let pass = 0; pass < 5; pass++) for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
     const k = z * W + x; if (rock[k]) continue; const a = [lv[k - 1], lv[k + 1], lv[k - W], lv[k + W], lv[k - W - 1], lv[k - W + 1], lv[k + W - 1], lv[k + W + 1], lv[k]].sort((p, q) => p - q); if (a[8] - a[0] < 4) lv[k] = a[4];
   }
+  /* an island has water all the way round it, or it is only the end of a beach: a channel too deep to wade */
+  for (let k = 0; k < W * D; k++) { const q = Math.hypot((k % W) - land.island[0], Math.floor(k / W) - land.island[1]); if (q > 10.5 && q < 20) lv[k] = Math.min(lv[k], Math.round(13 + Math.max(0, Math.abs(q - 13.7) - 0.8) * 1.6)); }
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const k = z * W + x, h = clamp(lv[k], 4, H - 8);
     const slope = Math.max(Math.abs(hs[k] - (hs[k + 1] ?? hs[k])), Math.abs(hs[k] - (hs[k + W] ?? hs[k])));

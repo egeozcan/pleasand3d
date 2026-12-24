@@ -229,3 +229,5 @@ details summary { cursor: pointer; color: var(--gold); padding: 10px 0 6px; font
 #gift.shy, #askb.shy { padding: 4px 7px; } #gift.shy:not(:hover) > div, #askb.shy:not(:hover) > div { display: none; } #gift.shy .px { width: 30px; height: 30px; animation: none; } #askb.shy i .px { width: 30px; height: 30px; }
 #ahead.far > div:not(.when), #ahead.far [data-n] { display: none; } #ahead.far { opacity: .85; padding: 3px 8px; } #ahead.far .when { border: 0; padding: 0; }
 #news div:not(:nth-last-child(-n+2)) { display: none; }
+/* nothing shows through between the two that stay put */
+@media (max-width: 900px) { #tools [data-t=hand] { box-shadow: -4px 0 0 var(--panel), 6px 0 8px -2px rgba(10, 6, 20, .8); } }
