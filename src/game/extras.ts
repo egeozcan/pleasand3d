@@ -4,9 +4,10 @@ import type { Valley, Folk } from "./valley.ts";
 import { at, W, D, YS, SX, xOf, yOf, zOf } from "../sim/world.ts";
 import { LIQUID, M } from "../sim/mats.ts";
 import { clamp, irnd, pick } from "../sim/util.ts";
+import { altered } from "./ahead.ts";
 
 /* a fire in the grass comes on in lanes, each with a mind of its own, and each can be put out */
-export interface Lane { x: number; z: number; a: number; t: number; out: number; hit: boolean; leap?: number; }
+export interface Lane { x: number; z: number; a: number; t: number; out: number; hit: boolean; leap?: number; round?: number; }
 export interface Spook { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; tx: number; tz: number; home: number; hp: number; t: number; gone: number; id: number; cap?: boolean; }
 /* a snowball the size of a cottage, and it knows where the cottages are */
 export interface Ball { x: number; y: number; z: number; ox: number; oy: number; oz: number; r: number; roll: number; yaw: number; hp: number; back: number; home: number; t: number; id: number; core?: boolean; }
@@ -26,10 +27,10 @@ export function startBlaze(v: Valley, n: number, from?: number, leap = 0): [numb
   /* from wherever there is the most grass to burn, as far off as it goes */
   const [vx, vz] = v.land.village; const A = from ?? grassy(v);
   let R = 42; while (R > 24 && (Math.cos(A) * R + vx < 6 || Math.sin(A) * R + vz < 6 || Math.cos(A) * R + vx > W - 7 || Math.sin(A) * R + vz > D - 7)) R -= 2;
-  v.blaze = []; for (let k = 0; k < n; k++) { const a = A + (k - (n - 1) / 2) * 0.13; /* (sand does not burn: where there is a lot of it, it starts at the edge of the grass) */ let r = R; const dry = (q: number) => { const x = Math.round(vx + Math.cos(a) * q), z = Math.round(vz + Math.sin(a) * q); return burns(v, x, z); }; while (r > 17 && !(dry(r) && dry(r - 1) && dry(r - 2) && dry(r - 3))) r--; const x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r; v.blaze.push({ x: clamp(x, 4, W - 5), z: clamp(z, 4, D - 5), a: a + Math.PI, t: irnd(20), out: 0, hit: false, leap }); }
+  v.blaze = []; for (let k = 0; k < n; k++) { const a = A + (k - (n - 1) / 2) * 0.13; /* (sand does not burn: where there is a lot of it, it starts at the edge of the grass) */ let r = R; const dry = (q: number) => { const x = Math.round(vx + Math.cos(a) * q), z = Math.round(vz + Math.sin(a) * q); return burns(v, x, z) && !wetAt(v, x, z, v.w.ground(x, z)); }; while (r > 17 && !(dry(r) && dry(r - 1) && dry(r - 2) && dry(r - 3))) r--; const x = vx + Math.cos(a) * r, z = vz + Math.sin(a) * r; v.blaze.push({ x: clamp(x, 4, W - 5), z: clamp(z, 4, D - 5), a: a + Math.PI, t: irnd(20), out: 0, hit: false, leap }); }
   return [vx + Math.cos(A) * R, vz + Math.sin(A) * R];
 }
-const wetAt = (v: Valley, x: number, z: number, g: number) => { const w = v.w; for (let y = g - 1; y <= g + 3; y++) for (let q = -2; q <= 2; q++) for (let p = -2; p <= 2; p++) if (w.inside(x + p, y, z + q) && w.get(x + p, y, z + q) === M.WATER) return true; return v.clouds.some(c => c.kind !== "storm" && Math.hypot(c.x - x, c.z - z) < 10); };
+const wetAt = (v: Valley, x: number, z: number, g: number) => { const w = v.w; /* (one drop does not do it) */ let n = 0; for (let y = g - 1; y <= g + 3; y++) for (let q = -2; q <= 2; q++) for (let p = -2; p <= 2; p++) if (w.inside(x + p, y, z + q) && w.get(x + p, y, z + q) === M.WATER && ++n > 3) return true; return v.clouds.some(c => c.kind !== "storm" && Math.hypot(c.x - x, c.z - z) < 10); };
 export function stepBlaze(v: Valley, pace: number) {
   const w = v.w, [vx, vz] = v.land.village; for (const L of v.blaze) {
     if (L.out) continue; L.t++; const x = Math.round(L.x), z = Math.round(L.z), g = w.ground(x, z);
@@ -42,8 +43,10 @@ export function stepBlaze(v: Valley, pace: number) {
     for (const q of [1, 2]) { const X = Math.round(L.x + dx * q), Z = Math.round(L.z + dz * q), G = w.ground(X, Z); if (!burns(v, X, Z, G) || G < g - 2 || G > g + 5 || LIQUID[w.get(X, G + 1, Z)]) stop++; }
     /* with a wind behind it, it goes over a ditch, and maybe another. (a wall is another matter) */
     if (stop > 1 && L.leap) { let q = 1; const wall = (k: number) => { const X = clamp(Math.round(L.x + dx * k), 0, W - 1), Z = clamp(Math.round(L.z + dz * k), 0, D - 1), G = w.ground(X, Z); return G > g + 1 || G > v.wasY[Z * W + X] + 1; }; let tall = false; while (q < 8 && (q < 3 || !burns(v, Math.round(L.x + dx * q), Math.round(L.z + dz * q)))) { if (wall(q)) tall = true; q++; } if (!tall && q < 8) { L.leap--; L.x += dx * q; L.z += dz * q; v.cue("whoosh", L.x, g + 2, L.z); v.tell("the wind has blown it over the ditch!", "bad"); for (let k = 0; k < 9; k++) w.throwBit(x, g + 2, z, dx * 0.3 + (Math.random() - 0.5) * 0.2, 0.5, dz * 0.3 + (Math.random() - 0.5) * 0.2, M.FIRE); continue; } }
+    /* a bare patch or a step in the ground, that nobody made, it goes round, if there is a way round. what somebody has dug or built is what stops it */
+    let ex = nx, ez = nz; if (stop > 1 && (L.round ?? 0) < 40 && ![1, 2, 3].some(q => altered(v, Math.round(L.x + dx * q), Math.round(L.z + dz * q)))) for (const o of [0, 0.5, -0.5, 0.95, -0.95, 1.4, -1.4]) { const b = a + (L.a > 0 ? o : -o), X = Math.round(L.x + Math.cos(b) * 1.5), Z = Math.round(L.z + Math.sin(b) * 1.5), G = w.ground(X, Z); if (burns(v, X, Z, G) && G >= g - 12 && G <= g + 5 && !LIQUID[w.get(X, G + 1, Z)] && !altered(v, X, Z)) { L.round = (L.round ?? 0) + 1; ex = L.x + Math.cos(b) * 1.5; ez = L.z + Math.sin(b) * 1.5; stop = 0; break; } }
     if (stop > 1) { L.out = v.tick; v.note("doused", x, g, z, 1, undefined, "ditch"); continue; }
-    L.x = nx; L.z = nz; const s = v.siteAt(Math.round(nx + dx * 2), Math.round(nz + dz * 2), 1);
+    L.x = ex; L.z = ez; const s = v.siteAt(Math.round(nx + dx * 2), Math.round(nz + dz * 2), 1);
     if (s && s.kind !== "hearth" && s.kind !== "farm" && s.once) { L.hit = true; L.out = v.tick; let n = 0; for (let k = 0; k < 400 && n < 7; k++) { const i = s.cells[irnd(s.cells.length)], c = w.m[i]; if ((c === M.THATCH || c === M.PLANK) && Math.hypot(xOf(i) - nx, zOf(i) - nz) < 7 && !w.m[i + YS]) { w.put(i + YS, M.FIRE, 60); n++; } } }
     else if (Math.hypot(nx - vx, nz - vz) < 5) L.out = v.tick;
     /* and it frightens people, and gives whoever has a bucket something to aim at */

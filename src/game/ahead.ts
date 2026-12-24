@@ -17,7 +17,7 @@ export const COMING: { name: string; icon: string; say: string }[] = [
 const made = (m: number) => m === M.PLANK || m === M.BRICK || m === M.GLASS || m === M.ICE || m === M.STONE || m === M.SAND || m === M.RUBBLE || m === M.DIRT;
 const leafy = (m: number) => m === M.LEAF || m === M.PINE || m === M.BLOSSOM || m === M.WOOD || m === M.BERRY;
 /* is there something here that was not here to begin with: a wall two up, or a ditch two down? */
-function altered(v: Valley, x: number, z: number) {
+export function altered(v: Valley, x: number, z: number) {
   if (x < 1 || z < 1 || x > W - 2 || z > D - 2 || v.siteAt(x, z, 1)) return false; let g = v.w.ground(x, z); /* (snow is not a wall. it only looks like one) */ while (g > 1 && v.w.get(x, g, z) === M.SNOW) g--; const i = z * W + x, was = v.wasY[i], m = v.w.get(x, g, z);
   if (leafy(v.wasM[i])) return m === M.BRICK || m === M.PLANK && !!FLOOR[v.w.get(x, g - 1, z)]; return g >= was + 2 && made(m) || g <= was - 2;
 }
