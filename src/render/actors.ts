@@ -220,6 +220,7 @@ export class Actors {
       if (s.t > 60) { for (let k = 0; k < 9; k++) { const h = k * 1.5 + rnd(0, 0.6), r = (s.t < 150 ? 0.7 : 1.9) * (1 - k / 11) + rnd(0, 0.3); b.box(s.x, y + 2.4 - h, s.z, r * 2, 1.6, r * 2, 1, 0.85 - k * 0.07, 0.35 - k * 0.03, 3.4); } light.add(clamp(s.x, 0, W - 1), clamp(y, 0, H - 1), clamp(s.z, 0, D - 1), 9, 5, 1.6); } }
     void t;
   }
+  /* and one more, that nobody down there believes in */ also: ((b: Boxes, t: number) => void) | null = null;
   posts: [number, number, number][] = []; veil: Boxes | null = null;
   private spook(b: Boxes, g: { x: number; y: number; z: number; ox: number; oy: number; oz: number; yaw: number; t: number; hp: number; gone: number; id: number; cap?: boolean }, al: number, t: number, light: LightBox) {
     const k = g.gone ? 1 - g.gone / 60 : 1, sc = 1.25 * (0.4 + 0.6 * k), x = lerp(g.ox, g.x, al), y = lerp(g.oy, g.y, al), z = lerp(g.oz, g.z, al), e = frame(x + (g.hp < 60 ? rnd(-0.18, 0.18) : 0), y, z, g.yaw, Math.sin(t * 1.6 + g.id) * 0.12, sc, 1), W0 = [0.3, 0.52, 0.66] as const, gl = 2 + 0.7 * k, P = (a: number, c: number, q: number, sx: number, sy: number, sz: number, col: ArrayLike<number>, u = gl, rx = 0, py = 0, pz = 0) => b.part(e, a, c, q, sx, sy, sz, col, u, rx, py, pz);
@@ -235,7 +236,7 @@ export class Actors {
     const w = v.w, night = v.hour > 0.8 || v.hour < 0.22;
     for (const f of v.folk) { if (f.inside && f.anim === "sleep" && !(f.home && this.lids.has(f.home.id))) continue; const dd = Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z); this.big = 1 + 0.5 * clamp((dd - 70) / 90, 0, 1); this.folk(b, v, f, al, t, dd < 210); if (night && v.ideas.has("lanterns") && f.moved) { light.add(f.x, f.y + 2, f.z, 0.5, 0.3, 0.12); b.box(f.x + Math.cos(f.yaw) * 1.3, f.y + 1.3, f.z - Math.sin(f.yaw) * 1.3, 0.5, 0.6, 0.5, 1, 0.7, 0.3, 2.6); } if (f.burning) light.add(f.x, f.y + 2, f.z, 1.1, 0.5, 0.12); }
     for (const d of v.ducks) if (!d.dead) this.duck(b, d, al, t);
-    this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t); b.alive = b.n;
+    this.goat(b, v.goat, al, t); if (v.giant) this.giant(b, v.giant, al, t); this.also?.(b, t); b.alive = b.n;
     for (const g of v.ghosts) { const q = 0.75 * (1 - g.t / 240), x = g.x + Math.sin(g.t * 0.05) * 0.8; b.box(x, g.y + 3, g.z, 1.6, 2.2, 1.4, 0.85, 0.92, 1, q); b.box(x, g.y + 1.7, g.z, 1.8, 0.8, 1.5, 0.85, 0.92, 1, q * 0.7); b.box(x, g.y + 5.4, g.z, 1.6, 0.2, 1.6, 1, 0.85, 0.3, 2); }
     /* hot water: only ever seen, never spilt */
     for (const s of v.sites) if (s.kind === "baths" && s.once) { const y = s.y + 1.55 + Math.sin(t * 1.3 + s.x) * 0.06; this.veil!.box(s.x + s.w / 2, y, s.z + s.d / 2, s.w - 6, 1.1, s.d - 6, 0.16, 0.62, 0.86, 0.62); if (Math.random() < 0.12) this.smoke(s.x + 3 + rnd(0, s.w - 6), y + 1, s.z + 3 + rnd(0, s.d - 6), 1, 1.2, [0.9, 0.94, 1], 1.6); }

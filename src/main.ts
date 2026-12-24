@@ -41,16 +41,17 @@ const host = {
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
   },
   async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look = -1) {
-    wake(); play("tool"); if (playing && !wishes.lost && kind !== "retry") { playing = false; await save(v, wishes, view()); } if (kind === "retry") { const s = await load("before"); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } kind = "new"; }
-    if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox" ? "sandbox" : look < 0 ? "last" : look); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); return; } }
+    wake(); play("tool"); if (playing && !wishes.lost && kind !== "retry") { playing = false; await save(v, wishes, view()); } if (kind === "retry") { const s = await load("before"); if (s && s.v.look === v.look && s.v.hearts > 0) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } /* (no note of how it was? then they unpack again, all the same) */ v.hearts = 1; wishes.lost = false; wishes.troubleT = 30 * 60; begin(); return; }
+    if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox" ? "sandbox" : look < 0 ? "last" : look); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); if (v.hearts <= 0 && !wishes.sandbox) { wishes.lost = true; ui.lost(); } return; } }
     use(new Valley((Math.random() * 1e6) | 0, false, Math.max(0, look)), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
   },
   async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
 };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
-function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = clock; lead = 0; ui.show(true); }
+function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = -99; troubled = wishes.open.some(o => o.trouble && !o.done); lead = 0; ui.show(true); }
 
 { const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0), false, +(q.get("look") ?? 0) % 4); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
+actors.also = (b, t) => { if (playing) hand.glove(b, t); };
 const ui = new UI(host, hud, engine.cam); ui.title(); host.applySettings();
 for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => wake(), { capture: true });
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (playing && !wishes.lost) save(v, wishes, view()); sleepAudio(); } else wake(); });
@@ -75,9 +76,10 @@ const step0 = Actors.prototype.cue; actors.cue = function (c, l) { if (c.t === "
 /* which roofs are off: all of them, or only the one being looked into */
 let lidKey = "", lidAt = -1;
 function lids(t: number) {
-  if (Math.abs(t - lidAt) < 0.2 && lidAt >= 0) return; lidAt = t; const one = playing && !ui.roofs ? ui.looking() : null, l = !playing ? [] : v.sites.filter(s => (s.beds || s.kind === "hall") && s.once && (ui.roofs || s === one)), key = l.map(s => s.id + ":" + s.cells.length).join() + v.seed;
+  if (Math.abs(t - lidAt) < 0.2 && lidAt >= 0) return; lidAt = t; const one = playing && !ui.roofs ? ui.looking() : null, l = !playing ? [] : v.sites.filter(s => (s.beds || s.kind === "hall") && s.once && (ui.roofs || s === one)), key = l.map(s => s.id + ":" + s.cells.length).join() + v.seed + (playing && ui.roofs);
   if (key === lidKey) return; lidKey = key; actors.lids = new Set(l.map(s => s.id)); const cut = new Set<number>(), old = engine.vox.cut, YS_ = W * D;
   for (const s of l) { let y0 = 99; for (let k = 0; k < s.cells.length; k++) if ((s.mats[k] === M.THATCH || tiled(s.mats[k])) && !(s.mats[k] === M.TILE && s.look % 6 === 4 && (s.cells[k] / YS_ | 0) < s.y + 6)) y0 = Math.min(y0, (s.cells[k] / YS_) | 0); if (s.look % 6 === 3 && s.beds) y0 = Math.min(y0, s.y + 12); for (const i of s.cells) if (((i / YS_) | 0) >= y0 - 1) { cut.add(i); if (((i / YS_) | 0) < H - 1) cut.add(i + YS_); } }
+  /* (and the leaves, while we are at it: half of what goes on goes on under a tree) */ if (playing && ui.roofs) { const [vx, vz] = v.land.village, m = v.w.m; for (let z = Math.max(0, vz - 46); z < Math.min(D, vz + 46); z++) for (let x = Math.max(0, vx - 46); x < Math.min(W, vx + 46); x++) if (Math.hypot(x - vx, z - vz) < 46) for (let y = 8; y < H; y++) { const i = y * YS_ + z * W + x, c = m[i]; if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) cut.add(i); } }
   engine.vox.cut = hand.bare = cut.size ? cut : null; for (const q of [cut, old]) if (q) for (const i of q) v.w.touch(i);
 }
 function frame(now: number) {

@@ -9,7 +9,7 @@ type Good = "food" | "wood" | "stone" | "gold";
 export interface Answer { name: string; icon: string; text: string; cost?: Partial<Record<Good, number>>; do: () => string; }
 export interface Ask { id: string; who: string; icon: string; title: string; text: string; opts: Answer[]; }
 interface Kind { id: string; icon: string; ready: (w: Wishes) => boolean; make: (w: Wishes, f: Folk) => Omit<Ask, "id" | "who" | "icon">; }
-const LIFE = TPS * 110;
+const LIFE = TPS * 240;
 const cheer = (w: Wishes, n: number) => { for (const f of w.v.folk) { f.joy = Math.max(0, Math.min(100, f.joy + n)); if (n > 20) w.v.say(f, "dance", Math.random() < 0.4); } };
 const gain = (w: Wishes, s: Good, n: number) => { const h = w.v.hearth(); w.v.stock[s] += n; w.bag.push({ k: "gain", s, n, x: h.x + 3, y: h.y + 8, z: h.z + 3 }); };
 const grown = (w: Wishes) => w.v.folk.filter(f => !f.kid && f.mode === "ground");
@@ -19,7 +19,7 @@ export const ASKS: Kind[] = [
     { name: "The yellow stuff", icon: "gold", text: "8 gold, no questions asked.", cost: { wood: 30 }, do: () => { gain(w, "gold", 8); return "swapped a shed full of wood for a small bag of gold"; } },
     { name: "A book", icon: "bulb", text: "They will have a NEW IDEA by supper.", cost: { food: 16 }, do: () => { w.v.thought += 90 + w.v.ideas.size * 55; return "bought a book, and passed it round"; } },
     { name: "Good day to you", icon: "arrow", text: "Nothing bought, nothing lost.", do: () => "sent the pedlar on" }] }) },
-  { id: "family", icon: "people", ready: w => !w.v.sad && w.v.folk.length > 5 && w.v.folk.length < w.v.most + 2, make: w => { const n = 2 + irnd(2); return { title: `${n === 2 ? "Two" : "Three"} of them, and no luggage`, text: "“Our village had a visit from a very large duck. Is there room by your fire?” There are no beds for them yet.", opts: [
+  { id: "family", icon: "people", ready: w => !w.v.sad && w.v.folk.length > 5 && w.v.folk.length < w.v.most + 2, make: w => { const n = 2 + (w.ask?.n ?? 0) % 2; return { title: `${n === 2 ? "Two" : "Three"} of them, and no luggage`, text: "“Our village had a visit from a very large duck. Is there room by your fire?” There are no beds for them yet.", opts: [
     { name: "Come in, come in", icon: "home", text: `${n} new villagers, tonight. They are hungry, and need a roof.`, cost: { food: n * 4 }, do: () => { const h = w.v.hearth(); for (let k = 0; k < n; k++) { const f = w.v.addFolk(h.x - 2 + k * 3, h.z + 9); f.joy = 90; f.hunger = 40; w.v.say(f, "camp", true); } return `took in ${n} strangers, and moved up a bit`; } },
     { name: "A parcel for the road", icon: "food", text: "They will speak well of you: 1 star.", cost: { food: 5 }, do: () => { w.star(1); return "sent some travellers off with a pie"; } },
     { name: "We are full", icon: "close", text: "Nobody feels very good about it.", do: () => { cheer(w, -18); return "turned some travellers away, and were quiet all evening"; } }] }; } },
@@ -56,7 +56,7 @@ export function asks(w: Wishes) {
   if (w.ask) { if (!w.said) { const k = ASKS.find(q => q.id === w.ask!.id), f = v.folk.find(q => q.id === w.ask!.f) ?? v.folk[0]; if (!k || !f) { w.ask = null; return; } w.said = { id: k.id, icon: k.icon, who: f.name, ...k.make(w, f) }; } if (!bad && --w.ask.t <= 0) reply(w, w.said.opts.length - 1, true); return; }
   if (bad || w.stars < 7 || --w.askT > 0) return; const c = w.coming(); if (c && c.secs < 30) { w.askT = TPS * 20; return; }
   const l = grown(w); if (!l.length) return; const can_ = ASKS.filter(k => !w.asked.slice(-4).includes(k.id) && k.ready(w)); if (!can_.length) { w.askT = TPS * 30; return; }
-  const k = can_.sort((a, b) => w.asked.filter(q => q === a.id).length - w.asked.filter(q => q === b.id).length || Math.random() - 0.5)[0], f = pick(l); w.asked.push(k.id); w.ask = { id: k.id, f: f.id, t: LIFE }; w.said = null; w.askT = TPS * (110 + irnd(50)); v.cue("bell", f.x, f.y, f.z, 0); v.say(f, "hello", true);
+  const k = can_.sort((a, b) => w.asked.filter(q => q === a.id).length - w.asked.filter(q => q === b.id).length || Math.random() - 0.5)[0], f = pick(l); w.asked.push(k.id); w.ask = { id: k.id, f: f.id, t: LIFE, n: irnd(1000) }; w.said = null; w.askT = TPS * (170 + irnd(70)); v.cue("bell", f.x, f.y, f.z, 0); v.say(f, "hello", true);
 }
 export function reply(w: Wishes, n: number, late = false) {
   const q = w.said, a = q?.opts[n]; if (!q || !a || !late && !can(w, a)) return null; for (const [k, c] of Object.entries(a.cost ?? {}) as [Good, number][]) w.v.stock[k] -= c;

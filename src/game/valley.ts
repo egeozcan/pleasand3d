@@ -60,6 +60,7 @@ export interface Rocket { x: number; y: number; z: number; vx: number; vy: numbe
 const SKINS = ["#f1c7a0", "#e0a878", "#c68650", "#8d5a34", "#5e3a22"], SHIRTS = ["#c84a3a", "#3a7ac8", "#4aa84a", "#d8c048", "#a85ac8", "#e08a3a", "#f0f0e0", "#4a8a8a", "#d86a9a"], PANTS = ["#4a3a2a", "#3a3a4a", "#5a4a30", "#2a3a5a"];
 const HATS: [number, string[]][] = [[0, ["#7a4a22", "#2f5a2a", "#a8322a", "#2a4a8a", "#6a3a8a"]], [1, ["#5a4a3a", "#3a5a3a", "#7a2a2a", "#4a4a6a"]], [2, ["#e2bd5e"]], [3, ["#4a2a12", "#2a221e", "#e0c050", "#c8642a", "#b0b0b0"]], [2, ["#d8b054"]], [5, ["#26222e"]]];
 
+const SIDES = [-YS, YS, 1, -1, SX, -SX], AROUND: number[] = []; for (const a of [0, -1, 1]) for (const b of [0, -1, 1]) for (const c of [0, -1, 1]) if (a || b || c) AROUND.push(a * YS + b * SX + c);
 export class Valley {
   w = new World(); nav: Nav; land: Land; seed: number;
   tick = 0; clock = 0.34 * DAY; year = TPS * 20;
@@ -471,15 +472,18 @@ export class Valley {
   /* where the lake, the river and the pond came up to on the first day */ wasS = new Uint8Array(W * D);
   wasY = new Uint8Array(W * D); wasM = new Uint8Array(W * D);
   /* bits of hillside and halves of trees that a bang has left hanging in the air come down. (what somebody has built stays where it was put) */
+  private crumbT = 0; private firm = new Uint8Array(W * H * D); private pass = 1;
+  /* (every column gets its turn, a few at a time and in no order anybody would notice: twice a minute, all the way round. what holds to the ground is not asked again until the next time) */
   private crumble() {
-    const w = this.w, x = 1 + irnd(W - 2), z = 1 + irnd(D - 2); let y = w.top(x, z); while (y > 4 && w.m[at(x, y - 1, z)]) y--; if (y < 6) return; let i = at(x, y, z); if (!HANGS[w.m[i]] || w.m[i - YS]) return;
-    const seen = new Set([i]), l = [i]; for (let k = 0; k < l.length; k++) { i = l[k]; for (const d of [-YS, YS, 1, -1, SX, -SX]) { const j = i + d, c = w.m[j]; if (!c || seen.has(j) || LIQUID[c] || c === M.FIRE || c === M.SNOW || c === M.TUFT || c === M.FLOWER) continue; if (!HANGS[c] || l.length > 420 || this.owned(j)) return; seen.add(j); l.push(j); } }
+    const n = this.crumbT++, N = (W - 2) * (D - 2); if (n % N === 0) { this.pass = (this.pass % 250) + 1; } const c0 = (n * 7919) % N, w = this.w, x = 1 + (c0 % (W - 2)), z = 1 + ((c0 / (W - 2)) | 0); let y = w.top(x, z); while (y > 4 && w.m[at(x, y - 1, z)]) y--; if (y < 6) return; let i = at(x, y, z); if (!HANGS[w.m[i]] || w.m[i - YS] || this.firm[i] === this.pass) return;
+    const seen = new Set([i]), l = [i]; for (let k = 0; k < l.length; k++) { i = l[k]; const q0 = w.m[i], leafy = q0 === M.LEAF || q0 === M.PINE || q0 === M.BLOSSOM; /* (leaves hold on by their corners) */ for (const d of leafy ? AROUND : SIDES) { const j = i + d, c = w.m[j]; if (!c || seen.has(j) || LIQUID[c] || c === M.FIRE || c === M.SNOW || c === M.TUFT || c === M.FLOWER) continue; if (!HANGS[c] || l.length > 420 || this.firm[j] === this.pass || this.owned(j)) { for (const q of l) this.firm[q] = this.pass; return; } seen.add(j); l.push(j); } }
+    /* (the tip of a palm leaf on a palm that is still standing is where it ought to be) */ { const c = w.m[l[0]]; if ((c === M.LEAF || c === M.PINE || c === M.BLOSSOM) && w.trees.some(t => !t.dead && w.m[t.cells[0]] === M.WOOD && Math.hypot(t.x - x, t.z - z) < 14 && t.cells.includes(l[0]))) { for (const q of l) this.firm[q] = this.pass; return; } }
     for (const j of l) { const c = w.m[j]; w.clear(j); if (w.nb < 2400 && Math.random() < (c === M.LEAF || c === M.PINE || c === M.BLOSSOM ? 0.12 : 0.5)) w.throwBit(xOf(j) + 0.5, yOf(j) + 0.5, zOf(j) + 0.5, rnd(-0.04, 0.04), 0, rnd(-0.04, 0.04), c === M.TURF ? M.DIRT : c === M.STONE ? M.RUBBLE : c); }
   }
   private heal() {
     /* gold, ore and coal are not good at hanging about in the air */
     for (let k = 0; k < 5; k++) { const w = this.w, x = irnd(W), z = irnd(D); for (let y = 3; y < H - 1; y++) { const i = at(x, y, z), c = w.m[i]; if ((c === M.GOLD || c === M.ORE || c === M.COAL) && !w.m[i - YS] && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([p, q]) => w.inside(x + p, y, z + q) && FLOOR[w.get(x + p, y, z + q)] && w.get(x + p, y, z + q) !== c) && !this.owned(i)) { w.clear(i); w.throwBit(x + 0.5, y, z + 0.5, x < 2 ? 0.2 : x > W - 3 ? -0.2 : 0, 0, z < 2 ? 0.2 : z > D - 3 ? -0.2 : 0, c); } } }
-    if (this.tick % 4 === 0) this.crumble();
+    for (let k = 0; k < 24; k++) this.crumble();
     if (this.vent) this.flowed = this.tick; const w = this.w, hot = this.tick - this.flowed < TPS * 8;
     for (let k = 0; k < 170; k++) {
       const x = 2 + irnd(W - 4), z = 2 + irnd(D - 4), c = z * W + x, g = w.ground(x, z), i = at(x, g, z), m = w.m[i], up = w.m[i + YS];
