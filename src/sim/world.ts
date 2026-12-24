@@ -536,7 +536,7 @@ export class World {
     const m = this.m; if (left <= OILY + 1) { this.put(i, M.EMPTY, 0, 0); return; } if (this.tick & 1) this.a[i] = left - 1; if (m[i - YS] === M.EMPTY) { this.swap(i, i - YS); return; }
     for (let k = 0; k < 6; k++) { const j = i + N6[k], q = m[j]; if (q === M.OIL) { if (Math.random() < 0.34) this.ignite(j); } else if (BURN[q] && Math.random() < BURN[q] * 0.1) this.ignite(j); else if ((q === M.SNOW || q === M.ICE) && Math.random() < 0.15) { this.put(j, M.WATER); this.emit("melt", j); } }
     /* (a film of it on water is all islands. the flames lean over) */
-    if (left & 1) for (let k = 0; k < 2; k++) { const p = irnd(9) - 4, q = irnd(9) - 4, x = xOf(i) + p, z = zOf(i) + q; if (x < 1 || z < 1 || x > W - 2 || z > D - 2) continue; for (const d of [0, YS, -YS]) { const j = i + p + q * SX + d; if (m[j] === M.OIL && Math.random() < 0.6) this.ignite(j); } }
+    if (left & 1) for (let k = 0; k < 5; k++) { const p = irnd(13) - 6, q = irnd(13) - 6, x = xOf(i) + p, z = zOf(i) + q; if (x < 1 || z < 1 || x > W - 2 || z > D - 2) continue; for (const d of [0, YS, -YS]) { const j = i + p + q * SX + d; if (m[j] === M.OIL && Math.random() < 0.6) this.ignite(j); } }
     if (m[i + YS] === M.EMPTY && Math.random() < 0.3) this.put(i + YS, M.FIRE, 8 + irnd(16));
   }
 

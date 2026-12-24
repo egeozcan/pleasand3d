@@ -554,7 +554,8 @@ export class Valley {
     for (let k = this.meteors.length - 1; k >= 0; k--) {
       const m = this.meteors[k]; m.x += m.vx; m.y += m.vy; m.z += m.vz;
       if (m.hit) { m.vy -= 0.03; if (m.x < -30 || m.z < -30 || m.x > W + 30 || m.z > D + 30 || m.y < -10) { this.meteors.splice(k, 1); continue; } }
-      const c = m.y >= H || (!m.hit && m.gx !== undefined && Math.hypot(m.x - m.gx, m.z - m.gz!) > 9) ? 0 : w.get(m.x | 0, m.y | 0, m.z | 0);
+      /* (out past the edge there is nothing to run into, and a golden one that was caught is in somebody's hand) */
+      const c = m.y >= H || !w.inside(m.x | 0, m.y | 0, m.z | 0) || (m.gold && m.hit) || (!m.hit && m.gx !== undefined && Math.hypot(m.x - m.gx, m.z - m.gz!) > 9) ? 0 : w.get(m.x | 0, m.y | 0, m.z | 0);
       if ((c && !SOFT[c] && c !== M.WATER) || m.y < 2) {
         const X = m.x | 0, Y = Math.max(3, Math.round(m.y - m.r * 0.3)), Z = m.z | 0, R = Math.ceil(m.r) + 2;
         w.explode(m.x, Y, m.z, m.r, m.r < 4 ? 0.3 : 0.5);
