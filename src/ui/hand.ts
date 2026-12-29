@@ -19,7 +19,8 @@ import { play } from "./audio.ts";
 export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
 type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
 type Pin = { x: number; y: number; height: number; lift: number; back: number; focusY: number; startDist: number };
-type Pinch = { d: number; a: number; x: number; y: number; yaw: number; dist: number; turned: number; zoomed: number };
+type Pinch = { d: number; a: number; x: number; y: number; yaw: number; dist: number; pitch: number; start: number };
+const aimRise = (lift: number, back: number) => lift * 0.4 + back * 0.35;
 const V = () => new THREE.Vector3();
 
 export class Hand {
@@ -112,7 +113,7 @@ export class Hand {
   private offset(a: Pin, dy = 0) {
     const r = this.el.getBoundingClientRect(), k = Math.tan(this.cam.fov * Math.PI / 360);
     const u = ((a.x - r.left) * 2 / r.width - 1) * k * this.cam.aspect, v = (1 - (a.y - r.top) * 2 / r.height) * k;
-    const dist = this.dist + a.back, rise = a.lift * 0.4 + a.back * 0.35;
+    const dist = this.dist + a.back, rise = aimRise(a.lift, a.back);
     const up = Math.sin(this.pitch) * dist + a.lift - rise, flat = Math.cos(this.pitch) * dist;
     return groundOffset(u, v, a.height + dy + rise, this.yaw, Math.atan2(up, flat), Math.hypot(up, flat));
   }
@@ -147,15 +148,6 @@ export class Hand {
   }
   setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
   private looked(turned: number, zoomed: number) {
-    /* A pan can straddle frames. Count the largest deliberate excursion
-       from the initial span, so alternating finger updates cannot add up. */
-    const p = this.pinch;
-    if (p) {
-      const angle = Math.abs(this.tyaw - p.yaw), scale = Math.abs(Math.log(this.tdist / p.dist));
-      turned = angle > 0.04 ? Math.max(0, angle - p.turned) : 0;
-      zoomed = scale > 0.04 ? Math.max(0, scale - p.zoomed) : 0;
-      p.turned += turned; p.zoomed += zoomed;
-    }
     this.wishes.looked += turned * 0.7 + zoomed * 0.9;
     this.wishes.turned += turned; this.wishes.zoomed += zoomed;
   }
@@ -166,13 +158,13 @@ export class Hand {
     const d = this.tdist;
     this.tdist = clamp(d * k, CLOSE, FAR);
     this.tpitch = Math.max(this.tpitch, lowPitch(this.tdist));
-    this.looked(0, Math.abs(Math.log(this.tdist / d)));
+    if (!this.pinch) this.looked(0, Math.abs(Math.log(this.tdist / d)));
   }
   turn(dx: number, dy: number, pinned = false) {
     this.manual(false);
     if (!pinned) this.pivot = null;
     this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, lowPitch(this.tdist), HIGH);
-    this.looked(Math.abs(dx) + Math.abs(dy), 0);
+    if (!this.pinch) this.looked(Math.abs(dx) + Math.abs(dy), 0);
   }
   pan(dx: number, dy: number) {
     this.manual(true); this.pivot = null;
@@ -276,7 +268,8 @@ export class Hand {
       this.clearWait();
       if (this.down) this.release(true);
       this.turning = this.inside = false;
-      this.pinch = { ...this.span(), yaw: this.tyaw, dist: this.tdist, turned: 0, zoomed: 0 };
+      const span = this.span();
+      this.pinch = { ...span, start: span.d, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
       this.pin(this.pinch.x, this.pinch.y);
       return;
     }
@@ -298,14 +291,17 @@ export class Hand {
     const [a, b] = [...this.ptr.values()];
     return { d: Math.max(16, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
-  /* Touch hardware sends one move per finger. Compare complete spans once
-     per picture, or a straight pan also registers a tiny twist and pinch. */
+  /* Use the starting span so a finger briefly hitting a zoom limit cannot
+     change the final distance or tilt of a parallel pan. */
   private gesture() {
     const a = this.pinch;
     if (!a || this.ptr.size !== 2) return;
     const b = this.span();
     this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
-    if (b.d !== a.d) this.zoom(a.d / b.d, true);
+    if (b.d !== a.d) {
+      this.zoom((a.dist * a.start / b.d) / this.tdist, true);
+      this.tpitch = Math.max(a.pitch, lowPitch(this.tdist));
+    }
     if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);
     Object.assign(a, b);
   }
@@ -329,6 +325,12 @@ export class Hand {
     if (!this.enabled) { this.cancel(); return; }
     this.gesture(); this.ptr.delete(e.pointerId);
     if (this.pinch) {
+      /* Fingers can report on opposite sides of a frame. Only the net
+         rotation and zoom as the gesture ends count for Look Around. */
+      if (this.ptr.size === 1) {
+        const turn = Math.abs(this.tyaw - this.pinch.yaw), zoom = Math.abs(Math.log(this.tdist / this.pinch.dist));
+        this.looked(turn > 0.04 ? turn : 0, zoom > 0.04 ? zoom : 0);
+      }
       if (!this.ptr.size) { this.pinch = null; this.inside = false; }
       return;
     }
@@ -849,7 +851,7 @@ export class Hand {
     const lift = this.clearance = this.hillLift(c, dt);
     c.y += lift;
     if (!this.reduced && s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
-    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit && !this.reduced) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
+    this.cam.lookAt(this.f.x, this.f.y + aimRise(lift, this.back), this.f.z); if (this.orbit && !this.reduced) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
   }
   /* the ring on the ground, the plumb line, what is in the hand */
   /* the hand. it has been in charge all along, and it is time somebody saw it */

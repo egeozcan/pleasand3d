@@ -98,8 +98,17 @@ test("parallel two-finger panning cannot earn the turn or zoom tutorial", () => 
     frame();
   }
   assert.ok(Math.hypot(h.f.x - x, h.f.z - z) > 2);
+  finger("up", 2); finger("up");
+  assert.equal(h.wishes.turned, 0); assert.equal(h.wishes.zoomed, 0);
+  const { dist, yaw, pitch } = h;
+  finger("down", 1, 350); finger("down", 2, 450);
+  finger("move", 1, 400, 350); frame();
+  finger("move", 2, 500, 350); frame();
+  finger("up", 1); finger("up", 2);
+  assert.ok(Math.abs(h.yaw - yaw) + Math.abs(h.dist - dist) + Math.abs(h.pitch - pitch) < 1e-6);
   assert.equal(h.wishes.turned, 0); assert.equal(h.wishes.zoomed, 0);
   /* A short pinch that ends between frames must still count once. */
+  finger("down", 1, 350); finger("down", 2, 450);
   finger("move", 2, 610, 425); finger("up", 2); finger("up");
   assert.ok(h.wishes.turned > 0 && h.wishes.zoomed > 0);
 });
@@ -119,9 +128,10 @@ test("a pinch, twist or cancellation does not tap the selected tool", t => {
   finger("down", 1, 350); finger("down", 2, 450);
   t.mock.timers.tick(300);
   finger("move", 2, 540, 350); frame();
-  assert.ok(h.dist < dist && h.wishes.turned > 0 && h.wishes.zoomed > 0);
+  assert.ok(h.dist < dist);
   assert.ok(h.navigating);
   finger("up", 2); finger("move", 1); finger("up", 1); frame(); h.turnOf();
+  assert.ok(h.wishes.turned > 0 && h.wishes.zoomed > 0);
   assert.equal(h.occupied, false); assert.equal(v.ducks.length, start);
   assert.equal(h.wishes.acts.length, 0);
 
