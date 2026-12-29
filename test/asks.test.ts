@@ -4,6 +4,7 @@ import { TPS, Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
 import { ASKS, asks, can, reply } from "../src/game/asks.ts";
 import { pack, unpack } from "../src/save.ts";
+import { W, D } from "../src/sim/world.ts";
 import { M } from "../src/sim/mats.ts";
 const run = (v: Valley, w: Wishes, s: number) => { for (let k = 0; k < s * TPS; k++) { v.step(); v.w.events.length = 0; v.w.hot.length = 0; v.cues.length = 0; w.step(); } };
 const ready = () => { const v = new Valley(7), w = new Wishes(v), h = v.hearth(); v.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); run(v, w, 10); w.stars = 12; w.granted.push("fire"); w.troubleT = TPS * 600; w.momentT = 1e9; v.stock = { food: 90, wood: 90, stone: 90, gold: 20 }; for (let k = 0; k < 4; k++) v.addFolk(h.x + k, h.z + 10); w.bag.length = 0; return { v, w }; };
@@ -31,7 +32,7 @@ test("a roof over the fire is not a wall round it, and nobody knocks a hole in i
 });
 test("puddles on the grass do not turn into ice, and the lake still does", () => {
   const v = new Valley(7), w = new Wishes(v, true), [vx, vz] = v.land.village; v.year = Math.round(25200 * 0.62); run(v, w, 1); for (let k = 0; k < 160; k++) { v.w.throwBit(vx - 12 + Math.random() * 24, 34, vz - 12 + Math.random() * 24, 0, -0.4, 0, M.WATER); if (k % 4 === 0) run(v, w, 0.05); }
-  run(v, w, 50); let ice = 0, lake = 0; for (let z = 1; z < 143; z++) for (let x = 1; x < 143; x++) { const y = v.w.top(x, z); if (v.w.get(x, y, z) !== M.ICE) continue; if (v.wasS[z * 144 + x]) lake++; else if (Math.hypot(x - vx, z - vz) < 16) ice++; }
+  run(v, w, 50); let ice = 0, lake = 0; for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) { const y = v.w.top(x, z); if (v.w.get(x, y, z) !== M.ICE) continue; if (v.wasS[z * W + x]) lake++; else if (Math.hypot(x - vx, z - vz) < 16) ice++; }
   assert.ok(v.w.warmth < -0.4, String(v.w.warmth)); assert.ok(lake > 100, String(lake)); assert.ok(ice < 8, String(ice));
 });
 test("flowers sown thick by the fire are counted, and stay counted", () => {

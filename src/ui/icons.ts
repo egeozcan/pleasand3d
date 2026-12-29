@@ -1,37 +1,87 @@
-/* every little picture in the interface, drawn a pixel at a time. a letter is a colour; a space is nothing. */
-import { DEF, M } from "../sim/mats.ts";
-const PAL: Record<string, string> = {
-  k: "#1a1420", w: "#ffffff", W: "#dfe7f5", g: "#8f98ac", G: "#5b6379", s: "#f1c7a0", S: "#c68650", b: "#8a5a36", B: "#5c3820", y: "#ffd23f", Y: "#f0a020", o: "#ff8a1f", r: "#e0453a", R: "#9c2632",
-  l: "#8ccc55", L: "#4d9a3f", D: "#2c6a3a", c: "#6fd3ff", C: "#2f8fd8", n: "#1f5fa8", p: "#c14fe0", P: "#7a2f9e", t: "#e2bd5e", T: "#b08430", h: "#ff9ab8", a: "#a59db2", A: "#6d6682", m: "#45e07a", e: "#c9a06a",
+/* Hand-drawn sprites on a sixteen-pixel grid. Each slash starts a new row.
+   Leave the outside edge of ink to the renderer. The dark pixels inside a
+   sprite separate fingers, planks, the rim of a jar, and so on. */
+const ink: Record<string, string> = {
+  k: "#21152e", K: "#392741", A: "#574665", a: "#9885ab",
+  w: "#fffefd", W: "#e1ecff", g: "#a7bfd5", G: "#607498", V: "#354363",
+  i: "#fff4b8", y: "#ffda50", Y: "#f4a12d", o: "#ff7c2d", O: "#bf4a2a",
+  s: "#ffd29d", S: "#e39960", e: "#cc8241", b: "#99502f", B: "#663037",
+  r: "#ff5647", R: "#ac2839", h: "#ff9ab9", H: "#da467f", u: "#ffe0e4",
+  l: "#b3ed63", L: "#60bc4f", D: "#288956", d: "#165942", m: "#4de8aa",
+  t: "#aaeeed", T: "#28bba8", c: "#63dfff", C: "#2b9ae4", n: "#3158ac",
+  v: "#c5a6ff", p: "#a465eb", P: "#7043ac", q: "#ef72ff", f: "#f3bb75",
 };
-const ART: Record<string, string> = {
-  bag: "....yyyy..../...y....y.../...YyyyyY.../..kbbbbbbk../.kbeebbbbbk./kbeebbbbbbBk/kbebbyybbbBk/kbbbbyybbbBk/kbbbbbbbbBBk/kbbbbbbbbBBk/.kBBBBBBBBk./..kkkkkkkk..",
-  hand: "....kk....../...kssk.kk../.kkssk.kssk./kssksskssk../kssssssssk../.kssssssssk./..ksssssssk./.kssssssssk./kssssssssk../ksssssssk.../.ksssssk..../..kkkkk.....",
-  dig: ".........kk./........kbbk/.......kbbk./......kbbk../.....kbbk.../.kk.kbbk..../kggkbbk...../kgggbk....../kgWgggk...../kgWWggk...../.kgggk....../..kkk.......",
-  match: "....y......./...yoy....../...yoy....../..yoroy...../..yoroy...../...yry....../...kek....../...kek....../...kek....../...kek....../...kek....../....k.......",
-  rain: "....WWWW..../...WWWWWW.../.WWWWWWWWWW./WWWWWWWWWWWW/gWWWWWWWWWWg/.gggggggggg./............/..C..C..C.../..C..C..C.../.C..C..C..../.C..C..C..../............",
-  snow: "...WWW....../.WWWWWWW..../WWWWWWWWWW../gWWWWWWWWWg./.ggggggggg../............/..w...w...w./.www.www..../..w...w...w./....w...w.../...www.www../....w...w...",
-  lightning: "......yyyy../.....yyyy.../....yyyy..../...yyyy...../..yyyyyyyy../.....yyyy.../....yyyy..../...yyy....../..yyy......./..yy......../.yy........./.y..........",
-  firework: "...y....r.../.y.y.y.r.r../..yyy...r..c/.yywyy....c./..yyy.....c./.y.y.y....../...y......../....k......./....krr...../.....rrr..../......rrw.../........w...",
-  meteor: "..........o./.......oo.oo/.....oooo.o./....oyoooo../..kkkyyoo.../.kGgGkyyoo../kGgGGGkyo.../kGGGkGkoo.../kGGGGGk...../kGkGGk....../.kkkk......./............",
-  nuke: "...kkkkk..../..kGGGGGk.../..kGgGGGk.../..kGgGGGk.../..kyyyyyk.../..kykykyk.../..kyyyyyk.../..kGgGGGk.../...kGGGk..../..rkGGGkr.../..rrkkkrr.../..r.....r...",
-  duck: ".....www..../....wwkww.../....wwwwooo./.....www..../w....www..../ww..wwwww.../wwwwwwwwww../.wwwWWwwww../.wwwwWWwww../..wwwwwww.../....o.o...../....o.o.....",
-  peasant: "....rrrr..../...rrrrrr.../..rrrrrrrr../...ssssss.../...sksks..../...ssssss.../....ssss..../..CCCCCCCC../..CCCCCCCC../..s.CCCC.s../....BBBB..../....B..B....",
-  lamp: "............/....kkkk..../...kyyyyk.../...kywwyk.../...kywwyk.../...kyyyyk.../....kkkk..../.....bb...../.....bb...../.....bb...../.....bb...../....bbbb....",
+
+const art: Record<string, string> = {
+  /* The hand and its tools */
+  hand: "......ii/...iikiskis/...iskissksS/...iskissksS.S/...iskissksSkS/ii.isssssssskS/iskisssssssssS/.issssSSssssSS/.isssSssssssSS/..sssSsssssSS/..SsssssssSS/...SSSSSSSS/....iggggG/....WgggGG",
+  dig: ".........YY/........YkkY/........YkkY/........fYY/.......fe/......fe/...g.fe/..wWGe/.wWWggG/wWWgggGG/wWgggGG/wgggGG/WggGG/ggG",
+  sand: "......iw/.....iyy/.....iyYf..i/....iyyyYf/...iwyyYfYf/..iyyfiyYee/..ifiyyYYYef/.iyyfYyfYYeef/iyyYYYyYfeeee/fffefeeeeeebb",
+  water: "......t/.....tc/.....tcc/....tcccC/...twcccC/...wcccCCC/..twccccCCn/.twWccccCCn/.twccccCCCn/.tcccccCCCn/.cCcccCCCnn/..CCCCCCnn/...Cnnnnn/....nnnn",
+  honey: "...iiiiii/..fYYYYYYe/..bBBBBBBb/..iyiyyYYY/..iyyyOOOY/..YiYbbbbY/.iYyyBBBBYf/iYyyYYYYYYYe/iYYbbbbbbYYe/iyYBiiyYBYYe/iyYBiyyYBYYe/.YYbbbbbbYe/.fYYYYYYYe/..eeOOOOb",
+  oil: "....wwwww/...gGKKKGg/...gG...Gg/.gggGGGGGgg/WWgVAAAAAVG../.WgVVVVVVVG..g/..ggVVVVVVGGgG/...gVVVyyVVGg/...gVViyyYVG/...GVVyyYYVG/...GVVoYYoVG/...GVVVVVVVG/...GGGGGGGGA",
+  lava: "...r...o/..oy..iy../..oyY.yYo/...oioYYo.r/.r.oyooyYoO/.oyiYyoiioO/.oiiiYyiyoOR/oYYRYiiyYyOR/OoRBoyiRoYYR/OBGVRyOBAoOR/BAgABoRVGOR/BAABKORVVA/.BBKKBBKK",
+  acid: ".........l/....www...i/....gGG...l/..l.W.g/....W.g/....Wlg/...WlllG/..WlllllG/.WlliwlllG/WllilllDllG/WlllllDllLG/WlDwllLLLDD/WLLLLDDDDD/.gGGGGGGGG",
+  soap: ".........tw/........t..c/.....wc.t..c/.....tc..cc/..uuuuuuu/..uhhhhhuuu/.uhhhhhhhhuu/uhhhuuuuhhhh/uhhuu..uhhhH/uhhhhhhhhhHH/hhhhhhhhhHHH/.hhhhhhHHHH/..HHHHHHH",
+  seed: ".........ll/........illL/.......lllL/..ll..lllD/.illLl.LD/..lllLLD/...DDDLL/......L/.....iLy/...iiYYYe/..iyYYYee/..iYYYeeb/...Yeebb/....bb",
+  turf: "...l....ll/..lL..l.LL/...L..L.L.l/.llLlLLLLlL/illllilllllLL/lLlLLlLLLLLLD/LLDLlLLLDLDDD/DDLDDDDDDDDDD/eDDfeDbeDbbDB/eebeeebbbbBB/eebeebbbbBBB/.ebbbbbBB/...bBBB",
+  moss: ".....l..l/....illllL/..illillLLL/.ilmlmmmlmLL/illLmmLLmmLLD/LLLDDDLDDDLDD/.DDDDDDDDDDD/....y..y/.....yy/....yy/.yy.....yyy/fYYYYYYYYYYYe/eeeeeebbbbbbb",
+  bush: ".....lLL/..llilLLL...l/.illLlLurLLlL/.LurLLLrrLDLL/illrRLLLLLLDD/illLLLurLLurD/.LLDDLrrRDLrD/llurLLLLDLLD/LlrrRDLLLDDD/LLLDDLLDDDD/.DDDDDeDDd/....ebbb/....bbbB",
+  glowcap: "...ttt/..twwwt/.twcccttC/twccccccC/ccCtcCCccC/CCCCCnnnnn/..nntgnn..tt/....tg...tccC/....tg..tccCCC/....tg..CCnnnn/.t..tg....tg/.ct.tg..c.tg/..cCgg.cCgG/...CnGGnng",
+  woodblock: ".......ffe/.....ffyyfee/...ffyyfffeeb/.ffiyfffeeeeb/iyfffeeeebbbb/feeebbbBbbebe/feBBbbebeeebb/feebfeeeebbBb/fybebbbBBbeeb/fyeebbeeeebbb/feBBBbeebbb/ebbbeebbb/..bbbbb",
+  stoneblock: ".....Wggg/...WWgggGGg/.WWgggGGgWWg/WgggGGgWWgggG/ggGGgWWgggGGV/GGWgggGGGGVVV/ggggGgVVVGGGV/gggGgVVGGGVVV/VVVVVGGGVVGGV/WggggGVVGGGVV/ggggGGGGGVV/..GGGVVVV/....VV",
+  glass: ".....tttttttt/....twwwwwwtC/...tw...wt.tC/..tw...wt..tC/.tw...wt...tC/twwwwwwwwt.tC/t...w..w.t.tC/t..w..w..t.tC/t.w..w...t.tC/tw..w....ttC/t..w....ttC/t.w.....tC/twwwwwwtt/cccccccc",
+  ice: "......w/.....wwt/....wwttc/...wwttccC/..twtctccC/.twtcctccCC/.tccccccCCn/.WccctcCCnn/.tCcccccCnn/ttcCccCCnnn/tccCcccCnn../.cCCnCCnn/...Cncnn/.....n",
+  lamp: ".....gg/....g..G/....g..G/...fYYYYe/..YYeeeebb/.eeeeebbbbb/..biyiYYOb/..biwiyYOb/..biyiyYOb/..biyyyYOb/..bYYoooOb/.fYYYYYeeeb/.eeeebbbbbB/..BBBBBBB",
+  match: ".....y/....yyo/....yYor/..o.yyyor/..yyiiiyr/.oyiiwiYo/.oyiiiyOo/.rOyRRor/..rRRrr/...ieb/...seb/...seb/...seb/...SeB",
+  gunpowder: "........y/......y.iy/.....e..y/..gGGeGGg/.WWggggggG/.GeebbebbG/feebbeebebB/feeebeeebbB/ggGGGGGGGGV/eeebbeebbbB/eeebbeebbbB/.eebbeebbB/.ggGGGGGGV/..BBBBBBB",
+  popseed: ".....y..r/....iy..y/.r...y....y/..yy....iy/.....hh/...hurrRR/.huhirrRrR/.hhrrRrrRR/..rRyrRrR/..rRYyRRR/..rryoRR/..RroRBB/...RRBB",
+  gas: ".....m/....mm..ll/....T...llL/..mmm....L/..mmT.m..mm/...T.mlm.mT/..T.mlllmmT/.mTmllillmDT/mmlliiillmDD/mmlililllmDT/mmllllllmDD/.TmmmmmmDD/..DDDTTDD",
+  thermite: ".....gGG....r/....gWWGG..iy/....gGGrGY.y/....rroorG/....rrrRR/...grrRRV/..giogGV/..gyyogr./..GoyrG/.y.rrG..y/..iyY.y/.iyY..iy/iyY....y/o",
+  firework: "..........rrr/.......rrrhrR/......rrhhrrR/.....rwhhrRR/.....iwwrRR/...yriwwRR/...ryyirR/..rwwyyY/..rriwrR/..RrrrR/..R.RRR/.y..RR/iy..R/y",
+  rain: ".....wwww/....wwWWWW/..wwWWWggWWg/.wWWWWWWWWgg/wWWWWWWWWgggg/WWWWWWWgggggg/gggggggggggGG/.GGGGGGGGGGG/..c...c...c/.tc..tc..tc/.cC..cC..cC/.C...C...C/n...n...n",
+  snow: ".....wwww/....wwWWWW/..wwWWWWWWWW/.wWWWWWWWWgg/wWWWWWWWWgggg/WWWWWWggggggg/.ggggggggggG/...t...t...t/..twt..w..twt/...t..www..t/..t....w..t/.www...t.www/..t...www.t/.......t",
+  lightning: "......iiiyy/.....iiiyy/.....iiyy/....iiyyY/...iiyyY/..iiyyyyyy/.iiyyyyyY/.yyyyyyY/....yyY/...yyY/..iyY/.yyY/.yY/y",
+  meteor: "............y/.........yoyo/......oyyyYo/.....oyiiyo/...roiiiiyY/..roORriyo/.roAGGORo/roGgaaARO/oGgaVAAO/OAGGGGAB/BOGAVAB/.RRABB/..BB",
+  nuke: ".........rrr/........Rrrrr/.......RrRRR/.yyy..gGVRR/..yygGGGGV/..gGgggGGGy/.WggkkyyGGyy/WggkyyyykGVy/WgkykkyyyVG/gGkyykkkyVV/GGyyyyykVV/.GVkkkyVV/..GGVVV",
+  duck: ".......wwww/......wwwwww/......wwwwkw/......wwwwwwYo/......wWWWYYYo/w......WWggg/.wwwwwWWWWg/.wWWWWWWWgg/..WWWggWggg/..gWWWggggG/...gggggGG/....Y..YY/...YY..YYY",
+  peasant: "....iyyyy/....iyyyY/...ffYYYYY/...rrrRRRR/.iyyyyyyyyyYe/YYeeeebebebbb/...bsisisSB/...bsksskSB/...BssssssB/....sSrrSS/..rrrWwwrrr/.rhrWrWWrrRr/.rRRWrrWrrRR/..BBbbbbBB",
+  spring: ".......t/..tt..tw..t/.twct.twcttc/tc..c.twc..cC/...ctwtcc../....cwtcc/.WWgctccggg/WgggctccgggG/ggGGctccGGGV/GVVVctccVVVV/GV.VctccV.VV/..cctttccc/.tctwwwttccC/CCCCccccCCCnn",
+  drain: "t.....c...t/.tc....c.ct/..cc..ccc/...ccccc/..WWcccWWg/.WggggggggG/WgVGVGVGVGgG/ggVGVGVGVGgG/ggVGVGVGVGgV/GgVGVGVGVGGV/.GVVVVVVVVV/..VVVVVVVV",
+  cloner: "........v/.....vvvpppp/....vuvppppP/....vpvvppPP/....vpppqPPP/..vvvPpppPPP/.vuuvvPPPppP/vuvvpppP.PP/vpqpppPP/vpppppPP/vpppppPP/.pPPPpP/...PP",
+  /* Resource and action icons */
+  people: "..iiiy....ww/..yiyY...rrrR/.yyyyYY..rrrrR/yYeeYYYe.isse/..skssk..ssks/..sssss..sssS/..SsssS..SSS/.ccWWWCC.rhrRR/cCcWCCnCrrrrR/CCnWCCnCRrrRR/CnnCCCnnRRRRR",
+  food: ".......e..ll/......be.llL/......bdLLD/..hrr.b.rrr/.urrrr.rrrRr/uwhrrrrrrrRR/whrrrrrrrRRR/hrrrrrrrrRRR/rrrrrrrrrRRR/rrrrrrrRRRRB/.rrrRRrRRRB/.rRRRRRRRBB/..RBB..BBB",
+  wood: ".......ffbb/......fffeeeb/....ffeebbffe/...ffebbbyiYe/.ffeebbbyeeeB/.eyeebbbYYeBB/ffYebbbbebBb/iyYYebbbBB/ifeeYeBBBB/ieYYebBB/YeebbB/.bbbB",
+  stone: "....WWWWW/...WWgggggg/..WWgggggGgG/.WgggWWgGGGGG/WgggWWggGGGGV/WgggggGGGGVVV/ggggggGGGVVVV/gGGGGGVVVVVA/.VVVAAVVVA",
+  gold: ".....iyyyy/....iwwyyYY/...iyyyyYYYo/..iyyyYYYOOO/.iyyyyYOOOOO/iyyyyyYOOO/YYoooOYO/OOOOOO",
+  star: "......i/......iy/.....iiyY/.....iyyY/....iiyyYY/iiiiyyyyyyYYYY/.iiyyyyyyyyYY/..iyyyyyyYYY/...iyyyyyYY/...yyyYYYYY/..iyyyYYoYY/..iyyYo..YYo/..yy......Yo/.y..........o",
+  lock: "....WWWgg/...WgGGGgg/..Wg.....gG/..Wg.....gG/..gG.....GV/.WgggggggGGG/WggggggggGGGV/WggggkkggGGGV/ggggkkkkGGGGV/gggggkkGGGGGV/gGGGGkkGGGGVV/GGGGGGGGGGVVV/.VVVVVVVVVVV",
+  bag: ".....ffff/....iY..eb/....Yb..bb/..ffyyyyYee/.fYeeeeeebbB/.fYeeeeebbBB/fYYYbbbeeebbB/feyyYYeeebebB/feBBiiyBBBebB/feeeYYeeebbbB/feebbbeeeBbbB/febbbeeebbBbB/.bbbbbbbbBbB/..BBBBBBBBB",
+  home: "......y...eb/.....iyi..eb/....iyyYY.eb/...iyyyyYYY/..iyyyyyYYYY/.iyyyyYYyyyYe/iyyyYYyyyyYYYe/Yeeeebeeeeeebb/..wWiWWWWWWb/..wCCWbbbWWb/..wCCWebbWWb/..WWWWeybWWb/..bebbebbebb/..BBBBBBBBBB",
+  build: ".WWgggg..ggg/WgggWWgGGGGGG/WgGGGGG..GGV/.G..GGG..VVV/....ffe....V/....fYe/....fYe/....Yee/....Yee/....Yeb/....Yeb/....ebb/....bbb",
+  gear: ".....WWW/..W..WWW..g/.WWWgWWWgggg/..WWggggggG/..Wgg...ggG/WWgg.....ggGG/WWgg.....ggGG/Wggg.....gGGG/..ggg...ggG/..ggggggGGG/.ggGGgggGGGG/..G..gGG..G/.....GGG",
+  book: "..YYYYYYYYYYY/.iwWWWWWWWWgY/iwwWWWWWWWgYe/YrrrYrrrrrRRb/YrhrYrrrrrrRb/YrhrYYYYYrRRb/YrhrYrrrrrRRb/YrhrYrrrrrRRb/YrhrYYYYYrRRb/YrhrYrrrrrRRb/YrrrYrrrrrRRb/yrrrYrrrrrRBb/.BBBBBBBBBBB",
+  roofs: "......rr/...rrhrR/..rhrrRRRR/.rrrRrrrRRR/rrrRRrrrRrrR/rrRRRrrRrrRRR/RR...RR.RRRR/....ii/..ii..ii/.ie....ei/ii......ee/ie......ee/YYeeeeeeeY",
+  world: ".....ttcc/...tttllccc/..twwlLLLccC/.tlltlLLccCCC/.tlLttcccCLLC/tccLLLcCCLLLCn/tccLLLccCLDCnn/tcccLLcCCCCCnn/cCCcLLLCcnCnln/.CCcLLDccCLDn/.nCcLDCCCnnnn/..nnCnCCnnnn/...nnnnnnnn/.....nnnn",
+  play: "w/ww/www/wwww/wwwww/wwwwww/WWWWWW/WWWWW/WWWW/WWW/WW/W",
+  pause: "www..www/www..www/www..www/www..www/www..www/www..www/www..www/WWW..WWW/WWW..WWW/WWW..WWW/WWW..WWW",
+  fast: ".wwww/ww..ww..w...w/....ww...w.w/..www.....w/.ww......w.w/WWWWWW..w...w/WWWWWW",
+  faster: "ww..ww/ww..ww..w...w/ww..ww...w.w/wwwwww....w/WWWWWW...w.w/....WW..w...w/....WW",
+  undo: "....i/...ii/..iyy/.iyyyyyyyyy/iyyyyyyyyyyy/.yyyyYYYYyyyy/..yyY......yy/...yY......yY/....Y.....yyY/.........yyY/......yyyYY/......YYY",
+  close: "ww.......ww/www.....www/.www...www/..www.www/...wwwww/....www/...WWWWW/..WWW.WWW/.WWW...WWW/WWW.....WWW/WW.......WW",
+  /* Reading the valley */
+  map: "...iii.....ii/.iiiiyy..iiiiy/iiilliyyiiiciy/iillLiyyiccciy/iyLLDiyyiclliy/icLLDiyccilliy/icccciyciririy/iiillyceiirriy/illliicyiririy/illLicyyiiiyiy/iyyyiyyYiiiyYy/iiiyyYYYyyyY/iyY...YYY",
+  needle: "....i/....y/...iyY/...iyY/..iyyYo/..iyyYo/.iyiiYYo/..WWggG/..gggGG/...ggG/...gGG/....G/....G",
+  tilt: "......iy/.....iyyy/....iyyyyY/......yY/...WW.yY.WW/..W...YY...W/.W..........W/W............W/.W..........g/..gg......gg/....gggggg",
+  peak: "......ww/.....wwwW/.....wWWg/....wwWWgg/...wwwWgWg/...wwggWggg/..wwgWWggGg/..WggWWggGGg/.gWggggGGGGg/.gggGggGGVGGG/gggGggGGVVVGGG/GGGGGGGVVVVVVG",
+  island: "......llL/...lllLLLD/..LLLDeDLLL/...L..e..LL/......e/...l..ee.lL/.llilllLLLDD/yylLLLDDDDDYf/.yyyyYYYYYYf/.ttttttttttt/cccttcccttcccc/.CCCCCnnCCCC",
+  grove: ".....uuhh/..uuuhhhhH/.uuhhhhHhhh/.uhuuuhhhhhh/uuhhhhhHhhhHH/hhhHhuuhhHHHH/hHHhhhhhHHHRR/.HHHHHHHRRRR/...BeeBBeB/....bebeB/.....ebB/.....ebB/..llllbeLLL/.LLLDDDDDDD",
+  arch: ".....fYYYYY/...fyyYeeeeeb/..fyeeeOOOOOb/.fYeOOOBOOOObb/.fOOOB....OOOb/.eOOB......OOb/feOOb......Yeb/eOOB.......eOb/eOOB.......eOb/OOOb......eeOb/BBb..tttt..BbB/..cccttccccc/..CCCCnnCCC",
+  isles: "........l/...l...llL/..llL..lLD/..lLD.illLL/.illLL.lLDD/..lLDDLLLDDD/.LLLDL..bB/..bB...ffYee/.ffYYeeCCccCCn/ccCcccCCnnnCn/CCnnnn...l/.cc...llLllL/.....YYeeeee/....ccccCCCCn",
+  stones: "..WgggggggGG/.ggGGGGGGGGV/..WgG...ggV/..WGG...ggV/..gGG...gGV/..gGV...gGV.Wg/..gGV...gGV.gG/WggGV...GGV.gG/gggGV...GGV.GV/gggGV...GGV.GV/GGVVVhhhVVVvVV/.vphhhvppppp/..PPppppP",
+  /* Other marks from the book and progress cards */
   tree: "....llll..../..llllllll../.lllLlllLll./.llLlllllll./lllllLllLlll/.LlllllllLL./..LLllLLLL../....LbbL..../.....bb...../.....bb...../.....bb...../....bbbb....",
-  bush: "............/............/....llll..../..llrlllll../.lllllllrll./.lrllrlllll./lllllllllrll/llrlllrlllll/LlllllllllLL/.LLLLLLLLLL./....BB....../............",
-  spring: "............/..kkkkkk..../.kggggggk.../.kgkkkkggk../.kgk..kggk../.kkk..kggk../.CC...kggk../.CC...kggk../......kkkk../.CC........./.cC........./..C.........",
-  drain: "............/............/.CC......C../..CC....CC../...CC..CC.../....CCCC..../.kkkkkkkkkk./.kgkgkgkgkk./.kgkgkgkgkk./.kgkgkgkgkk./.kkkkkkkkkk./............",
-  cloner: "............/..pppp....../..pPPpgggg../..pPPpg..g../..pppp...g../....g..www../..wwwwwwwww./.ww.pppp.ww./....pPPp..../....pPPp..../....pppp..../............",
-  star: ".....yy...../.....yy...../....yyyy..../....ywyy..../yyyyywyyyyyy/.yyywyyyyyY./..yyyyyyyY../...yyyyyY.../..yyyyyyyY../..yyyYYyyY../.yyY....yyY./.Y........Y.",
-  lock: "....gggg..../...g....g.../...g....g.../...g....g.../..kkkkkkkk../..kGGGGGGk../..kGGkkGGk../..kGGkkGGk../..kGGGkGGk../..kGGGGGGk../..kkkkkkkk../............",
-  people: "...rr....tt./..rrrr..tttt/...ss....ss./...ss....ss./..CCCC..llll/..CCCC..llll/..CCCC..llll/...BB....BB./...BB....BB./...BB....BB./............/............",
-  wood: "............/............/..bbbbbbbb../.bbbbbbbbee./.BBBBBBBeBBe/.BBBBBBBeBBe/..BBBBBBBee./.bbbbbbbbee./.BBBBBBBeBBe/.BBBBBBBeBBe/..BBBBBBBee./............",
-  stone: "............/............/....aaaa..../...awwaaa.../..awaaaaAa../..aaaaaaAAa./.aaaaaaAAAA./.aaaaaAAAAA./.AAAAAAAAAA./..AAAAAAAA../............/............",
-  food: "............/......LL..../.....L....../...rr.rrr.../..rrrrrrrr../..rwrrrrrR../..rwrrrrrR../..rrrrrrrR../..rrrrrrRR../...rrrrRR.../....RRRR..../............",
-  gold: "............/............/............/....yyyyy.../...ywwyyYY../..yyyyyyYYY./..YYYYYYYYY./.yyyyyyyyyY./.ywwyyyyyYY./.yyyyyyyyYY./.YYYYYYYYYY./............",
-  book: "............/..rrrrrrrrr./.rRRRRRRRRr./.rRyyyyyyRr./.rRyRRRRyRr./.rRyyyyyyRr./.rRRRRRRRRr./.rRRRRRRRRr./.rrrrrrrrrr./.rwwwwwwwww./..rrrrrrrrr./............",
-  gear: "....gggg..../.gg.gggg.gg./.gggggggggg./..ggg..ggg../gggg....gggg/ggg......ggg/ggg......ggg/gggg....gggg/..ggg..ggg../.gggggggggg./.gg.gggg.gg./....gggg....",
   market: "............/.rrwwrrwwrr./rrrwwrrwwrrr/rrrwwrrwwrrr/.r.ww.rr.ww./.b........b./.b.ll.rr..b./.beeeeeeeeb./.bbbbbbbbbb./.bBBBBBBBBb./.b........b./............",
   flag: "..k........./..krrrrr..../..krrrrrrrr./..krrwwrrrr./..krrwwrrrr./..krrrrrrrr./..k...rrrrr./..k........./..k........./..k........./.kkk......../............",
   note: ".....kkkkkk./.....kyyyyk./.....kyyyyk./.....kykkyk./.....kykkyk./.....kyk.kyk/.....kyk.kyk/..kkkyk.kyk./.kyyyyk.kyyk/.kyyyyk.kyyk/..kyyk...kk./...kk.......",
@@ -47,7 +97,6 @@ const ART: Record<string, string> = {
   skull: "............/..wwwwwwww../.wwwwwwwwww./.wwwwwwwwww./.wkkwwwwkkw./.wkkwwwwkkw./.wwwwkkwwww./..wwwwwwww../...wkwwkw.../...wwwwww.../............/............",
   bang: "....yyyy..../....yyyy..../....yyyy..../....yyyy..../....yyyy..../.....yy...../.....yy...../............/............/....yyyy..../....yyyy..../............",
   bulb: "....yyyy..../...yyyyyy.../..yywyyyyy../..ywyyyyyy../..yyyyyyyy../..yyyyyyyy../...yyyyyy.../....yYYy..../....gggg..../....GGGG..../....gggg..../.....GG.....",
-  home: ".....tt...../....tttt..../...tttttt.../..tttttttt../.tttttttttt./TTTTTTTTTTTT/.wwwwwwwwww./.wwCCwwbbww./.wwCCwwbbww./.wwwwwwbbww./.wwwwwwbbww./............",
   wheat: ".....y....../....yYy...../...y.y.y..../...YyYyY..../...y.y.y..../...YyYyY..../....YyY...../.....l....../.....l..l.../...l.l.l..../....ll....../.....l......",
   bucket: "...gggggg.../..g......g../.g........g./.bbbbbbbbbb./.bcccccccCb./.bbbbbbbbbb./..gggggggg../..bbbbbbbb../..bbbbbbbb../..gggggggg../...bbbbbb.../............",
   brick: "............/.rrrrkrrrrr./.rrrrkrrrrr./.kkkkkkkkkk./.rrkrrrrkrr./.rrkrrrrkrr./.kkkkkkkkkk./.rrrrkrrrrr./.rrrrkrrrrr./.kkkkkkkkkk./.rrkrrrrkrr./............",
@@ -58,37 +107,32 @@ const ART: Record<string, string> = {
   baths: "...c...c..../....c...c.../...c...c..../............/WWWWWWWWWWWW/.wCCcCCcCCw./.wcCCcCCcCw./.wCCCCCCCCw./.wnCCnCCnCw./.wwwwwwwwww./..w......w../............",
   light: ".....rr...../....rrrr..../yy..kyyk..yy/.yy.kyyk.yy./....wwww..../....rrrr..../....rrrr..../....wwww..../...wwwwww.../...rrrrrr.../...rrrrrr.../..gggggggg..",
   rocket: ".....rr...../....rrrr..../....wwww..../...wwwwww.../...wcCCcw.../...wcCCcw.../...wwwwww.../..rwwwwwwr../.rrwwwwwwrr./.rr.yyyy.rr./....oyyo..../.....oo.....",
-  roofs: ".....rr...../...rrrrrr.../.rrrrrrrrrr./............/..y..yy..y../............/.WWWWWWWWWW./.W........W./.W.bbb....W./.W.bbb..e.W./.W......e.W./.WWWWWWWWWW.",
-  world: "....CCCC..../..CClLCCCC../.CClLLLCCCC./.CLLLLCClLC./CCCLLCClLLLC/CCCCLCCLLLLC/CCCCCCCLLLCC/CCClCCCCLLCC/.ClLLCCCLCC./.CLLLLCCCCC./..CLLCCCCC../....CCCC....",
   goldduck: ".....yyy..../....yykyy.../....yyyyooo./.....yyy..../y....yyy..../yy..yyyyY.../yyyyyyyyyY../.yyyYYyyyY../.yyyyYYyyY../..YYYYYYY.../.wwwwwwwww../wwwwwwwwwww.",
-  play: "...ww......./...wwww...../...wwwwww.../...wwwwwww../...wwwwwwww./...wwwwwwww./...wwwwwww../...wwwwww.../...wwww...../...ww......./............/............",
-  pause: "............/..www..www../..www..www../..www..www../..www..www../..www..www../..www..www../..www..www../..www..www../..www..www../............/............",
-  fast: "............/ww....ww..../wwww..wwww../wwwww.wwwww./wwwwwwwwwwww/wwwwwwwwwwww/wwwww.wwwww./wwww..wwww../ww....ww..../............/............/............",
   arrow: ".....yy...../.....yy...../.....yy...../.....yy...../.....yy...../.yyyyyyyyyy./..yyyyyyyy../...yyyyyy.../....yyyy..../.....yy...../............/............",
-  close: "............/.ww......ww./.www....www./..www..www../...wwwwww.../....wwww..../....wwww..../...wwwwww.../..www..www../.www....www./.ww......ww./............",
   heart: "............/..rr....rr../.rrrr..rrrr./.rwrrrrrrrr./.rwrrrrrrrr./.rrrrrrrrrr./..rrrrrrrr../...rrrrrr.../....rrrr..../.....rr...../............/............",
 };
-/* a heap, a drop or a block, for the plain materials */
-function stuff(g: CanvasRenderingContext2D, m: number, shape: "heap" | "drop" | "cube" | "tuft") {
-  const c = DEF[m].cols, px = (x: number, y: number, k: string) => { g.fillStyle = k; g.fillRect(x, y, 1, 1); };
-  const n = c.length, at = (x: number, y: number) => c[(x * 7 + y * 13 + x * y) % n];
-  if (shape === "heap") { const w = [2, 4, 6, 6, 8, 10, 10, 12]; for (let r = 0; r < 8; r++) for (let k = 0; k < w[r]; k++) px(6 - w[r] / 2 + k, 3 + r, k === 0 || k === w[r] - 1 ? shade(at(k, r), 0.72) : r < 2 || k < w[r] * 0.3 ? shade(at(k, r), 1.12) : at(k, r)); }
-  else if (shape === "drop") { const w = [2, 2, 4, 4, 6, 8, 8, 8, 8, 6, 4]; for (let r = 0; r < 11; r++) for (let k = 0; k < w[r]; k++) { const x = 6 - w[r] / 2 + k; px(x, r, k === 0 || k === w[r] - 1 ? shade(c[0], 0.7) : at(x, r)); } px(4, 6, "#ffffff"); px(4, 7, shade(c[0], 1.5)); }
-  else if (shape === "cube") { for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) { const d = Math.abs(x - 5.5); if (y >= d * 0.55 && y <= 6.4 - d * 0.55) px(x, y, shade(at(x, y), 1.22)); else if (y > 6.4 - d * 0.55 && y <= 11.6 - d * 0.55) px(x, y, shade(at(x, y), x < 6 ? 0.92 : 0.62)); } }
-  else { for (const [x, h] of [[1, 5], [3, 8], [5, 10], [7, 7], [9, 9], [10, 4]]) for (let y = 0; y < h; y++) px(x, 11 - y, y > h - 3 ? shade(c[0], 1.3) : at(x, y)); }
+
+const made = new Map<string, string>();
+export const iconNames = () => Object.keys(art);
+export function pixels(id: string) {
+  const rows = art[id].split("/"), width = Math.max(...rows.map(row => row.length));
+  const size = 16, left = (size - width) >> 1, top = (size - rows.length) >> 1;
+  const colors = new Array<string>(size * size).fill("");
+  for (const [y, row] of rows.entries()) for (let x = 0; x < row.length; x++) {
+    if (row[x] === ".") continue;
+    const i = (top + y) * size + left + x;
+    colors[i] = ink[row[x]];
+    for (const d of [-1, 1, -size, size]) if (!colors[i + d]) colors[i + d] = ink.k;
+  }
+  return colors;
 }
-export function shade(h: string, k: number) { const v = parseInt(h.slice(1), 16), f = (s: number) => Math.min(255, Math.round(((v >> s) & 255) * k)); return `rgb(${f(16)},${f(8)},${f(0)})`; }
-const MATS: Record<string, [number, "heap" | "drop" | "cube" | "tuft"]> = {
-  sand: [M.SAND, "heap"], water: [M.WATER, "drop"], seed: [M.SEED, "heap"], woodblock: [M.PLANK, "cube"], stoneblock: [M.BRICK, "cube"], honey: [M.HONEY, "drop"], gunpowder: [M.GUNPOWDER, "heap"], moss: [M.SPRINGMOSS, "cube"], oil: [M.OIL, "drop"],
-  lava: [M.LAVA, "drop"], popseed: [M.POPSEED, "heap"], ice: [M.ICE, "cube"], acid: [M.ACID, "drop"], glass: [M.GLASS, "cube"], soap: [M.SOAP, "heap"], gas: [M.GAS, "drop"], thermite: [M.THERMITE, "heap"], glowcap: [M.GLOWCAP, "tuft"], turf: [M.TURF, "cube"],
-};
-const made: Record<string, string> = {};
+
 export function icon(id: string): string {
-  if (made[id]) return made[id];
-  const cv = document.createElement("canvas"); cv.width = cv.height = 12; const g = cv.getContext("2d")!;
-  if (ART[id]) ART[id].split("/").forEach((r, y) => { for (let x = 0; x < 12; x++) { const c = PAL[r[x]]; if (c) { g.fillStyle = c; g.fillRect(x, y, 1, 1); } } });
-  else if (MATS[id]) stuff(g, ...MATS[id]);
-  return (made[id] = cv.toDataURL());
+  const known = made.get(id);
+  if (known) return known;
+  const cv = document.createElement("canvas"); cv.width = cv.height = 16;
+  const g = cv.getContext("2d")!;
+  pixels(id).forEach((color, i) => { if (color) { g.fillStyle = color; g.fillRect(i % 16, i >> 4, 1, 1); } });
+  const image = cv.toDataURL(); made.set(id, image); return image;
 }
 export const img = (id: string, cls = "") => `<img class="px ${cls}" src="${icon(id)}" alt="" draggable="false">`;
-export const iconNames = () => [...Object.keys(ART), ...Object.keys(MATS)];

@@ -144,9 +144,10 @@ export class Engine {
       for (let k = 0; k < 5; k++) { const w = s * (0.52 - k * 0.098); b.box(x, y + s * (0.3 + k * 0.17), z, w, s * 0.17, w, c[0] * (1 + k * 0.16), c[1] * (1 + k * 0.16), c[2] * (1 + k * 0.1)); }
     };
     for (let k = 0; k < 64; k++) {
-      const a = (k / 64) * 6.283 * 3 + r() * 0.3, d = 125 + (k / 64) * 330 + r() * 26, x = W / 2 + Math.cos(a) * d, z = D / 2 + Math.sin(a) * d, R = 15 + r() * 22, top = 1 + r() * 8;
+      const a = (k / 64) * 6.283 * 3 + r() * 0.3, edge = Math.min(W / Math.abs(Math.cos(a)), D / Math.abs(Math.sin(a))) / 2;
+      const d = edge + 41 + (k / 64) * 330 + r() * 26, x = W / 2 + Math.cos(a) * d, z = D / 2 + Math.sin(a) * d, R = 15 + r() * 22, top = 1 + r() * 8;
       /* steps and ledges, like the valley's own: a heap of columns, highest somewhere near the middle, with bands in the rock */
-      const n0 = d < 270 ? 5 : 3, cw = (R * 1.25) / n0, ox = (r() - 0.5) * 1.2, oz = (r() - 0.5) * 1.2, hs: number[][] = [];
+      const n0 = d - edge < 190 ? 5 : 3, cw = (R * 1.25) / n0, ox = (r() - 0.5) * 1.2, oz = (r() - 0.5) * 1.2, hs: number[][] = [];
       for (let q = 0; q < n0; q++) for (let p = 0; p < n0; p++) {
         const u = p - (n0 - 1) / 2, w = q - (n0 - 1) / 2, e = Math.hypot(u, w); if (e > n0 * 0.56) continue; const y = Math.round(top + 2.5 - Math.pow(Math.hypot(u - ox, w - oz), 1.7) * (n0 > 3 ? 1.5 : 3) + r() * 2.4), X = x + u * cw, Z = z + w * cw, t = 0.88 + r() * 0.24, deep = 13 + r() * 9; hs.push([X, y, Z]);
         b.box(X, y - 0.7, Z, cw, 1.4, cw, G[0] * t, G[1] * t, G[2] * t); b.box(X, y - 2.4, Z, cw * 0.98, 2.2, cw * 0.98, E[0] * t, E[1] * t, E[2] * t); b.box(X, y - 3.4 - deep / 2, Z, cw * 0.96, deep, cw * 0.96, K[0] * t, K[1] * t, K[2] * t); b.box(X, y - 21 - deep / 2, Z, cw * 0.84, 36 - deep, cw * 0.84, K[0] * 0.75 * t, K[1] * 0.75 * t, K[2] * 0.8 * t);
@@ -154,7 +155,7 @@ export class Engine {
       const n = look === 1 ? r() * 3 : 7 + r() * 9; for (let q = 0; q < n; q++) { const c = hs[Math.floor(r() * hs.length)]; pine(c[0] + (r() - 0.5) * cw * 0.7, c[1], c[2] + (r() - 0.5) * cw * 0.7, 9 + r() * 10); }
     }
     /* neighbours: a few of the nearer hills have a house or two on them, with the light on. somebody else has a hand in the sky */
-    const nb: [number, number, number][] = [[-62, 30, 0], [205, 118, 1], [96, -70, 2], [40, 224, 3], [232, -20, 4], [-88, 160, 5]];
+    const nb: [number, number, number][] = [[-62, D * 0.3, 0], [W + 61, D * 0.8, 1], [W * 0.65, -70, 2], [W * 0.3, D + 80, 3], [W + 88, -20, 4], [-88, D + 16, 5]];
     for (const [x, z, k] of nb) {
       const top = 4 + (k % 3) * 2; for (let q = 0; q < 7; q++) b.box(x + (r() - 0.5) * 5, top - 3 - q * 5, z + (r() - 0.5) * 5, 34 - q * 3, 6, 30 - q * 2.6, 0.2 - q * 0.02, 0.16 - q * 0.015, 0.2);
       b.box(x, top + 0.4, z, 34, 1.4, 30, G[0] * 1.2, G[1] * 1.2, G[2] * 1.1); b.box(x + 3, top + 1, z - 2, 24, 1, 20, G[0] * 1.45, G[1] * 1.4, G[2] * 1.2);
@@ -169,13 +170,18 @@ export class Engine {
   }
   /* mesh what has changed, a few milliseconds' worth, nearest the middle of the view first */
   remesh(w: World, focus: THREE.Vector3, ms: number) {
-    const t0 = performance.now(), list: number[] = []; this.vox.stale = true;
+    const t0 = performance.now(), list: number[] = [];
     for (let c = 0; c < NCH; c++) if (w.dirty[c]) list.push(c);
+    if (!list.length) return;
     if (list.length > 6) { const o = this.vox.origins, d = (c: number) => (o[c].x + 8 - focus.x) ** 2 + (o[c].z + 8 - focus.z) ** 2 - w.dirty[c] * 900; list.sort((a, b) => d(a) - d(b)); }
-    for (const c of list) {
-      this.vox.mesh(w, c); this.light.scan(w, c); w.dirty[c] = 0;
-      if (performance.now() - t0 > ms) break;
-    }
+    let done = 0;
+    this.vox.withoutLids(w, () => {
+      for (const c of list) {
+        this.vox.mesh(w, c); w.dirty[c] = 0; done++;
+        if (performance.now() - t0 > ms) break;
+      }
+    });
+    for (let k = 0; k < done; k++) this.light.scan(w, list[k]);
     /* (whoever had to wait goes nearer the front next time) */
     for (const c of list) if (w.dirty[c] && w.dirty[c] < 200) w.dirty[c]++;
   }
@@ -189,13 +195,18 @@ export class Engine {
     this.boxes.end(); this.veil.end(); this.bits.end();
     /* from the sun */
     if (this.quality !== "low" || this.frame % 2 === 0) {
-      const s = this.sun, dir = u.uSun.value as THREE.Vector3, R = 106;
-      s.left = -R; s.right = R; s.top = R * 0.86; s.bottom = -R * 0.86; s.near = 10; s.far = 420;
-      s.position.set(W / 2, 14, D / 2).addScaledVector(dir, 210); s.up.set(0, 1, 0); s.lookAt(W / 2, 14, D / 2); s.updateProjectionMatrix(); s.updateMatrixWorld();
+      /* Keep village-scale shadows sharp anywhere. Pull back far enough and
+         the sun sees the entire diagonal of the valley. */
+      const s = this.sun, dir = u.uSun.value as THREE.Vector3, focus = u.uFocus.value as THREE.Vector3;
+      const depth = Math.hypot(W, D, H), R = Math.min(depth / 2 + 8, 57 + cam.position.distanceTo(focus) * Math.max(0.52, cam.aspect * 0.34));
+      const x = clamp(focus.x, Math.min(W / 2, R * 0.65), Math.max(W / 2, W - R * 0.65));
+      const z = clamp(focus.z, Math.min(D / 2, R * 0.65), Math.max(D / 2, D - R * 0.65));
+      s.left = s.bottom = -R; s.right = s.top = R; s.near = 1; s.far = depth * 2;
+      s.position.set(x, 24, z).addScaledVector(dir, depth); s.up.set(0, 1, 0); s.lookAt(x, 24, z); s.updateProjectionMatrix(); s.updateMatrixWorld();
       const m = (u.uShadowMat.value as THREE.Matrix4).multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse);
       (u.uVP.value as THREE.Matrix4).copy(m);
       const keep = u.uShadow.value; u.uShadow.value = null;
-      this.vox.cull(null);
+      this.vox.cull(m);
       gl.setRenderTarget(this.shadowRT); gl.clear();
       this.vox.solidScene.overrideMaterial = this.vox.matDepth; gl.render(this.vox.solidScene, s); this.vox.solidScene.overrideMaterial = null;
       this.boxScene.overrideMaterial = this.boxDepth; gl.render(this.boxScene, s); this.boxScene.overrideMaterial = null;

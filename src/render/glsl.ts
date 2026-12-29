@@ -25,10 +25,10 @@ float shadowAt(vec3 p, vec3 n){
   vec3 c = s.xyz*.5+.5;
   if (c.x<0.||c.y<0.||c.x>1.||c.y>1.||c.z>1.) return 1.;
   vec2 px = 1./vec2(textureSize(uShadow,0));
-  if (uShadowOn < .9) { vec2 q = c.xy/px-.5, f = fract(q), b = (floor(q)+.5)*px; float z = c.z-.0011;
+  if (uShadowOn < .9) { vec2 q = c.xy/px-.5, f = fract(q), b = (floor(q)+.5)*px; float z = c.z-.0005;
     return mix(mix(step(z,texture(uShadow,b).r), step(z,texture(uShadow,b+vec2(px.x,0.)).r), f.x), mix(step(z,texture(uShadow,b+vec2(0.,px.y)).r), step(z,texture(uShadow,b+px).r), f.x), f.y); }
   float a = 0.;
-  for (int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) a += step(c.z-.0009, texture(uShadow, c.xy+vec2(x,y)*px*1.25).r);
+  for (int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) a += step(c.z-.0004, texture(uShadow, c.xy+vec2(x,y)*px*1.25).r);
   return a/9.;
 }
 /* rgb: what glows nearby. a: how much sky is overhead */
@@ -59,7 +59,7 @@ vec3 mistLit(){ return mix(mix(uMist, uSkyLow, .6)*1.08, vec3(1.02,1.04,1.08), .
 /* the far end of everything goes into the mist */
 vec3 haze(vec3 c, vec3 p, vec3 eye){
   float out_ = step(5., length(max(abs(p.xz-BOX.xz*.5)-BOX.xz*.5,0.))), low = mix(smoothstep(9., -3., p.y), smoothstep(-2., -34., p.y)*.8, out_);
-  float far = 1.-exp(-max(0.,distance(p,eye)-190.)*.0035);
+  float far = 1.-exp(-max(0.,distance(p,eye)-max(190.,distance(uFocus,eye)+68.))*.0035);
   return mix(mix(c, uMist, clamp(far*.8,0.,1.)), mistLit(), low*low*.95);
 }
 `;

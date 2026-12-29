@@ -7,10 +7,10 @@ import { Hand } from "./ui/hand.ts";
 import { UI, type Settings } from "./ui/ui.ts";
 import { ambience, level, play, sleepAudio, vol, wake } from "./ui/audio.ts";
 import { paint } from "./sim/looks.ts";
-import { hasSave, load, save } from "./save.ts";
+import { hasSave, load, save as writeSave } from "./save.ts";
 import { clamp, smooth } from "./sim/util.ts";
 import { M, tiled } from "./sim/mats.ts";
-import { D, H, NCH, W } from "./sim/world.ts";
+import { D, H, NCH, W, YS, at, yOf } from "./sim/world.ts";
 
 const q = new URLSearchParams(location.search), canvas = document.querySelector<HTMLCanvasElement>("#view")!, hud = document.querySelector<HTMLElement>("#hud")!;
 const settings: Settings = { sfx: 0.8, music: 0.6, quality: "auto", bubbles: true };
@@ -27,13 +27,24 @@ let auto: Quality = soft ? "low" : small ? "medium" : "high";
 const actors = new Actors(), hand = new Hand(engine.cam, canvas, actors);
 let v: Valley, wishes: Wishes, speed = 1, playing = false, acc = 0, last = 0, clock = 0, savedAt = 0, fps = 60, slowFor = 0, lead = 0, starsAt = 0, troubled = false;
 
-let painted = 0;
+let painted = 0, lidKey = "", lidAt = -1;
 function use(nv: Valley, nw: Wishes) {
-  v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; hand.forget(); v.w.dirty.fill(1);
+  hand.cancel(); v = nv; wishes = nw; hand.v = v; hand.wishes = wishes; host.v = v; host.wishes = wishes; actors.p.length = 0; hand.forget(); v.w.dirty.fill(1);
   if (v.look !== painted) { painted = v.look; paint(v.look); engine.vox.paint(); engine.outside(v.look); }
-  engine.light.scanAll(v.w); for (let k = 0; k < 40; k++) engine.light.spread();
+  lidKey = ""; lidAt = -1; engine.vox.cut = hand.bare = null; actors.lids.clear();
+  /* Rebuild once before exposing the new world. A later map jump can land
+     anywhere, even in the first frame after continuing. */
+  engine.remesh(v.w, hand.f, Infinity);
+  engine.light.cur.fill(0); engine.light.extra.fill(0);
+  for (let k = 0; k < 24; k++) engine.light.spread();
+}
+/* If storage could not be read at the title, don't write over a slot even
+   if it becomes available while this temporary valley is being played. */
+function save(...args: Parameters<typeof writeSave>) {
+  if (!host.temporary) return writeSave(...args);
 }
 const host = {
+  temporary: false,
   v: null as unknown as Valley, wishes: null as unknown as Wishes, hand, settings, speed: 1, hasSave,
   setSpeed(n: number) { speed = host.speed = n; hand.frozen = !n; if (n) hand.word = ""; },
   applySettings() {
@@ -41,11 +52,36 @@ const host = {
     try { localStorage.setItem("pleasand3d", JSON.stringify(settings)); } catch { /* private window */ }
   },
   async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look = -1) {
-    wake(); play("tool"); if (playing && !wishes.lost && kind !== "retry") { playing = false; await save(v, wishes, view()); } if (kind === "retry") { const s = await load("before"); if (s && s.v.look === v.look && s.v.hearts > 0) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); begin(); return; } /* (no note of how it was? then they unpack again, all the same) */ v.hearts = 1; wishes.lost = false; wishes.troubleT = 30 * 60; begin(); return; }
-    if (kind === "continue" || kind === "sandbox") { const s = await load(kind === "sandbox" ? "sandbox" : look < 0 ? "last" : look); if (s) { use(s.v, s.w); hand.jump(s.view.x ?? 72, 24, s.view.z ?? 72, s.view.dist ?? 90); hand.tyaw = s.view.yaw ?? 0.5; hand.tpitch = s.view.pitch ?? 0.6; begin(); if (v.hearts <= 0 && !wishes.sandbox) { wishes.lost = true; ui.lost(); } return; } }
-    use(new Valley((Math.random() * 1e6) | 0, false, Math.max(0, look)), wishes); wishes = host.wishes = hand.wishes = new Wishes(v, kind === "sandbox" || kind === "freshbox"); /* (whoever has had a valley before knows how to look round one) */ if (!wishes.sandbox && versed()) wishes.granted.push("look"); const [x, z] = v.land.village; hand.jump(x + 3, 24, z + 2, 78); hand.tyaw = hand.yaw % 6.283; hand.yaw = hand.tyaw; hand.tpitch = 0.62; if (kind === "sandbox" || kind === "freshbox") { v.learn("lanterns"); v.news.length = 0; } wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
+    wake(); play("tool");
+    if (playing && !wishes.lost && kind !== "retry") { playing = false; await save(v, wishes, view()); }
+    if (kind === "continue" || kind === "sandbox" || kind === "retry") {
+      let s;
+      try {
+        s = host.temporary ? null : await load(kind === "retry" ? "before" : kind === "sandbox" ? "sandbox" : look < 0 ? "last" : look);
+        if (!s && kind === "continue") throw new Error("Missing valley");
+      } catch (e) {
+        console.warn("Could not load the valley", e);
+        playing = hand.on = false; ui.show(false); ui.loadFailed(); return;
+      }
+      if (s && (kind !== "retry" || s.v.look === v.look && s.v.hearts > 0)) {
+        use(s.v, s.w); hand.restoreView(s.view); begin();
+        if (v.hearts <= 0 && !wishes.sandbox) { wishes.lost = true; ui.lost(); }
+        return;
+      }
+      if (kind === "retry") {
+        /* No checkpoint for this valley. Let them unpack again. */
+        v.hearts = 1; wishes.lost = false; wishes.troubleT = 30 * 60; begin(); return;
+      }
+    }
+    const nv = new Valley((Math.random() * 1e6) | 0, false, Math.max(0, look));
+    use(nv, new Wishes(nv, kind === "sandbox" || kind === "freshbox"));
+    if (!wishes.sandbox && versed()) wishes.granted.push("look");
+    const [x, z] = v.land.village;
+    hand.restoreView({ x: x + 3, z: z + 2, dist: 78, yaw: 0.5, pitch: 0.62 });
+    if (wishes.sandbox) { v.learn("lanterns"); v.news.length = 0; }
+    wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
   },
-  async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.release(true); ui.show(false); ui.title(); },
+  async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.cancel(); ui.show(false); ui.title(); },
 };
 const versed = () => { try { return !!localStorage.getItem("pleasand3d.kept"); } catch { return false; } };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
@@ -75,12 +111,11 @@ const bolts: { x: number; y: number; z: number; t: number }[] = [];
 const step0 = Actors.prototype.cue; actors.cue = function (c, l) { if (c.t === "bolt") bolts.push({ x: c.x, y: c.y, z: c.z, t: 0.32 }); step0.call(this, c, l); };
 
 /* which roofs are off: all of them, or only the one being looked into */
-let lidKey = "", lidAt = -1;
 function lids(t: number) {
   if (Math.abs(t - lidAt) < 0.2 && lidAt >= 0) return; lidAt = t; const one = playing && !ui.roofs ? ui.looking() : null, l = !playing ? [] : v.sites.filter(s => (s.beds || s.kind === "hall") && s.once && (ui.roofs || s === one)), key = l.map(s => s.id + ":" + s.cells.length).join() + v.seed + (playing && ui.roofs);
-  if (key === lidKey) return; lidKey = key; actors.lids = new Set(l.map(s => s.id)); const cut = new Set<number>(), old = engine.vox.cut, YS_ = W * D;
-  for (const s of l) { let y0 = 99; for (let k = 0; k < s.cells.length; k++) if ((s.mats[k] === M.THATCH || tiled(s.mats[k])) && !(s.mats[k] === M.TILE && s.look % 6 === 4 && (s.cells[k] / YS_ | 0) < s.y + 6)) y0 = Math.min(y0, (s.cells[k] / YS_) | 0); if (s.look % 6 === 3 && s.beds) y0 = Math.min(y0, s.y + 12); for (const i of s.cells) if (((i / YS_) | 0) >= y0 - 1) { cut.add(i); if (((i / YS_) | 0) < H - 1) cut.add(i + YS_); } }
-  /* (and the leaves, while we are at it: half of what goes on goes on under a tree) */ if (playing && ui.roofs) { const [vx, vz] = v.land.village, m = v.w.m; for (let z = Math.max(0, vz - 46); z < Math.min(D, vz + 46); z++) for (let x = Math.max(0, vx - 46); x < Math.min(W, vx + 46); x++) if (Math.hypot(x - vx, z - vz) < 46) for (let y = 8; y < H; y++) { const i = y * YS_ + z * W + x, c = m[i]; if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) cut.add(i); } }
+  if (key === lidKey) return; lidKey = key; actors.lids = new Set(l.map(s => s.id)); const cut = new Set<number>(), old = engine.vox.cut;
+  for (const s of l) { let y0 = 99; for (let k = 0; k < s.cells.length; k++) if ((s.mats[k] === M.THATCH || tiled(s.mats[k])) && !(s.mats[k] === M.TILE && s.look % 6 === 4 && yOf(s.cells[k]) < s.y + 6)) y0 = Math.min(y0, yOf(s.cells[k])); if (s.look % 6 === 3 && s.beds) y0 = Math.min(y0, s.y + 12); for (const i of s.cells) if (yOf(i) >= y0 - 1) { cut.add(i); if (yOf(i) < H - 1) cut.add(i + YS); } }
+  /* (and the leaves, while we are at it: half of what goes on goes on under a tree) */ if (playing && ui.roofs) { const [vx, vz] = v.land.village, m = v.w.m; for (let z = Math.max(0, vz - 46); z < Math.min(D, vz + 46); z++) for (let x = Math.max(0, vx - 46); x < Math.min(W, vx + 46); x++) if (Math.hypot(x - vx, z - vz) < 46) for (let y = 8; y < H; y++) { const i = at(x, y, z), c = m[i]; if (c === M.LEAF || c === M.PINE || c === M.BLOSSOM) cut.add(i); } }
   engine.vox.cut = hand.bare = cut.size ? cut : null; for (const q of [cut, old]) if (q) for (const i of q) v.w.touch(i);
 }
 function frame(now: number) {
@@ -88,9 +123,9 @@ function frame(now: number) {
   const raw = Math.min(0.4, (now - last) / 1000); last = now; if (raw <= 0) return; const dt = Math.min(0.1, raw); clock += dt; hand.frameMs += (raw * 1000 - hand.frameMs) * 0.2;
   /* is the picture keeping up? if not, less of it */
   fps += (1 / raw - fps) * 0.05; if (settings.quality === "auto" && clock > 4 && !document.hidden) { slowFor = fps < 34 ? slowFor + raw : Math.max(0, slowFor - raw * 2); if (slowFor > 2.5) { slowFor = 0; if (engine.scale > 0.8 && engine.quality !== "high") engine.scale = 0.75; else if (engine.quality !== "low") { auto = engine.quality === "high" ? "medium" : "low"; engine.setQuality(auto); engine.scale = 1; } else engine.scale = Math.max(0.45, engine.scale * 0.8); fps = 60; } }
-  if (!playing) hand.tyaw += dt * 0.035;
-  hand.look(dt); if (playing) hand.aim();
-  const busy = playing && (ui.sheet || ui.reading) ? 0 : playing ? speed : 1; acc += raw * TPS * busy; const t0 = performance.now(); let n = 0; while (acc >= 1) { turn(); acc--; n++; if (performance.now() - t0 > (soft ? 60 : 22) || n > 12) { acc = Math.min(acc, 1); break; } }
+  if (!playing && !hand.reduced) hand.tyaw += dt * 0.035;
+  if (!playing || !ui.sheet) { hand.look(dt); if (playing) hand.aim(); }
+  const busy = playing && (ui.sheet || ui.reading) ? 0 : playing ? speed : 1; acc += raw * TPS * busy; const t0 = performance.now(); let n = 0; while (busy && acc >= 1) { turn(); acc--; n++; if (performance.now() - t0 > (soft ? 60 : 22) || n > 12) { acc = Math.min(acc, 1); break; } }
   /* the hand keeps working when the world is stopped */
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
@@ -103,8 +138,8 @@ function frame(now: number) {
   const u = e.u; u.uSnow.value = v.winter; (u.uFocus.value as THREE.Vector3).copy(hand.f); { /* whoever is wanted shows through the roof */ const f = v.folk.find(q => q.id === hand.wanted); (u.uWant.value as THREE.Vector3).set(f ? f.x : -99, f ? f.y + 2.4 : -99, f ? f.z : -99); }
   { const R = u.uRay.value as THREE.Vector3, q = hand.inside || hand.down ? hand.hit : null; if (q) R.set(q.x + 0.5, q.y + 0.5, q.z + 0.5).sub(e.cam.position).normalize(); else R.set(0, 0, 0); } (u.uPeek.value as THREE.Vector4).copy(hand.peek); u.uNear.value = playing ? hand.near : 0; u.uAutumn.value = v.autumn; (u.uWet.value as number) += ((w.raining ? 1 : 0) - (u.uWet.value as number)) * dt * 0.4; (u.uFlash.value as number) *= Math.exp(-dt * 7);
   e.fade = clamp((u.uFlash.value as number) - 9, 0, 9) / 14; e.resize(innerWidth, innerHeight, devicePixelRatio);
-  lids(clock); e.remesh(w, hand.f, e.frame < 3 ? 900 : soft ? 14 : 6); e.render(clock, v.hour, v.gloom, v.winter);
-  ui.frame(dt, al); ui.tick(dt);
+  lids(clock); e.remesh(w, hand.f, soft ? 14 : 5); e.render(clock, v.hour, v.gloom, v.winter);
+  if (!playing || !ui.sheet) { ui.frame(dt, al); ui.tick(dt); }
   /* how things stood when the last trouble came: worth keeping, in case it is the last one */
   { const bad = playing && !wishes.sandbox && wishes.open.some(o => o.trouble && !o.done); if (bad && !troubled) save(v, wishes, view(), "before"); /* and how it ended, before anything else can happen to it */ if (!bad && troubled && playing) savedAt = -99; troubled = bad; }
   if (playing && !wishes.lost && (clock - savedAt > 6 || savedAt < 0 || wishes.stars !== starsAt && clock - savedAt > 1.5) && !hand.down) { savedAt = clock; starsAt = wishes.stars; save(v, wishes, view()); }

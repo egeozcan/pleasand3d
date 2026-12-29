@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TPS, Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
+import { W, D } from "../src/sim/world.ts";
 import { M } from "../src/sim/mats.ts";
 const light = (v: Valley) => { const h = v.hearth(); v.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); };
 const run = (v: Valley, w: Wishes | null, s: number) => { for (let k = 0; k < s * TPS; k++) { v.step(); v.w.events.length = 0; v.cues.length = 0; if (w) w.step(); else v.notes.length = 0; } };
@@ -26,10 +27,10 @@ test("ghosts: a match held up to them sends them home, and left alone they wake 
   const a = later(6, 11, (v, w) => { const s = v.spooks.find(q => !q.gone); if (s) w.act("match", s.x, s.z); }); assert.ok(a.o.stars >= 2, `${a.o.stars}: ${a.o.verdict}`); const b = later(6, 11, () => {}); assert.equal(b.o.stars, 0, b.o.verdict); assert.ok(b.o.failed); run(b.v, b.w, 4); assert.equal(b.v.spooks.length, 0);
 });
 test("the very large duck can be bought", () => {
-  const { v, o } = trouble(1, 11, (v, w, t) => { const g = v.giant; if (!g || t < 3 || t % 1 > 0.17) return; const [vx, vz] = v.land.village, x = g.x + Math.sign(g.x - vx) * 3, z = g.z + Math.sign(g.z - vz) * 3; for (let k = 0; k < 14; k++) v.w.throwBit(Math.min(140, Math.max(3, x)) + (k % 4), v.w.ground(Math.min(140, Math.max(3, x)) | 0, Math.min(140, Math.max(3, z)) | 0) + 6, Math.min(138, Math.max(3, z)) + (k >> 2), 0, -0.3, 0, M.SEED); w.act("seed", x, z); });
+  const { v, o } = trouble(1, 11, (v, w, t) => { const g = v.giant; if (!g || t < 3 || t % 1 > 0.17) return; const [vx, vz] = v.land.village, x = g.x + Math.sign(g.x - vx) * 3, z = g.z + Math.sign(g.z - vz) * 3; for (let k = 0; k < 14; k++) v.w.throwBit(Math.min(W - 4, Math.max(3, x)) + (k % 4), v.w.ground(Math.min(W - 4, Math.max(3, x)) | 0, Math.min(D - 4, Math.max(3, z)) | 0) + 6, Math.min(D - 6, Math.max(3, z)) + (k >> 2), 0, -0.3, 0, M.SEED); w.act("seed", x, z); });
   assert.ok(o.stars >= 2, `${o.stars}: ${o.verdict}`); let gold = 0; for (const c of v.w.m) if (c === M.GOLD) gold++; assert.ok(gold > 20);
 });
-test("a storm thrown out three times stays out", () => { const { o } = trouble(2, 11, (v, w, t) => { const c = v.clouds.find(q => q.kind === "storm"); if (!c || t % 5 > 0.2) return; const a = Math.atan2(c.z - v.land.village[1], c.x - v.land.village[0]); c.dx = Math.cos(a) * 0.95; c.dz = Math.sin(a) * 0.95; c.pushed = v.tick; w.act("cloud", c.x, c.z); }); assert.equal(o.stars, 3, o.verdict); });
+test("a storm thrown out three times stays out", () => { const { o } = trouble(2, 11, (v, w, t) => { const c = v.clouds.find(q => q.kind === "storm"); if (!c || t % 5 > 0.2) return; while (c.full) v.wring(c); const a = Math.atan2(c.z - v.land.village[1], c.x - v.land.village[0]); c.dx = Math.cos(a) * 0.95; c.dz = Math.sin(a) * 0.95; c.pushed = v.tick; w.act("cloud", c.x, c.z); }); assert.equal(o.stars, 3, o.verdict); });
 test("the hill can be corked", () => { const { o, v } = trouble(3, 11, (v, w) => { const q = v.vent; if (!q || q.warn > 0) return; for (let y = 1; y < 4; y++) for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) v.w.set((q.x | 0) + x, Math.round(q.y) + y, (q.z | 0) + z, M.BRICK); w.act("stone", q.x, q.z); }); assert.equal(v.vent, null); assert.ok(o.stars === 3, `${o.stars}: ${o.verdict}`); });
 test("geese thrown out one by one stay out, and earn a feather", () => {
   const { v, o } = trouble(4, 11, (v, w, t) => { if (t % 2 > 0.17) return; const g = v.geese.find(d => d.mode === "ground"); if (!g) return; const a = Math.atan2(g.x - v.land.village[0], g.z - v.land.village[1]); /* (the hand lifts it clear of the roofs first) */ g.y = Math.max(g.y, v.w.top(g.x | 0, g.z | 0) + 2); v.toss(g, Math.sin(a) * 1.2, 0.9, Math.cos(a) * 1.2); g.thrown = true; w.act("hand", g.x, g.z); });

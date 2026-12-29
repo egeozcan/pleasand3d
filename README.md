@@ -2,11 +2,12 @@
 
 A falling sand game with peasants in it, now with a behind. The 3D sequel to [Pleasand](https://github.com/egeozcan/pleasand).
 
-You are the hand in the sky above a small valley made of 1.3 million voxels, and all of them can pour, pile up, burn, melt, freeze, dissolve or explode. A few peasants live there. They have names, wishes, opinions about sand, and very little sense.
+You are the hand in the sky above a valley made of 6.55 million voxels, and all of them can pour, pile up, burn, melt, freeze, dissolve or explode. A few peasants live there. They have names, wishes, opinions about sand, and very little sense.
 
 - **Pour and build.** Sand, water, honey, oil, lava, acid, gunpowder, springmoss, wood, stone and more. Thirty-five tools, unlocked with stars.
 - **Tell them what to build.** Press BUILD, choose a house, a field, a windmill or a watchtower, and put it where you like. It costs wood and stone, which they fetch. Click food, wood or stone at the top left (or two of them), and most people go for that first. Click a building to have it mended first, or taken down. Click the number of people for the whole list: who does what, and who has a trade.
 - **Pick a valley.** The Meadow, the Dunes, the Skerries or the High Moor. Each has its own land, its own start and its own troubles.
+- **Venture out.** There's room for a house at Blossom Bend, a pool under the Sun Arch, a chain of Stepping Isles to bridge, and a place for a watchtower among the Nine Stones.
 - **Look after them.** They chop, build, farm, fish, get cold in winter and have ideas once something puts one in their heads.
 - **Grant wishes.** Fill the pond, find the goat, get somebody to the island (a bridge is polite, throwing is quicker).
 - **Know why.** When the shed is empty, the pantry is bare or somebody is down a hole, the village says so in one line, with a button that does something about it.
@@ -21,20 +22,25 @@ You are the hand in the sky above a small valley made of 1.3 million voxels, and
 
 ## Playing
 
+Open **Map** to see all 320 × 320 tiles, including your own handiwork. North is up. The ring marks your view and the blue arrow shows which way you're looking. Pick a spot or a named place to visit. You can also move the cursor with the arrow keys (hold Shift for bigger steps) and press Enter. The clock waits for you. Close the map with Esc or N to stay put.
+
 | | |
 |---|---|
-| left button | use the tool; with the hand, grab and throw, click a building, or drag the ground to move |
-| right button | turn the view |
-| wheel | zoom, or lift what you are carrying |
-| WASD, Q E, R F | move, turn, tilt |
-| SPACE | lift what you are carrying |
+| N, Home | open the map, return to the village facing north |
+| left button | use the tool. With the hand, grab and throw, click a building, or drag the ground to move |
+| right or middle drag | turn and tilt. Hold Shift to slide the ground |
+| wheel | zoom at the pointer, or lift what you are carrying. Shift + wheel changes the brush size |
+| WASD or arrows | move. Hold Shift to cross the valley faster |
+| Q E, R F, + − | turn, tilt, zoom |
+| SPACE, C | lift and lower, or set the building height |
 | 1 to 0, [ ] | tools, brush size |
 | H, T | the building list, turn the building |
 | Z | undo what you just dug or built |
+| G, V | the bag, roofs on or off |
 | TAB, B, P, M | next wish, the book, pause, sound |
-| touch | one finger uses the tool, two turn and pinch |
+| touch | use the tool with one finger. Slide two fingers to move, twist to turn and pinch to zoom. Open Map to tilt the view or find home |
 
-The valley saves itself in the browser. It needs WebGL 2. The picture adjusts itself to the machine; `?q=low`, `?q=medium` or `?q=high` fixes it.
+The valley saves itself in the browser. Older 144 × 144 valleys open in the middle of the larger landscape, with your buildings, villagers and edits in place. The game needs WebGL 2. The picture adjusts itself to the machine. Use `?q=low`, `?q=medium` or `?q=high` to fix the quality.
 
 ## Building it
 
@@ -45,7 +51,7 @@ npm test        # the sand, the village and the wishes, without a screen
 npm run build   # type-checks, then writes dist/
 ```
 
-Every push to `main` is tested, built and deployed to GitHub Pages by `.github/workflows/pages.yml`.
+Pull requests into `main` run the tests and production build. Pushes to `main` also deploy to GitHub Pages via `.github/workflows/pages.yml`.
 
 - `src/sim`: the voxels: materials, the falling sand, the valley's shape
 - `src/game`: the village: walking, jobs, plans, ideas, wishes, troubles
