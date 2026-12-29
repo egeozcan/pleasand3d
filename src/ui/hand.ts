@@ -19,7 +19,8 @@ import { play } from "./audio.ts";
 export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
 type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
 type Pin = { x: number; y: number; height: number; lift: number; back: number; focusY: number; startDist: number };
-type Pinch = { d: number; a: number; x: number; y: number; yaw: number; dist: number; pitch: number; start: number };
+type Span = { d: number; a: number; x: number; y: number; dx: number; dy: number };
+type Pinch = { start: Span; last: Span; yaw: number; dist: number; pitch: number };
 const aimRise = (lift: number, back: number) => lift * 0.4 + back * 0.35;
 const V = () => new THREE.Vector3();
 
@@ -269,8 +270,8 @@ export class Hand {
       if (this.down) this.release(true);
       this.turning = this.inside = false;
       const span = this.span();
-      this.pinch = { ...span, start: span.d, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
-      this.pin(this.pinch.x, this.pinch.y);
+      this.pinch = { start: span, last: span, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
+      this.pin(span.x, span.y);
       return;
     }
     this.touch = touch; this.downT = this.upT = e.timeStamp;
@@ -287,23 +288,33 @@ export class Hand {
       else this.turning = true;
     } else if (e.button === 0) this.press();
   }
-  private span() {
+  private span(): Span {
     const [a, b] = [...this.ptr.values()];
-    return { d: Math.max(16, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const dx = b.x - a.x, dy = b.y - a.y;
+    return { dx, dy, d: Math.max(16, Math.hypot(dx, dy)), a: Math.atan2(dy, dx), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
   /* Use the starting span so a finger briefly hitting a zoom limit cannot
      change the final distance or tilt of a parallel pan. */
   private gesture() {
-    const a = this.pinch;
-    if (!a || this.ptr.size !== 2) return;
-    const b = this.span();
-    this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
+    const p = this.pinch;
+    if (!p || this.ptr.size !== 2) return;
+    const { start, last: a } = p, b = this.span();
+    if (this.follow && !this.flight) {
+      /* With just one finger updated, the centre moves exactly half as far
+         as the span vector changes. Let go only when both move together. */
+      const pan = Math.hypot(b.x - start.x, b.y - start.y);
+      const stretch = Math.hypot(b.dx - start.dx, b.dy - start.dy) / 2;
+      if (pan > stretch + 3) {
+        this.pin(start.x, start.y);
+        this.dragPoint(b.x, b.y, b.x - start.x, b.y - start.y);
+      }
+    } else this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
     if (b.d !== a.d) {
-      this.zoom((a.dist * a.start / b.d) / this.tdist, true);
-      this.tpitch = Math.max(a.pitch, lowPitch(this.tdist));
+      this.zoom((p.dist * start.d / b.d) / this.tdist, true);
+      this.tpitch = Math.max(p.pitch, lowPitch(this.tdist));
     }
     if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);
-    Object.assign(a, b);
+    p.last = b;
   }
   private pm(e: PointerEvent) {
     if (!this.enabled) return;
@@ -810,11 +821,12 @@ export class Hand {
   }
   private hillLift(c: THREE.Vector3, dt: number) {
     const w = this.v.w, ground = w.ground(Math.floor(c.x), Math.floor(c.z));
-    /* During a zoom, maintain the elevation of the view we picked from.
+    /* During a drag or zoom, maintain the elevation we picked from.
        Only the camera's own safety clearance can override that plane. */
-    if (this.zoomLift !== null && !this.follow && !this.carrying) {
+    const lift = (this.panning || this.pinch) && this.pivot ? this.pivot.lift : this.zoomLift;
+    if (lift !== null && !this.follow && !this.carrying) {
       const needed = Math.max(ground + 2.5, 3) - c.y;
-      return this.hoist = needed <= this.zoomLift || this.easeBack(c, this.zoomLift) ? this.zoomLift : needed;
+      return this.hoist = needed <= lift || this.easeBack(c, lift) ? lift : needed;
     }
     const floor = Math.max(0, ground + 3.5 - c.y, 3 - c.y);
     let want = floor;

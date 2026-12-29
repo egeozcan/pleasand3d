@@ -53,6 +53,29 @@ test("a stationary drag and a small wheel input stay stable when a hill lifts th
   }
 });
 
+test("dragging away from a hill holds the picked point until release", () => {
+  const { h, canvas, page, frame } = controls(false);
+  h.restoreView({ x: 200, z: 145, yaw: 4, pitch: 0.32, dist: 45 });
+  for (let i = 0; i < 60; i++) frame();
+  const { o, d } = h.ray(400, 300);
+  const target = o.addScaledVector(d, h.cast(o, d)!.t);
+  const pointer = { pointerType: "mouse", pointerId: 1, clientX: 400, clientY: 300, button: 2, shiftKey: true };
+  canvas.dispatchEvent(Object.assign(new Event("pointerdown"), pointer));
+  for (let i = 0; i < 15; i++) {
+    pointer.clientX += 5; pointer.clientY += 5;
+    page.dispatchEvent(Object.assign(new Event("pointermove"), pointer));
+    frame();
+  }
+  for (let i = 0; i < 40; i++) {
+    frame();
+    const p = target.clone().project(h.cam);
+    assert.ok(Math.hypot((p.x + 1) * 400 - pointer.clientX, (1 - p.y) * 300 - pointer.clientY) < 1);
+  }
+  const eye = h.cam.position.clone();
+  page.dispatchEvent(Object.assign(new Event("pointerup"), pointer)); frame();
+  assert.ok(eye.distanceTo(h.cam.position) < 1);
+});
+
 test("wheel zoom keeps the original hillside point under the cursor in both directions", () => {
   const { h, canvas, frame } = controls(false);
   for (const deltaY of [-120, 120]) {
@@ -111,6 +134,28 @@ test("parallel two-finger panning cannot earn the turn or zoom tutorial", () => 
   finger("down", 1, 350); finger("down", 2, 450);
   finger("move", 2, 610, 425); finger("up", 2); finger("up");
   assert.ok(h.wishes.turned > 0 && h.wishes.zoomed > 0);
+});
+
+test("a centred pinch or twist keeps a villager in view, a two-finger pan lets go", () => {
+  const { h, v, finger, frame } = controls();
+  const folk = v.folk[0];
+  h.follow = folk.id; frame();
+  const { dist, yaw } = h;
+  finger("down", 1, 350); finger("down", 2, 450);
+  finger("move", 1, 310); frame();
+  finger("move", 2, 490); frame();
+  assert.equal(h.follow, folk.id); assert.ok(h.dist < dist);
+  finger("move", 2, 470, 340); frame();
+  finger("move", 1, 330, 260); frame();
+  finger("up", 1); finger("up", 2);
+  assert.equal(h.follow, folk.id); assert.notEqual(h.yaw, yaw);
+  assert.deepEqual([h.f.x, h.f.z], [folk.x, folk.z]);
+  finger("down", 1, 350); finger("down", 2, 450);
+  finger("move", 1, 390, 320); frame();
+  finger("move", 2, 490, 320); frame();
+  finger("up", 1); finger("up", 2);
+  assert.equal(h.follow, 0);
+  assert.ok(Math.hypot(h.f.x - folk.x, h.f.z - folk.z) > 1);
 });
 
 test("a pinch, twist or cancellation does not tap the selected tool", t => {
