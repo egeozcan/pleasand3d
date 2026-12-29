@@ -69,5 +69,5 @@ export function country(seed: number, look: number) {
     }
     return [lerp(h, y, blend), lerp(rock, stone, blend), lerp(sand, beach, blend)];
   }
-  return { landmark, isles, extend };
+  return { dunes, sea, moor, landmark, isles, extend };
 }

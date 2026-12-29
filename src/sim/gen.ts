@@ -23,7 +23,13 @@ export function generate(w: World, seed: number, look = 0): Land {
     seed, village: [50 + j(2), 86 + j(2)], lake: [103 + j(3), 90 + j(3)], island: [107 + j(3), 91 + j(3)], mesa: [118 + j(3), 30 + j(3)],
     peak: [32 + j(4), 26 + j(3)], spring: [0, 0, 0], cave: [0, 0, 0], dunes: [22, 128], landmark: outer.landmark,
   };
-  const kind = sort(seed), hot = look === 1, sea = look === 2, moor = look === 3, nm = LAKES[kind.lake]; land.look = look; if (sea) kind.lake = 2; if (moor) { kind.hill = 1; kind.wood = 2; } if (hot && kind.wood === 2) kind.wood = 0; if (sea) land.mesa = [120 + j(3), 34 + j(3)]; land.name = `${nm[Math.floor(kind.name * nm.length)]} Water, ${WOODS[kind.wood] || HILLS[kind.hill]}`;
+  const { dunes: hot, sea, moor } = outer, kind = sort(seed), nm = LAKES[kind.lake];
+  land.look = look;
+  if (sea) kind.lake = 2;
+  if (moor) { kind.hill = 1; kind.wood = 2; }
+  if (hot && kind.wood === 2) kind.wood = 0;
+  if (sea) land.mesa = [120 + j(3), 34 + j(3)];
+  land.name = `${nm[Math.floor(kind.name * nm.length)]} Water, ${WOODS[kind.wood] || HILLS[kind.hill]}`;
   const pal: [number, number] = [land.peak[0] + 35, land.peak[1] - 7], islets: [number, number, number][] = sea ? [[92, 70, 5], [90, 106, 5], [124, 102, 6], [126, 78, 5], [104, 122, 6], [98, 52, 5], [131, 122, 5], [84, 128, 5], [134, 58, 5], [104, 16, 6], [134, 10, 4]] : kind.lake === 2 ? [[90, 74, 5], [88, 104, 4.4], [122, 100, 5], [119, 78, 4], [101, 112, 4]] : [];
   const me0 = (x: number, z: number) => Math.hypot(x - land.mesa[0], z - land.mesa[1]);
   const hs = new Float32Array(W * D), rock = new Float32Array(W * D), sandy = new Float32Array(W * D);

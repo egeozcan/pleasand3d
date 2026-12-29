@@ -711,18 +711,26 @@ export class Hand {
   private paint(h: Hit, m: number) {
     const w = this.v.w, { o, d } = this.ray(); if (!this.strokeFrom) return; const [fx, base, fz] = this.strokeFrom, now = performance.now(), L = this.last, A = this.rest;
     /* a stroke is a wall, standing on whatever ground there is, and a bridge where there is none. (a hand that stays where it is stacks) */
-    if (this.shape === "wall") {
-      let X = h.px, Z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0 && t < this.cam.far) { X = Math.floor(o.x + d.x * t); Z = Math.floor(o.z + d.z * t); } X = clamp(X, Math.max(0, fx - 60), Math.min(W - 1, fx + 60)); Z = clamp(Z, Math.max(0, fz - 60), Math.min(D - 1, fz + 60)); const p = Math.abs(X - fx), q = Math.abs(Z - fz), a = Math.min(p, q), b = Math.max(p, q);
+    const t = (base + 0.5 - o.y) / d.y, onPlane = Math.abs(d.y) > 0.03 && t > 0;
+    let x = onPlane ? Math.floor(o.x + d.x * t) : h.px, z = onPlane ? Math.floor(o.z + d.z * t) : h.pz;
+    if (this.shape !== "free") {
+      const limit = this.shape === "wall" ? 60 : 31;
+      let X = clamp(t < this.cam.far ? x : h.px, Math.max(0, fx - limit), Math.min(W - 1, fx + limit));
+      let Z = clamp(t < this.cam.far ? z : h.pz, Math.max(0, fz - limit), Math.min(D - 1, fz + limit));
+      if (this.shape !== "wall") {
+        this.rect = [Math.min(X, fx), Math.min(Z, fz), Math.max(X, fx), Math.max(Z, fz), base];
+        return;
+      }
+      const p = Math.abs(X - fx), q = Math.abs(Z - fz), a = Math.min(p, q), b = Math.max(p, q);
       if (b > 1 && Math.hypot(this.mx - this.px, this.my - this.py) > 7) { if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || a <= 1 + b * 0.08) { if (p < q) X = fx; else Z = fz; } /* (what was stacked while it was still thinking is taken back) */ if (this.stroke_.length) { const l = this.stroke_; for (let k = l.length - 3; k >= 0; k -= 3) if (w.m[l[k]] === l[k + 2]) w.put(l[k], l[k + 1]); this.stroke_ = []; } this.seg = this.course(fx, fz, X, Z, base); return; }
       if (this.seg || now - this.downAt < 480) return;
     }
-    if (this.shape !== "free" && this.shape !== "wall") { let X = h.px, Z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0 && t < this.cam.far) { X = Math.floor(o.x + d.x * t); Z = Math.floor(o.z + d.z * t); } X = clamp(X, Math.max(0, fx - 31), Math.min(W - 1, fx + 31)); Z = clamp(Z, Math.max(0, fz - 31), Math.min(D - 1, fz + 31)); this.rect = [Math.min(X, fx), Math.min(Z, fz), Math.max(X, fx), Math.max(Z, fz), base]; return; }
-    let x: number, z: number;
     /* a pointer that has not stirred stays over the same spot, however high the stack under it has grown */
     if (L && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 7 && Math.abs(this.yaw - A.yaw) < 0.02) { x = L[0]; z = L[2]; /* (a height that was asked for is kept) */ for (let q = 0; q < 2 && this.plane === null && !this.strayed && now - A.t > 700 && this.strokeY < H - 2; q++) { this.lay(x, this.strokeY, z, h, m); this.strokeY++; A.t += 250; } }
     else {
       /* on the move again: back down to the level the stroke began on, so that a bridge is a bridge */
-      this.strokeY = base; this.rest = { mx: this.mx, my: this.my, t: now, yaw: this.yaw }; x = h.px; z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0) { x = Math.floor(o.x + d.x * t); z = Math.floor(o.z + d.z * t); } if (Math.hypot(x - fx, z - fz) > 80) return;
+      this.strokeY = base; this.rest = { mx: this.mx, my: this.my, t: now, yaw: this.yaw };
+      if (Math.hypot(x - fx, z - fz) > 80) return;
       if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) { if (Math.abs(x - fx) > Math.abs(z - fz)) z = fz; else x = fx; }
       /* nobody draws a straight line with a mouse. what is nearly one is one, until it clearly isn't */
       else if (!this.bent) { const p = Math.abs(x - fx), q = Math.abs(z - fz), a = Math.min(p, q), b = Math.max(p, q); if (a > 2.5 + b * 0.09) this.bent = true; else if (b > 3) { if (p < q) x = fx; else z = fz; } }
