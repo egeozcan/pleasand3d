@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { pack, unpack } from "../src/save.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
-import { W, D, H, at, inCore } from "../src/sim/world.ts";
+import { W, D, H, at, inCore, xOf, zOf } from "../src/sim/world.ts";
 import { M } from "../src/sim/mats.ts";
 
 /* A tiny manufactured v1 settlement. Use explicit old strides and the old
@@ -65,6 +65,17 @@ test("v1 rows, coordinates and shared references move once, even on a second loa
   }
 });
 
+test("replacing the Dunes centre leaves no detached palm fronds in the new land", () => {
+  const d = legacy();
+  d.valley.look = 1;
+  const { v } = unpack(d, "sandbox");
+  const leaves = new Set<number>();
+  for (const t of v.w.trees) for (const i of t.cells) leaves.add(i);
+  for (let i = 0; i < v.w.m.length; i++) {
+    if (v.w.m[i] === M.LEAF && !inCore(xOf(i), zOf(i))) assert.ok(leaves.has(i), `detached leaf at ${i}`);
+  }
+});
+
 test("v2 saves keep the actual first day and reject incomplete or incompatible data", () => {
   const v = new Valley(30, false, 2), w = new Wishes(v);
   v.wasY[351] = 47; v.wasM[351] = M.PLANK; v.wasS[351] = 35;
@@ -84,11 +95,16 @@ test("v2 saves keep the actual first day and reject incomplete or incompatible d
   }
 });
 
+function originalMeadow(d: ReturnType<typeof legacy>) {
+  delete d.valley.look;
+  for (const key of ["dropped", "once", "side", "live"]) Reflect.deleteProperty(d.wishes, key);
+}
+
 test("saves from the original Meadow predate landscape selection and terrain scars", () => {
   const d = legacy();
   delete d.valley.scar;
   assert.throws(() => unpack(d, "sandbox"), /Incomplete/);
-  delete d.valley.look;
+  originalMeadow(d);
   for (const slot of ["sandbox", "valley"] as const) {
     d.wishes.sandbox = slot === "sandbox";
     const { v, w } = unpack(d, slot);
@@ -97,6 +113,18 @@ test("saves from the original Meadow predate landscape selection and terrain sca
     assert.equal(v.tread[231 * W + 89], 224);
     assert.doesNotThrow(() => unpack(pack(v, w, {}), w.sandbox ? slot : 0));
   }
+});
+
+test("the first story checkpoints can retry in the original Meadow only", () => {
+  const d = legacy();
+  originalMeadow(d);
+  delete d.valley.scar;
+  d.wishes.sandbox = false;
+  const { v, w } = unpack(d, "before");
+  assert.equal(v.look, 0); assert.equal(v.seed, 7); assert.equal(w.sandbox, false);
+  assert.throws(() => unpack(d, 1), /Incomplete/);
+  delete d.valley.hearts;
+  assert.throws(() => unpack(d, "before"), /Incomplete/);
 });
 
 test("a save must belong to the requested slot before play can autosave it", () => {
@@ -118,6 +146,8 @@ test("a save must belong to the requested slot before play can autosave it", () 
   delete d.valley.look;
   assert.throws(() => unpack(d, "before"), /Incomplete/);
   assert.throws(() => unpack(d, 0), /Incomplete/);
+  assert.throws(() => unpack(d, "valley"), /Incomplete/);
+  originalMeadow(d);
   assert.equal(unpack(d, "valley").v.look, 0);
   Object.assign(d.valley.land as object, { look: 2 });
   assert.throws(() => unpack(d, "valley"), /Incomplete/);

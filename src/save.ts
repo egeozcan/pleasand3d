@@ -1,7 +1,8 @@
 /* a valley keeps itself in the browser: everything in it is plain data, once the folk have put down what they were doing. */
 import { Valley } from "./game/valley.ts";
 import { exposedGold, Wishes } from "./game/wishes.ts";
-import { W, D, H, CORE, WEST, NORTH, N, at, inCore } from "./sim/world.ts";
+import { W, D, H, CORE, WEST, NORTH, N, at, inCore, xOf, zOf } from "./sim/world.ts";
+import { M } from "./sim/mats.ts";
 import type { Land } from "./sim/gen.ts";
 const KEYS = ["valley", "sandbox"], VERSION = 2;
 /* each sort of valley is kept by itself. (there used to be only the one, and that one still counts) */
@@ -39,9 +40,12 @@ function check(d: Saved, slot?: Slot) {
   if (!old && (d.version !== VERSION || d.dimensions?.join() !== [W, H, D].join())) throw new Error("Unrecognised valley size or version");
   const valid = (a: unknown, n: number) => a instanceof Uint8Array && a.length === n;
   const land = d.valley.land as Land;
-  /* The first releases had a single landscape and no terrain scars. */
-  const original = old && d.valley.look === undefined && land?.look === undefined;
-  const look = original && typeof slot !== "number" && slot !== "before" ? 0 : d.valley.look;
+  /* The single Meadow already had retry checkpoints. Landscape selection
+     arrived with deferrable wishes. Never interpret a newer record that
+     has lost its landscape fields as one of those early Meadows. */
+  const original = old && d.valley.look === undefined && land?.look === undefined && d.wishes &&
+    !["dropped", "once", "side", "live"].some(k => k in d.wishes);
+  const look = original && typeof slot !== "number" ? 0 : d.valley.look;
   const point = (p: number[] | undefined, size = 2) => Array.isArray(p) && p.length === size && p.every(Number.isFinite);
   const cells = old ? OLD_LAYER * (H + 2) : N;
   const columns = old ? ["tread"] : ["tread", "wasY", "wasM", "wasS"];
@@ -53,7 +57,8 @@ function check(d: Saved, slot?: Slot) {
       ![land.village, land.lake, land.peak, land.mesa, land.island, land.dunes].every(p => point(p)) ||
       !point(land.spring, 3) || !point(land.cave, 3) || !old && !point(land.landmark) ||
       !Array.isArray(d.valley.sites) || !d.valley.sites.some(s => s.kind === "hearth") ||
-      !hasProgress(d) || !original && (!Array.isArray(d.wishes.bar) || !Number.isFinite(d.valley.hearts)) ||
+      !hasProgress(d) || (!original || slot === "before") && (!Array.isArray(d.wishes.bar) || !Number.isFinite(d.valley.hearts)) ||
+      original && slot === "before" && !Number.isInteger(d.wishes.again) ||
       typeof d.wishes?.sandbox !== "boolean" || !d.view)
     throw new Error("Incomplete valley");
   /* The first autosave derives its destination from the loaded game. A
@@ -105,7 +110,15 @@ function expand(d: Saved, v: Valley) {
   for (const p of [l.spring, l.cave, v.pond, ...v.bushes, ...v.shores]) shift(p, 2);
   for (const s of v.sites) { move(s); move(s.why); shift(s.door, 2); s.cells = s.cells.map(cell); }
   for (const t of trees) { move(t); t.cells = t.cells.map(cell); }
-  v.w.trees = [...trees, ...v.w.trees.filter(t => !inCore(t.x, t.z))];
+  /* A generated palm can lean past the saved boundary. Remove only leaves
+     that belonged exclusively to trees replaced by this save. */
+  const outside = v.w.trees.filter(t => !inCore(t.x, t.z));
+  for (const t of v.w.trees) if (inCore(t.x, t.z)) for (const i of t.cells) {
+    if (inCore(xOf(i), zOf(i))) continue;
+    const m = v.w.m[i];
+    if ((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && !outside.some(q => q.cells.includes(i))) v.w.clear(i);
+  }
+  v.w.trees = [...trees, ...outside];
   for (const p of [v.goat, v.giant, v.vent, v.alarm, v.watch, v.ship, view, ...v.folk, ...v.ducks, ...v.graves,
     ...v.ghosts, ...v.clouds, ...v.meteors, ...v.rockets, ...v.blaze, ...v.spooks, ...v.balls, ...v.follies, ...(v.ship?.crew ?? [])]) move(p);
   if (wishes.live) {
