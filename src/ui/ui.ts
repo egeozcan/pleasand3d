@@ -74,7 +74,7 @@ export class UI {
     E.side.append((E.ahead = el("button", "box hide", `<span data-i></span><div><small>COMING</small><b></b></div><div class="when"><span data-t></span><span data-n></span></div>`, "ahead")), (E.gift = el("button", "box hide", `${img("gift")}<div><b>A present for you</b><span></span></div>`, "gift")), (E.askb = el("button", "box hide", `<i></i><div><small></small><b></b><span></span></div>`, "askb")), (E.toasts = el("div", "", "", "toasts")), (E.news = el("div", "", "", "news")));
     for (const id of ["town", "when", "speed", "tip", "stars", "tools", "rest", "size", "undo", "bookb", "gearb", "right", "roofb", "worldb", "nav", "mapb", "homeb", "northb"]) E[id] = root.querySelector("#" + id)!;
     this.tagF = el("div", "box tag hide"); E.over.append(this.tagF);
-    E.mapb.onclick = () => this.map();
+    E.mapb.onclick = () => this.map(E.mapb);
     E.homeb.onclick = () => { if (!h.hand.occupied) { h.hand.home(); play("click"); } };
     E.northb.onclick = () => { if (!h.hand.occupied) { h.hand.north(); play("click"); } };
     for (const [n, icon, label] of [[0, "pause", "Pause (P)"], [1, "play", "Normal speed"], [2, "fast", "Twice as fast"], [4, "faster", "Four times as fast"]] as const) {
@@ -121,9 +121,9 @@ export class UI {
     h.hand.onTool = () => this.tools(); h.hand.onSite = q => this.site(q === this.siteS ? null : q); E.undo.onclick = () => this.undo();
   }
   private mapOpener: HTMLElement | null = null;
-  private map() {
+  private map(opener = document.activeElement) {
     if (this.sheet || !this.playing || this.h.hand.occupied) return;
-    this.mapOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.mapOpener = opener instanceof HTMLElement ? opener : null;
     const sheet = fieldMap(this.h.hand, () => this.shut());
     this.open(sheet);
     this.E.game.inert = this.E.over.inert = true;
@@ -275,7 +275,7 @@ export class UI {
     this.E.rest.classList.toggle("hide", T.scrollWidth <= T.clientWidth + this.E.rest.offsetWidth + 1);
     // Re-check the selection when a brush or undo button takes up space,
     // but let someone scrolling the strip look past the selected tool.
-    const shown = on + ":" + T.clientWidth;
+    const shown = [on, T.clientWidth, w.bar, w.spare, !!this.bagE, !!this.workE, !!this.h.hand.placing].join(":");
     if (this.shownTool !== shown && T.clientWidth) {
       this.shownTool = shown;
       const selected = T.querySelector<HTMLElement>(".tool.on"), build = T.querySelector<HTMLElement>("[data-build]")!;

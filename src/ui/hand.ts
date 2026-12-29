@@ -18,6 +18,7 @@ import { play } from "./audio.ts";
 
 export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
 type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
+type Pin = { x: number; y: number; height: number; lift: number; back: number };
 const V = () => new THREE.Vector3();
 
 export class Hand {
@@ -51,7 +52,8 @@ export class Hand {
   get navigating() { return this.panning || this.turning || !!this.pinch; }
   get occupied() { return this.down || this.carrying || this.ptr.size > 0 || !!this.orbit; }
   get reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
-  private pivot: { world: THREE.Vector3; x: number; y: number; time: number } | null = null;
+  private pivot: (Pin & { groundX: number; groundZ: number; time: number }) | null = null;
+  private clearance = 0;
   constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
     this.cam = cam; this.el = el; this.actors = actors;
     el.addEventListener("pointerdown", e => this.pd(e));
@@ -98,18 +100,28 @@ export class Hand {
   private pin(x: number, y: number) {
     const { o, d } = this.ray(x, y), h = this.cast(o, d);
     const t = h?.t ?? (d.y < -0.035 ? (this.f.y - o.y) / d.y : -1);
-    this.pivot = t > 0 && t < this.dist * 4 ? { world: o.addScaledVector(d, t), x, y, time: 0.65 } : null;
+    const a = { x, y, height: this.f.y - (o.y + d.y * t), lift: this.clearance, back: this.back };
+    const q = t > 0 && t < this.dist * 4 ? this.offset(a) : null;
+    this.pivot = q ? { ...a, groundX: this.f.x + q.x, groundZ: this.f.z + q.z, time: 0.65 } : null;
+  }
+  /* Use the actual inclination above a hillside. Keep the same reference
+     plane for the gesture so that crossing a terrain step cannot feed a
+     change of altitude back into a second, unintended horizontal move. */
+  private offset(a: Pin) {
+    const r = this.el.getBoundingClientRect(), k = Math.tan(this.cam.fov * Math.PI / 360);
+    const u = ((a.x - r.left) * 2 / r.width - 1) * k * this.cam.aspect, v = (1 - (a.y - r.top) * 2 / r.height) * k;
+    const dist = this.dist + a.back, rise = a.lift * 0.4 + a.back * 0.35;
+    const up = Math.sin(this.pitch) * dist + a.lift - rise, flat = Math.cos(this.pitch) * dist;
+    return groundOffset(u, v, a.height + rise, this.yaw, Math.atan2(up, flat), Math.hypot(up, flat));
   }
   private keepPoint(dt: number) {
     const a = this.pivot;
     if (!a || this.follow) return;
     if (!this.panning && !this.pinch && (a.time -= dt) <= 0) { this.pivot = null; return; }
-    const r = this.el.getBoundingClientRect(), k = Math.tan(this.cam.fov * Math.PI / 360);
-    const u = ((a.x - r.left) * 2 / r.width - 1) * k * this.cam.aspect, v = (1 - (a.y - r.top) * 2 / r.height) * k;
-    const q = groundOffset(u, v, this.f.y - a.world.y, this.yaw, this.pitch, this.dist);
+    const q = this.offset(a);
     if (!q) { this.pivot = null; return; }
-    this.f.x = this.tf.x = boundX(a.world.x - q.x);
-    this.f.z = this.tf.z = boundZ(a.world.z - q.z);
+    this.f.x = this.tf.x = boundX(a.groundX - q.x);
+    this.f.z = this.tf.z = boundZ(a.groundZ - q.z);
   }
   private dragPoint(x: number, y: number, dx: number, dy: number) {
     if (!dx && !dy) return;
@@ -155,7 +167,7 @@ export class Hand {
   }
   private snap() {
     this.f.copy(this.tf); this.dist = this.tdist; this.pitch = this.tpitch; this.yaw = this.tyaw;
-    this.hoist = this.back = 0;
+    this.clearance = this.hoist = this.back = 0;
   }
   restoreView(view: Record<string, number>) {
     const q = viewOf(view, this.v.land.village);
@@ -261,20 +273,24 @@ export class Hand {
     const [a, b] = [...this.ptr.values()];
     return { d: Math.max(16, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
+  /* Touch hardware sends one move per finger. Compare complete spans once
+     per picture, or a straight pan also registers a tiny twist and pinch. */
+  private gesture() {
+    const a = this.pinch;
+    if (!a || this.ptr.size !== 2) return;
+    const b = this.span();
+    this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
+    if (b.d !== a.d) this.zoom(a.d / b.d, true);
+    if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);
+    this.pinch = b;
+  }
   private pm(e: PointerEvent) {
     if (!this.enabled) return;
     const p = this.ptr.get(e.pointerId);
     if (!p && (e.pointerType === "touch" || this.ptr.size)) return;
     if (p) { p.x = e.clientX; p.y = e.clientY; }
-    if (this.pinch) {
-      /* The last finger of a pinch owns no tool, even after the other lifts. */
-      if (this.ptr.size !== 2) return;
-      const a = this.pinch, b = this.span();
-      this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
-      this.zoom(a.d / b.d, true);
-      this.turn(-deltaAngle(b.a - a.a), 0, true);
-      this.pinch = b; return;
-    }
+    /* The last finger of a pinch owns no tool, even after the other lifts. */
+    if (this.pinch) return;
     if (!p) { this.touch = false; this.inside = e.target === this.el; }
     const dx = e.clientX - this.ox, dy = e.clientY - this.oy;
     this.shake(e.clientX);
@@ -284,8 +300,9 @@ export class Hand {
     if (this.held || this.scoop.length) { this.fling.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (this.fling.length > 40) this.fling.shift(); }
   }
   private pu(e: PointerEvent) {
-    if (!this.ptr.delete(e.pointerId)) return;
+    if (!this.ptr.has(e.pointerId)) return;
     if (!this.enabled) { this.cancel(); return; }
+    this.gesture(); this.ptr.delete(e.pointerId);
     if (this.pinch) {
       if (!this.ptr.size) { this.pinch = null; this.inside = false; }
       return;
@@ -563,7 +580,8 @@ export class Hand {
     if (!this.down || !this.hit || this.placing || this.tool === "hand") return; this.work();
   }
   private work() {
-    if (!this.hit) return; const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool); this.wishes.act(this.tool, h.x, h.z);
+    if (!this.hit) return; const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool);
+    if (T.how !== "paint") this.wishes.act(this.tool, h.x, h.z);
     if (T.how === "pour") this.pour(h, T.mat!, T.rate ?? 1);
     else if (T.how === "dig") this.dig(h);
     else if (T.how === "paint") this.paint(h, T.mat!);
@@ -705,7 +723,7 @@ export class Hand {
         this.was(at(X, Y, Z), m); w.put(at(X, Y, Z), m); n++; if (Math.random() < 0.1) this.actors.puff(X + 0.5, Y + 1, Z + 0.5, rnd(-1.5, 1.5), rnd(1, 3), rnd(-1.5, 1.5), 0.4, 0.3, rgb(DEF[m].cols[2] ?? DEF[m].cols[0]), 0, 9);
       }
     });
-    if (n) { this.sfx("build", { x, y: Y0, z }); this.v.note("painted", x, Y0, z, n, undefined, String(m)); }
+    if (n) { this.sfx("build", { x, y: Y0, z }); this.v.note("painted", x, Y0, z, n, undefined, String(m)); this.wishes.act(this.tool, x, z); }
   }
   private rest: { mx: number; my: number; t: number; yaw: number } | null = null;
   private skin(h: Hit, m: number) {
@@ -738,6 +756,7 @@ export class Hand {
   private edge = 0;
   look(dt: number) {
     if (this.enabled) {
+      this.gesture();
       const k = this.keys, sp = this.dist * dt * 0.75 * (k.has("ShiftLeft") || k.has("ShiftRight") ? 2.2 : 1); let mx = 0, my = 0;
       if (k.has("KeyW") || k.has("ArrowUp")) my += 1; if (k.has("KeyS") || k.has("ArrowDown")) my -= 1; if (k.has("KeyA") || k.has("ArrowLeft")) mx += 1; if (k.has("KeyD") || k.has("ArrowRight")) mx -= 1;
       if (mx || my) { const step = sp / Math.hypot(mx, my); this.pan(mx * step, my * step); }
@@ -760,6 +779,7 @@ export class Hand {
     /* never inside a hill */
     const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; }
     /* (nor with its nose against one) */ { let g = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, X = Math.round(c.x + Math.cos(a) * 4), Z = Math.round(c.z + Math.sin(a) * 4); if (X >= 0 && Z >= 0 && X < W && Z < D) g = Math.max(g, this.v.w.ground(X, Z) + 2.5); } const want = Math.max(lift, g - c.y, 0); this.hoist += (want - this.hoist) * Math.min(1, dt * 9); lift = Math.max(lift, this.hoist); } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
+    this.clearance = lift;
     if (!this.reduced && s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
     this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit && !this.reduced) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
   }

@@ -10,11 +10,11 @@ import { FAR } from "../src/ui/view.ts";
 
 /* Feed the real input listeners events without a browser or a WebGL context.
    The renderer and sound system stay asleep. */
-function controls() {
+function controls(reduced = true) {
   const page = new EventTarget(), captured = new Set<number>();
   Object.assign(globalThis, {
     addEventListener: page.addEventListener.bind(page), document: page,
-    matchMedia: () => ({ matches: true }),
+    matchMedia: () => ({ matches: reduced }),
   });
   const canvas = Object.assign(new EventTarget(), {
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }),
@@ -23,7 +23,7 @@ function controls() {
     hasPointerCapture: (id: number) => captured.has(id),
     releasePointerCapture: (id: number) => captured.delete(id),
   });
-  const h = new Hand(new PerspectiveCamera(36, 4 / 3, 0.1, 1500), canvas as unknown as HTMLElement, {} as never);
+  const h = new Hand(new PerspectiveCamera(36, 4 / 3, 0.1, 1500), canvas as unknown as HTMLElement, { puff() {} } as never);
   const v = new Valley(7);
   h.v = v; h.wishes = new Wishes(v, true); h.on = true;
   const frame = () => { h.look(1 / 60); h.aim(); };
@@ -34,8 +34,40 @@ function controls() {
     target.dispatchEvent(Object.assign(new Event(event), { pointerId: id, pointerType: "touch", button: 0, clientX: x, clientY: y }));
     if (type === "up" || type === "lost") captured.delete(id);
   };
-  return { h, v, page, finger, frame, captured };
+  return { h, v, page, canvas, finger, frame, captured };
 }
+
+test("a stationary drag and a small wheel input stay stable when a hill lifts the camera", () => {
+  const { h, canvas, frame } = controls(false);
+  for (const type of ["pointerdown", "wheel"]) {
+    h.restoreView({ x: 202, z: 145, yaw: Math.PI, pitch: 0.09, dist: 25 });
+    for (let i = 0; i < 100; i++) frame();
+    assert.ok(h.cam.position.y > h.f.y + 20);
+    const pointer = { pointerType: "mouse", pointerId: 1, clientX: 400, clientY: 300, button: 2, shiftKey: type === "pointerdown" };
+    canvas.dispatchEvent(Object.assign(new Event(type), pointer, { deltaMode: 0, deltaY: -1 }));
+    for (let i = 0; i < 60; i++) {
+      frame();
+      assert.ok(Math.hypot(h.f.x - 202, h.f.z - 145) < (type === "wheel" ? 0.1 : 0.001), type);
+    }
+    if (type === "wheel") assert.ok(h.dist < 25);
+  }
+});
+
+test("parallel two-finger panning cannot earn the turn or zoom tutorial", () => {
+  const { h, finger, frame } = controls();
+  const { x, z } = h.f;
+  finger("down", 1, 350); finger("down", 2, 450);
+  for (let i = 2; i <= 40; i += 2) {
+    finger("move", 1, 350 + i, 300 + i);
+    finger("move", 2, 450 + i, 300 + i);
+    frame();
+  }
+  assert.ok(Math.hypot(h.f.x - x, h.f.z - z) > 2);
+  assert.equal(h.wishes.turned, 0); assert.equal(h.wishes.zoomed, 0);
+  /* A short pinch that ends between frames must still count once. */
+  finger("move", 2, 560, 380); finger("up", 2); finger("up");
+  assert.ok(h.wishes.turned > 0 && h.wishes.zoomed > 0);
+});
 
 test("a pinch, twist or cancellation does not tap the selected tool", t => {
   t.mock.method(Math, "random", mulberry(8191));
@@ -75,6 +107,9 @@ test("a second finger discards the wall or building preview, and cannot drop a p
   assert.ok(h.seg);
   finger("down", 2, 340); finger("up", 2); finger("up");
   assert.equal(h.seg, null); assert.equal(h.undos, 0);
+  assert.equal(h.wishes.acts.length, 0);
+  finger("down"); finger("up");
+  assert.ok(h.wishes.acts.some(a => a.k === "wood"));
   const sites = v.sites.length;
   h.placing = { kind: "house", look: 0, turn: 0 };
   finger("down"); t.mock.timers.tick(135); frame();
