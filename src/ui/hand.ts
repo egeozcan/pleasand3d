@@ -20,7 +20,7 @@ export interface Hit { x: number; y: number; z: number; px: number; py: number; 
 type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
 type Pin = { x: number; y: number; height: number; lift: number; back: number; focusY: number; startDist: number };
 type Span = { d: number; a: number; x: number; y: number; dx: number; dy: number };
-type Pinch = { start: Span; last: Span; yaw: number; dist: number; pitch: number };
+type Pinch = { startSpan: number; panFrom: Span; last: Span; yaw: number; dist: number; pitch: number };
 const aimRise = (lift: number, back: number) => lift * 0.4 + back * 0.35;
 const V = () => new THREE.Vector3();
 
@@ -270,7 +270,7 @@ export class Hand {
       if (this.down) this.release(true);
       this.turning = this.inside = false;
       const span = this.span();
-      this.pinch = { start: span, last: span, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
+      this.pinch = { startSpan: span.d, panFrom: span, last: span, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
       this.pin(span.x, span.y);
       return;
     }
@@ -298,19 +298,21 @@ export class Hand {
   private gesture() {
     const p = this.pinch;
     if (!p || this.ptr.size !== 2) return;
-    const { start, last: a } = p, b = this.span();
+    const { panFrom, last: a } = p, b = this.span();
     if (this.follow && !this.flight) {
       /* With just one finger updated, the centre moves exactly half as far
-         as the span vector changes. Let go only when both move together. */
-      const pan = Math.hypot(b.x - start.x, b.y - start.y);
-      const stretch = Math.hypot(b.dx - start.dx, b.dy - start.dy) / 2;
-      if (pan > stretch + 3) {
-        this.pin(start.x, start.y);
-        this.dragPoint(b.x, b.y, b.x - start.x, b.y - start.y);
+         as the span vector changes. Opposing moves complete a pinch or
+         twist, so the next slide can begin right there without lifting. */
+      const dx = b.x - panFrom.x, dy = b.y - panFrom.y, pan = Math.hypot(dx, dy);
+      const stretch = Math.hypot(b.dx - panFrom.dx, b.dy - panFrom.dy) / 2;
+      if (stretch > pan + 0.1) p.panFrom = b;
+      else if (pan > stretch + 3) {
+        this.pin(panFrom.x, panFrom.y);
+        this.dragPoint(b.x, b.y, dx, dy);
       }
     } else this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
     if (b.d !== a.d) {
-      this.zoom((p.dist * start.d / b.d) / this.tdist, true);
+      this.zoom((p.dist * p.startSpan / b.d) / this.tdist, true);
       this.tpitch = Math.max(p.pitch, lowPitch(this.tdist));
     }
     if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);

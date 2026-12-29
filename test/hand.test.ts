@@ -147,9 +147,17 @@ test("a centred pinch or twist keeps a villager in view, a two-finger pan lets g
   assert.equal(h.follow, folk.id); assert.ok(h.dist < dist);
   finger("move", 2, 470, 340); frame();
   finger("move", 1, 330, 260); frame();
-  finger("up", 1); finger("up", 2);
   assert.equal(h.follow, folk.id); assert.notEqual(h.yaw, yaw);
   assert.deepEqual([h.f.x, h.f.z], [folk.x, folk.z]);
+  /* Change to a slow pan without releasing either contact. */
+  for (let k = 1; k <= 6; k++) {
+    finger("move", 1, 330, 260 + 5 * k); frame();
+    finger("move", 2, 470, 340 + 5 * k); frame();
+    assert.equal(h.follow, 0);
+  }
+  finger("up", 1); finger("up", 2);
+  assert.ok(Math.hypot(h.f.x - folk.x, h.f.z - folk.z) > 1);
+  h.follow = folk.id; frame();
   finger("down", 1, 350); finger("down", 2, 450);
   finger("move", 1, 390, 320); frame();
   finger("move", 2, 490, 320); frame();
