@@ -67,6 +67,19 @@ export interface Wish {
 }
 type Maker = { id: string; ready: () => boolean; make: () => Partial<Wish> & Pick<Wish, "title" | "text" | "hint" | "need" | "check"> };
 
+/* The old save format counted only the interior, excluding the last row
+   on each side. Both sizes use a padded border. */
+export function exposedGold(m: Uint8Array, width: number, depth: number) {
+  const row = width + 2, layer = row * (depth + 2);
+  let n = 0;
+  for (let y = 1; y < 58; y++) for (let z = 1; z < depth - 1; z++) {
+    let i = (y + 1) * layer + (z + 1) * row + 2;
+    for (let x = 1; x < width - 1; x++, i++) if (m[i] === M.GOLD &&
+      (!m[i + 1] || !m[i - 1] || !m[i + row] || !m[i - row] || !m[i + layer])) n++;
+  }
+  return n;
+}
+
 export class Wishes {
   v: Valley; stars = 0; open: Wish[] = []; granted: string[] = []; found = new Set<string>(); unlocked = new Set<ToolId>(); fresh = new Set<ToolId>();
   sandbox = false; won = false; bag: { k: "star" | "tool" | "found" | "wish" | "trouble" | "win" | "level" | "newwish" | "paces" | "verdict" | "gain" | "year" | "gift" | "folly" | "bet" | "aloft" | "moon" | "feather" | "heart" | "lost" | "minus"; s: string; more?: string; n?: number; x?: number; y?: number; z?: number }[] = [];
@@ -270,7 +283,7 @@ export class Wishes {
     this.bag.length = 0; this.moment = null; this.momentT = TPS * 40;
   }
   private wetIn(x: number, y: number, z: number, r: number) { let n = 0; for (let dy = -6; dy <= 2; dy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { const c = this.v.w.get(x + dx, y + dy, z + dz); if (c === M.WATER || c === M.ICE) n++; } return n; }
-  goldOpen() { const m = this.v.w.m; let n = 0; for (let y = 1; y < 58; y++) for (let z = 1; z < D - 1; z++) { let i = at(1, y, z); for (let x = 1; x < W - 1; x++, i++) if (m[i] === M.GOLD && (m[i + 1] === 0 || m[i - 1] === 0 || m[i + W + 2] === 0 || m[i - W - 2] === 0 || m[i + (W + 2) * (D + 2)] === 0)) n++; } return n; }
+  goldOpen() { return exposedGold(this.v.w.m, W, D); }
   /* what has been paid for with stars can't be put back in the ground */
   spent = false;
   /* a wish that nobody has touched for ages is put away for a while, if somebody else has a better idea */

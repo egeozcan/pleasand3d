@@ -77,3 +77,35 @@ test("v2 saves keep the actual first day and reject incomplete or incompatible d
   assert.throws(() => unpack({ ...d, valley: { ...d.valley, sites: [] } }), /Incomplete/);
   assert.throws(() => unpack({ ...d, valley: { ...d.valley, wasS: undefined } }), /Incomplete/);
 });
+
+test("a save must belong to the requested slot before play can autosave it", () => {
+  const d = legacy();
+  assert.throws(() => unpack(d, 0), /slot/);
+  assert.throws(() => unpack(d, "before"), /slot/);
+  assert.throws(() => unpack(d, "valley"), /slot/);
+  Reflect.deleteProperty(d.wishes, "sandbox");
+  assert.throws(() => unpack(d, "sandbox"), /Incomplete/);
+  d.wishes.sandbox = false;
+  assert.throws(() => unpack(d, "sandbox"), /slot/);
+  assert.throws(() => unpack(d, 2), /slot/);
+  const { v, w, view } = unpack(d, 0);
+  const story = pack(v, w, view);
+  assert.doesNotThrow(() => unpack(story, "before"));
+  assert.throws(() => unpack(story, 2), /slot/);
+  delete story.valley.folk;
+  assert.throws(() => unpack(story, 0), /Incomplete/);
+});
+
+test("migration credits only gold uncovered by the player", () => {
+  const d = legacy();
+  d.wishes.gold0 = 1;
+  for (const x of [3, 5]) d.world.m[11 * 146 ** 2 + 11 * 146 + x + 1] = M.GOLD;
+  const { v, w } = unpack(d, "sandbox");
+  assert.ok(w.goldOpen() > 5);
+  assert.equal(w.goldOpen() - w.keep().gold0, 1);
+  v.tick = 900; w.act("dig", 120, 120); w.step();
+  assert.ok(!w.found.has("gold"));
+  for (const x of [100, 102]) v.w.set(x, 10, 100, M.GOLD);
+  v.tick += 60; w.act("dig", 120, 120); w.step();
+  assert.ok(w.found.has("gold"));
+});

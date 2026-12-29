@@ -16,6 +16,11 @@ export const W = 320, D = 320, H = 64, C = 16;
 export const CORE = 144, WEST = (W - CORE) / 2, NORTH = (D - CORE) / 2;
 export const inCore = (x: number, z: number) => x >= WEST && x < WEST + CORE && z >= NORTH && z < NORTH + CORE;
 export const perArea = (samples: number) => Math.round(samples * W * D / (CORE * CORE));
+/* The village relies on nearby shores and mines. Explore beyond them on
+   every fifth attempt so people can still find new resources further out. */
+export const resourceColumn = (attempt: number): [number, number] => attempt % 5
+  ? [WEST + irnd(CORE), NORTH + irnd(CORE)]
+  : [2 + irnd(W - 4), 2 + irnd(D - 4)];
 export const SX = W + 2, SZ = D + 2, SY = H + 2, YS = SX * SZ, N = SX * SZ * SY;
 export const CX = W / C, CZ = D / C, CY = H / C, NCH = CX * CY * CZ;
 export const at = (x: number, y: number, z: number) => (y + 1) * YS + (z + 1) * SX + x + 1;

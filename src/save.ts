@@ -1,6 +1,6 @@
 /* a valley keeps itself in the browser: everything in it is plain data, once the folk have put down what they were doing. */
 import { Valley } from "./game/valley.ts";
-import { Wishes } from "./game/wishes.ts";
+import { exposedGold, Wishes } from "./game/wishes.ts";
 import { W, D, H, CORE, WEST, NORTH, N, at, inCore } from "./sim/world.ts";
 import type { Land } from "./sim/gen.ts";
 const KEYS = ["valley", "sandbox"], VERSION = 2;
@@ -21,8 +21,9 @@ export function pack(v: Valley, w: Wishes, view: object) {
 }
 
 type Saved = ReturnType<typeof pack>;
+type Slot = "valley" | "sandbox" | "before" | number;
 const OLD_ROW = CORE + 2, OLD_LAYER = OLD_ROW * OLD_ROW;
-function check(d: Saved) {
+function check(d: Saved, slot?: Slot) {
   const old = d.version === 1;
   if (!old && (d.version !== VERSION || d.dimensions?.join() !== [W, H, D].join())) throw new Error("Unrecognised valley size or version");
   const valid = (a: unknown, n: number) => a instanceof Uint8Array && a.length === n;
@@ -32,12 +33,17 @@ function check(d: Saved) {
   const columns = old ? ["tread", "scar"] : ["tread", "scar", "wasY", "wasM", "wasS"];
   if (![d.world.m, d.world.a, d.world.s].every(a => valid(a, cells)) ||
       !columns.every(k => valid(d.valley[k], old ? CORE * CORE : W * D)) ||
-      !Number.isFinite(d.valley.seed) || ![0, 1, 2, 3].includes((d.valley.look as number) ?? 0) ||
+      !Number.isFinite(d.valley.seed) || ![0, 1, 2, 3].includes((d.valley.look as number) ?? (old ? 0 : -1)) ||
       !land || ![land.village, land.lake, land.peak, land.mesa, land.island, land.dunes].every(p => point(p)) ||
       !point(land.spring, 3) || !point(land.cave, 3) || !old && !point(land.landmark) ||
       !Array.isArray(d.valley.sites) || !d.valley.sites.some(s => s.kind === "hearth") ||
-      !Array.isArray(d.world.trees) || !d.wishes || !d.view)
+      !Array.isArray(d.valley.folk) || !Array.isArray(d.valley.ducks) || !Array.isArray(d.world.trees) ||
+      typeof d.wishes?.sandbox !== "boolean" || !d.view)
     throw new Error("Incomplete valley");
+  /* The first autosave derives its destination from the loaded game. A
+     mismatched record must never send that write into another player's slot. */
+  if (slot !== undefined && (d.wishes.sandbox !== (slot === "sandbox") || typeof slot === "number" && d.valley.look !== slot))
+    throw new Error("Valley does not match the saved slot");
 }
 
 /* Version one used a 144-square box, including one sentinel on every side of
@@ -93,14 +99,18 @@ function expand(d: Saved, v: Valley) {
   return { wishes, view };
 }
 
-export function unpack(d: Saved): { v: Valley; w: Wishes; view: Record<string, number> } {
-  check(d);
+export function unpack(d: Saved, slot?: Slot): { v: Valley; w: Wishes; view: Record<string, number> } {
+  check(d, slot);
   const v = new Valley(d.valley.seed as number, true, (d.valley.look as number) ?? 0, d.version === 1 ? undefined : d.valley.land as Land);
   const { wishes, view } = d.version === 1 ? expand(d, v) : d;
   if (d.version === VERSION) { Object.assign(v, d.valley); Object.assign(v.w, d.world); }
   for (const c of v.clouds) c.held = false;
   for (const s of v.sites) s.workers = 0; for (const f of v.folk) { f.did ??= {}; f.title ??= ""; f.rank ??= 0; f.mem ??= ""; f.quirk ??= ""; f.kid ??= 0; f.of ??= ""; f.starve ??= 0; } v.larder ??= { eaten: 0, made: 0, was: v.stock.food }; if (v.ship) for (const f of v.ship.crew) f.task = null; v.w.wake.fill(1); v.w.dirty.fill(1);
-  const w = new Wishes(v, wishes.sandbox); w.restore(wishes); return { v, w, view: view as Record<string, number> };
+  const w = new Wishes(v, wishes.sandbox);
+  /* Only the extra land's gold is new. Keep any progress the player made
+     towards uncovering gold in the original valley. */
+  if (d.version === 1 && wishes.gold0) wishes.gold0 += w.goldOpen() - exposedGold(d.world.m, CORE, CORE);
+  w.restore(wishes); return { v, w, view: view as Record<string, number> };
 }
 let busy = false, more: (() => void) | null = null;
 export async function save(v: Valley, w: Wishes, view: object, as?: "before") { if (busy) { if (as) setTimeout(() => save(v, w, view, as), 250); else { const was = more; await new Promise<void>(ok => { more = () => { was?.(); void save(v, w, view).then(ok); }; }); } return; } busy = true; try { await run("readwrite", s => s.put(pack(v, w, view), as ?? (w.sandbox ? KEYS[1] : own(v.look)))); if (!w.sandbox) try { localStorage.setItem("pleasand3d.kept", "1"); if (!as) localStorage.setItem(LAST, String(v.look)); /* and how far they got, in each sort of valley */ const b = JSON.parse(localStorage.getItem("pleasand3d.been") ?? "{}"), [n, d] = b[v.look] ?? [0, 0]; b[v.look] = [Math.max(n, w.stars), d || (w.won ? 1 : 0)]; localStorage.setItem("pleasand3d.been", JSON.stringify(b)); } catch { /* never mind */ } } catch (e) { console.warn("could not save the valley", e); } finally { busy = false; const m = more; more = null; m?.(); } }
@@ -108,12 +118,17 @@ export async function save(v: Valley, w: Wishes, view: object, as?: "before") { 
 export async function load(which: "last" | "sandbox" | "before" | number = "last") {
   /* A missing slot is distinct from a failed read. Never replace an unreadable
      save with a fresh valley on the next autosave. */
-  if (which === "sandbox" || which === "before") { const d = await get(which); return d === undefined ? null : unpack(d); }
+  if (which === "sandbox" || which === "before") { const d = await get(which); return d === undefined ? null : unpack(d, which); }
   const n = which === "last" ? last() : which;
-  if (n >= 0) { const d = await get(own(n)); if (d !== undefined) return unpack(d); }
+  if (n >= 0) { const d = await get(own(n)); if (d !== undefined) return unpack(d, n); }
   const old = await get(KEYS[0]);
-  if (old !== undefined && (which === "last" || (old.valley.look ?? 0) === n)) return unpack(old);
-  if (which === "last") for (let k = 0; k < 4; k++) { const d = await get(own(k)); if (d !== undefined) return unpack(d); }
+  if (old !== undefined && (which === "last" || (old.valley.look ?? 0) === n)) {
+    /* A migrated copy may already exist even if localStorage lost LAST. */
+    const look = (old.valley.look as number) ?? 0;
+    if (which === "last") { const current = await get(own(look)); if (current !== undefined) return unpack(current, look); }
+    return unpack(old, "valley");
+  }
+  if (which === "last") for (let k = 0; k < 4; k++) { const d = await get(own(k)); if (d !== undefined) return unpack(d, k); }
   return null;
 }
 export async function hasSave() {

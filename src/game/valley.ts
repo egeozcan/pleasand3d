@@ -1,6 +1,6 @@
 /* the valley as a place where people live: its seasons and weather, its village, its folk and beasts, and what the hand
    of whoever is up there may do to it. the picture and the sound hang off `cues`; the wishes hang off `note`. */
-import { World, W, D, H, N, CORE, WEST, NORTH, inCore, perArea, at, xOf, yOf, zOf, YS, SX, type WorldEvent } from "../sim/world.ts";
+import { World, W, D, H, N, CORE, WEST, NORTH, inCore, perArea, resourceColumn, at, xOf, yOf, zOf, YS, SX, type WorldEvent } from "../sim/world.ts";
 import { generate, bush, LAKE_Y, type Land } from "../sim/gen.ts";
 import { BURN, DEF, FLOOR, HURTS, KIND, KINDS, LIQUID, M, SOFT, TOUGH, tiled, plastered } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd, smooth, TAU } from "../sim/util.ts";
@@ -1043,7 +1043,7 @@ export class Valley {
   newBush(x: number, y: number, z: number) { bush(this.w, x, y, z); this.bushes.push([x, y + 1, z]); }
   findShores(n: number) {
     for (let k = 0; k < n; k++) {
-      const local = k % 5 !== 0, x = local ? WEST + irnd(CORE) : 2 + irnd(W - 4), z = local ? NORTH + irnd(CORE) : 2 + irnd(D - 4);
+      const [x, z] = resourceColumn(k);
       const y = this.nav.surface(x, z);
       if (y < 0 || this.nav.stand(x, y, z) !== 1) continue;
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.w.get(x + a, y - 1, z + b) === M.WATER && this.w.get(x + a, y - 2, z + b) === M.WATER) { this.shores.push([x, y, z]); break; }

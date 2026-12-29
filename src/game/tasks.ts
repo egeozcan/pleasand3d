@@ -1,7 +1,7 @@
 /* what folk do with themselves. each job is a generator: it yields how many turns to wait, and may be dropped at any
    point (whatever it had claimed is given back in `finally`). */
 import type { Valley, Folk, Site } from "./valley.ts";
-import { at, xOf, yOf, zOf, YS, SX, W, D, WEST, NORTH, CORE, type Tree } from "../sim/world.ts";
+import { at, xOf, yOf, zOf, YS, SX, W, D, resourceColumn, type Tree } from "../sim/world.ts";
 import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd, TAU } from "../sim/util.ts";
@@ -394,7 +394,7 @@ function* mine(v: Valley, f: Folk, gold: boolean): Task {
   f.job = "mine"; f.doing = gold ? "looking for gold" : "quarrying stone"; f.tool = 3;
   const w = v.w, [vx, vz] = v.land.village; let best = 1e9, spot: [number, number, number, number] | null = null;
   for (let k = 0; k < (gold ? 9000 : 500); k++) {
-    const local = k % 5 !== 0, x = local ? WEST + irnd(CORE) : 2 + irnd(W - 4), z = local ? NORTH + irnd(CORE) : 2 + irnd(D - 4);
+    const [x, z] = resourceColumn(k);
     const y = gold ? 2 + irnd(50) : w.ground(x, z) - irnd(3), c = w.get(x, y, z);
     if (gold ? c !== M.GOLD : c !== M.STONE && c !== M.RUBBLE) continue;
     if (v.siteAt(x, z, 1) || v.graves.some(g => g.x === x && g.z === z)) continue;
