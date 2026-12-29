@@ -178,7 +178,7 @@ export function generate(w: World, seed: number, look = 0): Land {
       for (let dy = -n; dy <= n; dy++) for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) {
         if (Math.hypot(dx, dy, dz) >= r + (roll() - 0.5) * 0.6) continue;
         const x = cx + dx, Y = cy + dy, z = cz + dz;
-        if (w.inside(x, Y, z) && w.get(x, Y, z) !== M.BEDROCK) w.set(x, Y, z, (Y + ((x + z) >> 4)) % 7 === 0 ? M.ORE : M.STONE);
+        if (w.inside(x, Y, z) && w.get(x, Y, z) !== M.BEDROCK) w.set(x, Y, z, (Y + ((x - WEST + z - NORTH) >> 4)) % 7 === 0 ? M.ORE : M.STONE);
       }
     }
   };
@@ -192,9 +192,10 @@ export function generate(w: World, seed: number, look = 0): Land {
   /* trees */
   const spots: [number, number][] = [];
   const foliage = mulberry(seed ^ 0x7eef);
-  const tryTree = (x: number, z: number, kind: number, gap: number, roll = r) => {
+  const tryTree = (x: number, z: number, kind: number, gap: number, region: "core" | "outer" = "core") => {
     x |= 0; z |= 0;
-    if (roll === r) {
+    const roll = region === "core" ? r : wild;
+    if (region === "core") {
       if (x < WEST + 5 || z < NORTH + 5 || x > WEST + CORE - 6 || z > NORTH + CORE - 6) return;
     } else {
       /* Leave room for branches when an older valley is laid in the middle. */
@@ -223,12 +224,12 @@ export function generate(w: World, seed: number, look = 0): Land {
     arch(X, Z, 22, 17, -0.15, wild);
     for (let i = 0; i < 32; i++) {
       const a = i * 2.4;
-      if (Math.abs(Math.sin(a)) > 0.4) tryTree(X + Math.cos(a) * 15, Z + Math.sin(a) * 23, 3, 7, wild);
+      if (Math.abs(Math.sin(a)) > 0.4) tryTree(X + Math.cos(a) * 15, Z + Math.sin(a) * 23, 3, 7, "outer");
     }
   } else if (sea) {
     for (const [dx, dz, radius] of outer.isles) {
-      tryTree(X + dx, Z + dz, 1, 5, wild);
-      if (radius > 9) tryTree(X + dx + 5, Z + dz - 2, 1, 5, wild);
+      tryTree(X + dx, Z + dz, 1, 5, "outer");
+      if (radius > 9) tryTree(X + dx + 5, Z + dz - 2, 1, 5, "outer");
     }
   } else if (moor) {
     /* Nine standing stones, the tallest pair joined by a lintel. */
@@ -245,7 +246,7 @@ export function generate(w: World, seed: number, look = 0): Land {
   } else {
     for (let i = 0; i < 28; i++) {
       const a = i * 2.4, radius = 13 + wild() * 9;
-      if (Math.sin(a) < 0.82) tryTree(X + Math.cos(a) * radius, Z + Math.sin(a) * radius, 2, 6, wild);
+      if (Math.sin(a) < 0.82) tryTree(X + Math.cos(a) * radius, Z + Math.sin(a) * radius, 2, 6, "outer");
     }
   }
   /* Patches of woods separated by open grazing country. */
@@ -254,7 +255,7 @@ export function generate(w: World, seed: number, look = 0): Land {
     const x = wild() * W, z = wild() * D;
     if (Math.hypot(x - X, z - Z) < 25 || noise2(x / 23, z / 23, s + 172) < 0.44) continue;
     const tree = hot ? 3 : moor || sea || z < NORTH ? 1 : wild() < pink ? 2 : 0;
-    tryTree(x, z, tree, 7, wild);
+    tryTree(x, z, tree, 7, "outer");
   }
   /* grass, flowers, reeds, a few berries */
   for (let k = 0; k < 5200 + perArea(5200); k++) {

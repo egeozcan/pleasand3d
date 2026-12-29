@@ -63,7 +63,8 @@ const host = {
         console.warn("Could not load the valley", e);
         playing = hand.on = false; ui.show(false); ui.loadFailed(); return;
       }
-      if (s && (kind !== "retry" || s.v.look === v.look && s.v.hearts > 0)) {
+      /* The single checkpoint can belong to a previous run of this landscape. */
+      if (s && (kind !== "retry" || s.v.look === v.look && s.v.seed === v.seed && s.v.hearts > 0)) {
         use(s.v, s.w); hand.restoreView(s.view); begin();
         if (v.hearts <= 0 && !wishes.sandbox) { wishes.lost = true; ui.lost(); }
         return;

@@ -76,6 +76,27 @@ test("v2 saves keep the actual first day and reject incomplete or incompatible d
   assert.throws(() => unpack({ ...d, valley: { ...d.valley, land: { ...v.land, landmark: [] } } }), /Incomplete/);
   assert.throws(() => unpack({ ...d, valley: { ...d.valley, sites: [] } }), /Incomplete/);
   assert.throws(() => unpack({ ...d, valley: { ...d.valley, wasS: undefined } }), /Incomplete/);
+  for (const key of ["ids", "stock", "goat", "tick", "hearts", "ideas", "scar"]) {
+    assert.throws(() => unpack({ ...d, valley: { ...d.valley, [key]: undefined } }), /Incomplete/, key);
+  }
+  for (const key of ["stars", "granted", "found", "unlocked", "bar"]) {
+    assert.throws(() => unpack({ ...d, wishes: { ...d.wishes, [key]: undefined } }), /Incomplete/, key);
+  }
+});
+
+test("saves from the original Meadow predate landscape selection and terrain scars", () => {
+  const d = legacy();
+  delete d.valley.scar;
+  assert.throws(() => unpack(d, "sandbox"), /Incomplete/);
+  delete d.valley.look;
+  for (const slot of ["sandbox", "valley"] as const) {
+    d.wishes.sandbox = slot === "sandbox";
+    const { v, w } = unpack(d, slot);
+    assert.equal(v.look, 0); assert.equal(v.scar.length, W * D);
+    assert.ok(!v.scar.some(Boolean));
+    assert.equal(v.tread[231 * W + 89], 224);
+    assert.doesNotThrow(() => unpack(pack(v, w, {}), w.sandbox ? slot : 0));
+  }
 });
 
 test("a save must belong to the requested slot before play can autosave it", () => {
@@ -94,6 +115,16 @@ test("a save must belong to the requested slot before play can autosave it", () 
   assert.throws(() => unpack(story, 2), /slot/);
   delete story.valley.folk;
   assert.throws(() => unpack(story, 0), /Incomplete/);
+  delete d.valley.look;
+  assert.throws(() => unpack(d, "before"), /Incomplete/);
+  assert.throws(() => unpack(d, 0), /Incomplete/);
+  assert.equal(unpack(d, "valley").v.look, 0);
+  Object.assign(d.valley.land as object, { look: 2 });
+  assert.throws(() => unpack(d, "valley"), /Incomplete/);
+  d.valley.look = 0;
+  assert.throws(() => unpack(d, "before"), /Incomplete/);
+  Object.assign(d.valley.land as object, { look: 0, seed: 70 });
+  assert.throws(() => unpack(d, "before"), /Incomplete/);
 });
 
 test("migration credits only gold uncovered by the player", () => {

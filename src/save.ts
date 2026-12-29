@@ -23,27 +23,44 @@ export function pack(v: Valley, w: Wishes, view: object) {
 type Saved = ReturnType<typeof pack>;
 type Slot = "valley" | "sandbox" | "before" | number;
 const OLD_ROW = CORE + 2, OLD_LAYER = OLD_ROW * OLD_ROW;
+/* These fields go all the way back to the first saved games. If one goes
+   missing, assigning what remains onto a new Valley silently resets progress. */
+function hasProgress({ valley: v, wishes: w, world }: Saved) {
+  const stock = v.stock as Valley["stock"], goat = v.goat as Valley["goat"];
+  return stock && goat && Number.isSafeInteger(v.ids) && (v.ids as number) > 0 &&
+    [v.tick, v.clock, v.year, goat.id, goat.x, goat.y, goat.z, stock.wood, stock.stone, stock.gold, stock.food,
+      world.tick, world.warmth, world.raining, w?.stars, w?.troubles, w?.troubleT].every(Number.isFinite) &&
+    v.ideas instanceof Set && w.found instanceof Set && w.unlocked instanceof Set &&
+    [v.folk, v.ducks, v.bushes, v.shores, v.clouds, v.meteors, v.rockets, v.graves, v.ghosts,
+      world.trees, w.granted, w.open].every(Array.isArray);
+}
 function check(d: Saved, slot?: Slot) {
   const old = d.version === 1;
   if (!old && (d.version !== VERSION || d.dimensions?.join() !== [W, H, D].join())) throw new Error("Unrecognised valley size or version");
   const valid = (a: unknown, n: number) => a instanceof Uint8Array && a.length === n;
   const land = d.valley.land as Land;
+  /* The first releases had a single landscape and no terrain scars. */
+  const original = old && d.valley.look === undefined && land?.look === undefined;
+  const look = original && typeof slot !== "number" && slot !== "before" ? 0 : d.valley.look;
   const point = (p: number[] | undefined, size = 2) => Array.isArray(p) && p.length === size && p.every(Number.isFinite);
   const cells = old ? OLD_LAYER * (H + 2) : N;
-  const columns = old ? ["tread", "scar"] : ["tread", "scar", "wasY", "wasM", "wasS"];
+  const columns = old ? ["tread"] : ["tread", "wasY", "wasM", "wasS"];
+  if (!original || d.valley.scar !== undefined) columns.push("scar");
   if (![d.world.m, d.world.a, d.world.s].every(a => valid(a, cells)) ||
       !columns.every(k => valid(d.valley[k], old ? CORE * CORE : W * D)) ||
-      !Number.isFinite(d.valley.seed) || ![0, 1, 2, 3].includes((d.valley.look as number) ?? (old ? 0 : -1)) ||
-      !land || ![land.village, land.lake, land.peak, land.mesa, land.island, land.dunes].every(p => point(p)) ||
+      !Number.isFinite(d.valley.seed) || typeof look !== "number" || ![0, 1, 2, 3].includes(look) ||
+      !land || land.seed !== d.valley.seed || land.look !== undefined && land.look !== look ||
+      ![land.village, land.lake, land.peak, land.mesa, land.island, land.dunes].every(p => point(p)) ||
       !point(land.spring, 3) || !point(land.cave, 3) || !old && !point(land.landmark) ||
       !Array.isArray(d.valley.sites) || !d.valley.sites.some(s => s.kind === "hearth") ||
-      !Array.isArray(d.valley.folk) || !Array.isArray(d.valley.ducks) || !Array.isArray(d.world.trees) ||
+      !hasProgress(d) || !original && (!Array.isArray(d.wishes.bar) || !Number.isFinite(d.valley.hearts)) ||
       typeof d.wishes?.sandbox !== "boolean" || !d.view)
     throw new Error("Incomplete valley");
   /* The first autosave derives its destination from the loaded game. A
      mismatched record must never send that write into another player's slot. */
-  if (slot !== undefined && (d.wishes.sandbox !== (slot === "sandbox") || typeof slot === "number" && d.valley.look !== slot))
+  if (slot !== undefined && (d.wishes.sandbox !== (slot === "sandbox") || typeof slot === "number" && look !== slot))
     throw new Error("Valley does not match the saved slot");
+  return look;
 }
 
 /* Version one used a 144-square box, including one sentinel on every side of
@@ -61,8 +78,8 @@ function expand(d: Saved, v: Valley) {
     }
   }
   for (const k of ["tread", "scar"]) {
-    const old = valley[k] as Uint8Array, next = new Uint8Array(W * D);
-    for (let z = 0; z < CORE; z++) next.set(old.subarray(z * CORE, (z + 1) * CORE), (z + NORTH) * W + WEST);
+    const old = valley[k] as Uint8Array | undefined, next = new Uint8Array(W * D);
+    if (old) for (let z = 0; z < CORE; z++) next.set(old.subarray(z * CORE, (z + 1) * CORE), (z + NORTH) * W + WEST);
     valley[k] = next;
   }
   Object.assign(v, valley);
@@ -100,10 +117,11 @@ function expand(d: Saved, v: Valley) {
 }
 
 export function unpack(d: Saved, slot?: Slot): { v: Valley; w: Wishes; view: Record<string, number> } {
-  check(d, slot);
-  const v = new Valley(d.valley.seed as number, true, (d.valley.look as number) ?? 0, d.version === 1 ? undefined : d.valley.land as Land);
+  const look = check(d, slot);
+  const v = new Valley(d.valley.seed as number, true, look, d.version === 1 ? undefined : d.valley.land as Land);
   const { wishes, view } = d.version === 1 ? expand(d, v) : d;
   if (d.version === VERSION) { Object.assign(v, d.valley); Object.assign(v.w, d.world); }
+  v.look = look;
   for (const c of v.clouds) c.held = false;
   for (const s of v.sites) s.workers = 0; for (const f of v.folk) { f.did ??= {}; f.title ??= ""; f.rank ??= 0; f.mem ??= ""; f.quirk ??= ""; f.kid ??= 0; f.of ??= ""; f.starve ??= 0; } v.larder ??= { eaten: 0, made: 0, was: v.stock.food }; if (v.ship) for (const f of v.ship.crew) f.task = null; v.w.wake.fill(1); v.w.dirty.fill(1);
   const w = new Wishes(v, wishes.sandbox);
