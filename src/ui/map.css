@@ -62,7 +62,7 @@
 #map .chart {
   position: relative; width: var(--side); aspect-ratio: 1; flex: none;
   background: #201830; box-shadow: 0 0 0 2px var(--hi), 0 0 0 5px #0e091a;
-  cursor: crosshair; container-type: inline-size;
+  cursor: crosshair; container-type: inline-size; overflow: clip; overflow-clip-margin: 3px;
 }
 #map .chart:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 #map .chart > * { pointer-events: none; }
@@ -74,10 +74,13 @@
 .map-north .px { width: 18px; height: 18px; }
 #map .pin, #map .cross, #map .chart .bearing {
   position: absolute; transform: translate(-50%, -50%);
+  left: var(--x); top: var(--z);
+}
+/* Pins are labels. The ring and cursor must stay centred on the exact
+   tile, including at the four corners where their outlines are clipped. */
+#map .pin {
   left: clamp(var(--pad), var(--x), 100% - var(--pad));
   top: clamp(var(--pad), var(--z), 100% - var(--pad));
-}
-#map .pin {
   --pad: clamp(11px, 3cqw, 19px); width: calc(2 * var(--pad)); aspect-ratio: 1;
   background: #211734; border: 2px solid var(--text); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 #120a2099;
   display: grid; place-items: center;
@@ -86,7 +89,7 @@
 #map .pin.home { border-color: var(--gold); background: #51332e; }
 #map .pin.here { scale: 1.15; transform-origin: top left; border-color: white; box-shadow: 0 0 0 3px var(--gold); z-index: 1; }
 #map .bearing {
-  --radius: 10px; --pad: calc(var(--radius) + 10px);
+  --radius: 10px;
   display: block; position: relative; width: calc(2 * var(--radius)); aspect-ratio: 1;
   border-radius: 50%; border: 3px solid #fff9db;
   box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink);
@@ -102,8 +105,12 @@
 }
 #map .bearing::after { background: #56f9ff; inset: -10px auto auto calc(50% - 6px); width: 12px; height: 9px; }
 #map .cross {
-  --pad: 10px; width: 18px; height: 18px; border: 3px dotted var(--gold);
+  width: 18px; height: 18px; border: 3px dotted var(--gold);
   outline: 2px solid var(--ink); box-shadow: inset 0 0 0 2px var(--ink);
+}
+#map .cross::after {
+  content: ""; position: absolute; inset: 4px; background: var(--gold);
+  box-shadow: 0 0 0 1px var(--ink);
 }
 #map .legend { position: relative; width: 248px; display: grid; gap: 16px; }
 #map-guide { color: var(--gold); margin: 0; font-size: 1.15em; }

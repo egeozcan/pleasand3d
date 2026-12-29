@@ -53,19 +53,54 @@ test("a stationary drag and a small wheel input stay stable when a hill lifts th
   }
 });
 
+test("wheel zoom keeps the original hillside point under the cursor in both directions", () => {
+  const { h, canvas, frame } = controls(false);
+  for (const deltaY of [-120, 120]) {
+    h.restoreView({ x: 168, z: 117, yaw: 1, pitch: 0.62, dist: 78 });
+    for (let i = 0; i < 50; i++) frame();
+    const { o, d } = h.ray(700, 250);
+    const hit = h.cast(o, d)!;
+    const target = o.addScaledVector(d, hit.t);
+    canvas.dispatchEvent(Object.assign(new Event("wheel"), { clientX: 700, clientY: 250, deltaMode: 0, deltaY }));
+    for (let i = 0; i < 120; i++) {
+      frame();
+      const p = target.clone().project(h.cam);
+      assert.ok(Math.hypot((p.x + 1) * 400 - 700, (1 - p.y) * 300 - 250) < 1, "cursor drift");
+    }
+  }
+});
+
+test("the hand cannot pick the side of a trunk behind the near plane", () => {
+  const { h, v, frame, canvas } = controls(false);
+  h.restoreView({ x: 229, z: 102, pitch: 0.21, yaw: Math.PI, dist: 32 });
+  for (let i = 0; i < 70; i++) frame();
+  const { o, d } = h.ray(700, 250);
+  const hit = h.cast(o, d)!;
+  assert.ok(hit.t > 2);
+  const target = o.addScaledVector(d, hit.t);
+  canvas.dispatchEvent(Object.assign(new Event("wheel"), { clientX: 700, clientY: 250, deltaMode: 0, deltaY: -120 }));
+  for (let i = 0; i < 80; i++) {
+    frame();
+    const p = target.clone().project(h.cam), eye = h.cam.position;
+    assert.ok(eye.y >= v.w.ground(Math.floor(eye.x), Math.floor(eye.z)) + 2.49);
+    assert.ok(Math.hypot((p.x + 1) * 400 - 700, (1 - p.y) * 300 - 250) < 1);
+  }
+});
+
 test("parallel two-finger panning cannot earn the turn or zoom tutorial", () => {
   const { h, finger, frame } = controls();
   const { x, z } = h.f;
   finger("down", 1, 350); finger("down", 2, 450);
-  for (let i = 2; i <= 40; i += 2) {
+  for (let i = 2; i <= 80; i += 2) {
     finger("move", 1, 350 + i, 300 + i);
+    if (i > 40) frame(); // the two contacts can report on opposite sides of a draw
     finger("move", 2, 450 + i, 300 + i);
     frame();
   }
   assert.ok(Math.hypot(h.f.x - x, h.f.z - z) > 2);
   assert.equal(h.wishes.turned, 0); assert.equal(h.wishes.zoomed, 0);
   /* A short pinch that ends between frames must still count once. */
-  finger("move", 2, 560, 380); finger("up", 2); finger("up");
+  finger("move", 2, 610, 425); finger("up", 2); finger("up");
   assert.ok(h.wishes.turned > 0 && h.wishes.zoomed > 0);
 });
 

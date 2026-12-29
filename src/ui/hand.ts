@@ -18,7 +18,8 @@ import { play } from "./audio.ts";
 
 export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
 type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
-type Pin = { x: number; y: number; height: number; lift: number; back: number };
+type Pin = { x: number; y: number; height: number; lift: number; back: number; focusY: number; startDist: number };
+type Pinch = { d: number; a: number; x: number; y: number; yaw: number; dist: number; turned: number; zoomed: number };
 const V = () => new THREE.Vector3();
 
 export class Hand {
@@ -27,7 +28,7 @@ export class Hand {
   /* the eye: where it looks, from where, and where both are going */
   f = new THREE.Vector3(W / 2, 24, D / 2); yaw = 0.5; pitch = 0.62; dist = 96; tf = new THREE.Vector3(W / 2, 24, D / 2); tyaw = 0.5; tpitch = 0.62; tdist = 96; follow = 0;
   mx = -1; my = -1; inside = false; hit: Hit | null = null; prey: Prey | null = null; held: Prey | null = null; scoop: number[] = []; scoopAt = V();
-  down = false; private turning = false; private panning = false; private ptr = new Map<number, { x: number; y: number }>(); private pinch: { d: number; a: number; x: number; y: number } | null = null; private touchWait: ReturnType<typeof setTimeout> | 0 = 0;
+  down = false; private turning = false; private panning = false; private ptr = new Map<number, { x: number; y: number }>(); private pinch: Pinch | null = null; private touchWait: ReturnType<typeof setTimeout> | 0 = 0;
   keys = new Set<string>(); private grabP = V(); private vel = V(); private lift = 5; private lastP = V(); private still = 0; private strokeY = 0; private strokeFrom: [number, number, number] | null = null; private last: [number, number, number] | null = null; private cool = 0; private pressT = 0;
   used = new Set<string>(); on = false; reach = 0; private ox = 0; private oy = 0; touch = false; downAt = 0; tapped: Folk | null = null; private lastTap = 0; private poked = 0; private back = 0; private fling: { x: number; y: number; t: number }[] = [];
   /* a cloud in the fist; and where the eye was before it went to see how far somebody flew */
@@ -53,7 +54,7 @@ export class Hand {
   get occupied() { return this.down || this.carrying || this.ptr.size > 0 || !!this.orbit; }
   get reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
   private pivot: (Pin & { groundX: number; groundZ: number; time: number }) | null = null;
-  private clearance = 0;
+  private clearance = 0; private zoomLift: number | null = null;
   constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
     this.cam = cam; this.el = el; this.actors = actors;
     el.addEventListener("pointerdown", e => this.pd(e));
@@ -92,6 +93,7 @@ export class Hand {
   }
 
   private manual(detach: boolean) {
+    this.zoomLift = null;
     if (detach || this.flight) this.follow = 0;
     this.sight = null; this.flight = null; this.sky = 0;
   }
@@ -100,28 +102,37 @@ export class Hand {
   private pin(x: number, y: number) {
     const { o, d } = this.ray(x, y), h = this.cast(o, d);
     const t = h?.t ?? (d.y < -0.035 ? (this.f.y - o.y) / d.y : -1);
-    const a = { x, y, height: this.f.y - (o.y + d.y * t), lift: this.clearance, back: this.back };
+    const a = { x, y, height: this.f.y - (o.y + d.y * t), lift: this.clearance, back: this.back, focusY: this.f.y, startDist: this.dist };
     const q = t > 0 && t < this.dist * 4 ? this.offset(a) : null;
     this.pivot = q ? { ...a, groundX: this.f.x + q.x, groundZ: this.f.z + q.z, time: 0.65 } : null;
   }
   /* Use the actual inclination above a hillside. Keep the same reference
      plane for the gesture so that crossing a terrain step cannot feed a
      change of altitude back into a second, unintended horizontal move. */
-  private offset(a: Pin) {
+  private offset(a: Pin, dy = 0) {
     const r = this.el.getBoundingClientRect(), k = Math.tan(this.cam.fov * Math.PI / 360);
     const u = ((a.x - r.left) * 2 / r.width - 1) * k * this.cam.aspect, v = (1 - (a.y - r.top) * 2 / r.height) * k;
     const dist = this.dist + a.back, rise = a.lift * 0.4 + a.back * 0.35;
     const up = Math.sin(this.pitch) * dist + a.lift - rise, flat = Math.cos(this.pitch) * dist;
-    return groundOffset(u, v, a.height + rise, this.yaw, Math.atan2(up, flat), Math.hypot(up, flat));
+    return groundOffset(u, v, a.height + dy + rise, this.yaw, Math.atan2(up, flat), Math.hypot(up, flat));
   }
   private keepPoint(dt: number) {
     const a = this.pivot;
     if (!a || this.follow) return;
     if (!this.panning && !this.pinch && (a.time -= dt) <= 0) { this.pivot = null; return; }
-    const q = this.offset(a);
+    /* Zoom towards the picked point in all three dimensions. Sampling the
+       ground anew under the screen centre would move the pointer off a slope. */
+    const y = clamp(a.focusY + a.height * Math.min(0, this.dist / a.startDist - 1), 6, H - 2);
+    const q = this.offset(a, y - a.focusY);
     if (!q) { this.pivot = null; return; }
     this.f.x = this.tf.x = boundX(a.groundX - q.x);
     this.f.z = this.tf.z = boundZ(a.groundZ - q.z);
+    const zooming = Math.abs(this.dist - a.startDist) > 0.0001;
+    if (zooming || this.panning || this.pinch) this.f.y = this.tf.y = y;
+    if (zooming) {
+      this.over0 = [this.tf.x, this.tf.z, y];
+      this.zoomLift = a.lift;
+    }
   }
   private dragPoint(x: number, y: number, dx: number, dy: number) {
     if (!dx && !dy) return;
@@ -135,6 +146,19 @@ export class Hand {
     }
   }
   setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
+  private looked(turned: number, zoomed: number) {
+    /* A pan can straddle frames. Count the largest deliberate excursion
+       from the initial span, so alternating finger updates cannot add up. */
+    const p = this.pinch;
+    if (p) {
+      const angle = Math.abs(this.tyaw - p.yaw), scale = Math.abs(Math.log(this.tdist / p.dist));
+      turned = angle > 0.04 ? Math.max(0, angle - p.turned) : 0;
+      zoomed = scale > 0.04 ? Math.max(0, scale - p.zoomed) : 0;
+      p.turned += turned; p.zoomed += zoomed;
+    }
+    this.wishes.looked += turned * 0.7 + zoomed * 0.9;
+    this.wishes.turned += turned; this.wishes.zoomed += zoomed;
+  }
   zoom(k: number, pinned = false) {
     this.manual(false);
     if (!pinned) this.pivot = null;
@@ -142,13 +166,13 @@ export class Hand {
     const d = this.tdist;
     this.tdist = clamp(d * k, CLOSE, FAR);
     this.tpitch = Math.max(this.tpitch, lowPitch(this.tdist));
-    const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q;
+    this.looked(0, Math.abs(Math.log(this.tdist / d)));
   }
   turn(dx: number, dy: number, pinned = false) {
     this.manual(false);
     if (!pinned) this.pivot = null;
     this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, lowPitch(this.tdist), HIGH);
-    const q = Math.abs(dx) + Math.abs(dy); this.wishes.looked += q * 0.7; this.wishes.turned += q;
+    this.looked(Math.abs(dx) + Math.abs(dy), 0);
   }
   pan(dx: number, dy: number) {
     this.manual(true); this.pivot = null;
@@ -252,7 +276,8 @@ export class Hand {
       this.clearWait();
       if (this.down) this.release(true);
       this.turning = this.inside = false;
-      this.pinch = this.span(); this.pin(this.pinch.x, this.pinch.y);
+      this.pinch = { ...this.span(), yaw: this.tyaw, dist: this.tdist, turned: 0, zoomed: 0 };
+      this.pin(this.pinch.x, this.pinch.y);
       return;
     }
     this.touch = touch; this.downT = this.upT = e.timeStamp;
@@ -282,7 +307,7 @@ export class Hand {
     this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
     if (b.d !== a.d) this.zoom(a.d / b.d, true);
     if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);
-    this.pinch = b;
+    Object.assign(a, b);
   }
   private pm(e: PointerEvent) {
     if (!this.enabled) return;
@@ -353,16 +378,24 @@ export class Hand {
     return L < 110 && t < 0.86 && Math.hypot(px - ax * t, py - ay * t, pz - az * t) / Math.max(1, L * t * 0.75 + 3) < 0.27;
   }
   cast(o: THREE.Vector3, d: THREE.Vector3, wet = true, max = this.cam.far): Hit | null {
-    let t = 0; const lo = [0, 0, 0], hi = [W, H, D], O = [o.x, o.y, o.z], q = [d.x, d.y, d.z]; let end = max, side = -1;
+    /* A trunk behind the near plane isn't visible or pickable. Off centre,
+       the ray travels a little farther before it reaches that plane. */
+    const m = this.cam.matrixWorld.elements, depth = -(d.x * m[8] + d.y * m[9] + d.z * m[10]);
+    let t = this.cam.near / depth;
+    const lo = [0, 0, 0], hi = [W, H, D], O = [o.x, o.y, o.z], q = [d.x, d.y, d.z]; let end = max, side = -1;
     for (let k = 0; k < 3; k++) { if (Math.abs(q[k]) < 1e-7) { if (O[k] < lo[k] || O[k] > hi[k]) return null; continue; } let a = (lo[k] - O[k]) / q[k], b = (hi[k] - O[k]) / q[k]; if (a > b) [a, b] = [b, a]; if (a > t) { t = a; side = k; } if (b < end) end = b; }
     if (t > end) return null; t += 1e-4;
     let x = clamp(Math.floor(o.x + d.x * t), 0, W - 1), y = clamp(Math.floor(o.y + d.y * t), 0, H - 1), z = clamp(Math.floor(o.z + d.z * t), 0, D - 1);
     const sx = Math.sign(d.x), sy = Math.sign(d.y), sz = Math.sign(d.z), inv = [1 / Math.abs(d.x || 1e-9), 1 / Math.abs(d.y || 1e-9), 1 / Math.abs(d.z || 1e-9)];
     const f = (p: number, c: number, s: number, i: number) => (s > 0 ? c + 1 - p : p - c) * i; let tx = t + f(o.x + d.x * t, x, sx, inv[0]), ty = t + f(o.y + d.y * t, y, sy, inv[1]), tz = t + f(o.z + d.z * t, z, sz, inv[2]);
     let px = x, py = y, pz = z, nx = 0, ny = side === 1 || side < 0 ? 1 : 0, nz = 0; if (side === 0) nx = -sx; if (side === 2) nz = -sz;
+    /* If the near plane cuts into a solid, its front face has already
+       been clipped. Look for the next visible surface. */
+    let clipped = side < 0;
     for (let k = 0; k < W + H + D; k++) {
       const m = this.v.w.get(x, y, z);
-      if (m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z)) && !(this.near > 0.5 && this.wall(m) && this.loomed(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
+      if (!FLOOR[m]) clipped = false;
+      if (!clipped && m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z)) && !(this.near > 0.5 && this.wall(m) && this.loomed(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
       px = x; py = y; pz = z; nx = ny = nz = 0;
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += inv[0]; nx = -sx; } else if (ty < tz) { y += sy; t = ty; ty += inv[1]; ny = -sy; } else { z += sz; t = tz; tz += inv[2]; nz = -sz; }
       if (t > end || x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return null;
@@ -753,6 +786,43 @@ export class Hand {
   }
 
   /* ---- every frame ---- */
+  /* At grass level the intended eye position can land on a tree trunk or a
+     cliff. Give up a little zoom along the same sight line before resorting
+     to lifting the eye straight up and losing the point under the cursor. */
+  private easeBack(c: THREE.Vector3, lift: number) {
+    const a = this.pivot;
+    if (!a || this.dist === a.startDist) return false;
+    const line = V().set(c.x - a.groundX, c.y + lift - (a.focusY - a.height), c.z - a.groundZ);
+    const limit = Math.min(7, line.length() - 2, Math.abs(this.dist - a.startDist) * 2);
+    if (limit <= 0) return false;
+    line.normalize().multiplyScalar(Math.sign(a.startDist - this.dist));
+    for (let k = 1; k <= 24; k++) {
+      const t = k * limit / 24, x = c.x + t * line.x, z = c.z + t * line.z;
+      if (c.y + lift + t * line.y < Math.max(3, this.v.w.ground(Math.floor(x), Math.floor(z)) + 2.5)) continue;
+      const f = this.f.clone().addScaledVector(line, t);
+      if (f.x !== boundX(f.x) || f.z !== boundZ(f.z) || f.y < 6 || f.y > H - 2) return false;
+      c.addScaledVector(line, t); this.f.copy(f); this.tf.copy(f); this.over0 = [f.x, f.z, f.y];
+      return true;
+    }
+    return false;
+  }
+  private hillLift(c: THREE.Vector3, dt: number) {
+    const w = this.v.w, ground = w.ground(Math.floor(c.x), Math.floor(c.z));
+    /* During a zoom, maintain the elevation of the view we picked from.
+       Only the camera's own safety clearance can override that plane. */
+    if (this.zoomLift !== null && !this.follow && !this.carrying) {
+      const needed = Math.max(ground + 2.5, 3) - c.y;
+      return this.hoist = needed <= this.zoomLift || this.easeBack(c, this.zoomLift) ? this.zoomLift : needed;
+    }
+    const floor = Math.max(0, ground + 3.5 - c.y, 3 - c.y);
+    let want = floor;
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, x = Math.round(c.x + Math.cos(a) * 4), z = Math.round(c.z + Math.sin(a) * 4);
+      want = Math.max(want, w.ground(x, z) + 2.5 - c.y);
+    }
+    this.hoist += (want - this.hoist) * Math.min(1, dt * 9);
+    return Math.max(floor, this.hoist);
+  }
   private edge = 0;
   look(dt: number) {
     if (this.enabled) {
@@ -776,10 +846,8 @@ export class Hand {
     this.back += ((this.held || this.scoop.length ? Math.max(0, this.lift - 6) * 1.25 : 0) - this.back) * Math.min(1, dt * 3);
     const s = this.v.shake, t = this.v.tick * 0.9, cp = Math.cos(this.pitch), c = this.cam.position, dist = this.dist + this.back;
     c.set(this.f.x + Math.sin(this.yaw) * cp * dist, this.f.y + Math.sin(this.pitch) * dist, this.f.z + Math.cos(this.yaw) * cp * dist);
-    /* never inside a hill */
-    const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; }
-    /* (nor with its nose against one) */ { let g = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, X = Math.round(c.x + Math.cos(a) * 4), Z = Math.round(c.z + Math.sin(a) * 4); if (X >= 0 && Z >= 0 && X < W && Z < D) g = Math.max(g, this.v.w.ground(X, Z) + 2.5); } const want = Math.max(lift, g - c.y, 0); this.hoist += (want - this.hoist) * Math.min(1, dt * 9); lift = Math.max(lift, this.hoist); } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
-    this.clearance = lift;
+    const lift = this.clearance = this.hillLift(c, dt);
+    c.y += lift;
     if (!this.reduced && s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
     this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit && !this.reduced) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
   }

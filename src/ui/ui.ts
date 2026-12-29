@@ -253,8 +253,18 @@ export class UI {
 
   tools() {
     const w = this.h.wishes, g: string[] = [], on = this.h.hand.tool, want = new Set(w.open.filter(q => !q.done && q.tool && (q.trouble || q.id === this.focus || w.open.length < 2)).map(q => q.tool));
-    const cell = (id: ToolId, key: string) => `<button class="tool ${id === on && !this.workE && !this.h.hand.placing ? "on" : ""} ${[...w.fresh].at(-1) === id ? "fresh" : ""} ${want.has(id) && id !== on ? "want" : ""}" data-t="${id}" aria-pressed="${id === on && !this.workE && !this.h.hand.placing}" aria-label="${TOOL[id].name}" title="${TOOL[id].name}">${key ? `<span class="key">${key}</span>` : ""}${img(TOOL[id].icon)}</button>`;
-    w.bar.forEach((id, k) => g.push(w.unlocked.has(id) ? cell(id, String((k + 1) % 10)) : `<button class="tool lock" data-l="${id}" aria-label="${TOOL[id].name}, locked, ${UNLOCKS.find(u => u[0] === id)![1]} stars"><span class="key">${(k + 1) % 10}</span>${img("lock")}<small>★${UNLOCKS.find(u => u[0] === id)![1]}</small></button>`));
+    const newest = [...w.fresh].at(-1);
+    const cell = (id: ToolId, key: string) => {
+      const selected = id === on && !this.workE && !this.h.hand.placing;
+      const tool = TOOL[id], classes = [selected && "on", newest === id && "fresh", want.has(id) && id !== on && "want"].filter(Boolean);
+      return `<button class="tool ${classes.join(" ")}" data-t="${id}" aria-pressed="${selected}" aria-label="${tool.name}" title="${tool.name}">${key ? `<span class="key">${key}</span>` : ""}${img(tool.icon)}</button>`;
+    };
+    w.bar.forEach((id, k) => {
+      const key = String((k + 1) % 10);
+      if (w.unlocked.has(id)) { g.push(cell(id, key)); return; }
+      const stars = UNLOCKS.find(u => u[0] === id)![1];
+      g.push(`<button class="tool lock" data-l="${id}" aria-label="${TOOL[id].name}, locked, ${stars} stars"><span class="key">${key}</span>${img("lock")}<small>★${stars}</small></button>`);
+    });
     // Digit shortcuts are reassignable. Keep Hand within reach even if
     // someone has given its key to a tool from the bag.
     if (!w.bar.includes("hand")) g.unshift(cell("hand", ""));
