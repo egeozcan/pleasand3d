@@ -581,6 +581,39 @@ test("the goat's tail and the tips of flapping wings are clear of stamps", () =>
   }
 });
 
+test("the goat's horns stay clear of a stamp when nodding and chewing", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("One block");
+  p.cells[0] = M.PLANK;
+  const actors = new Actors(), boxes = new Boxes(new MeshBasicMaterial(), 64);
+  for (const chew of [0, 20]) {
+    const g = v.goat;
+    Object.assign(g, { x: 40.5, y: chew ? 48.45 : 48, z: 40.25, yaw: 0, roll: 0, moved: false,
+      mode: chew ? "air" : "ground", chew });
+    boxes.begin();
+    actors.goat(boxes, g, 1, 1.5 * Math.PI / 1.3);
+    // Sample just inside each corner. A tilted horn can reach into an
+    // adjacent cell even when the centre of its box is well clear.
+    const seen = new Set<number>();
+    for (let i = 0; i < boxes.n; i++) for (let corner = 0; corner < 8; corner++) {
+      const side = (mask: number) => corner & mask ? 0.499 : -0.499;
+      const [x, y, z] = [0, 1, 2].map(row => {
+        const m = boxes.geo.getAttribute("m" + row);
+        return Math.floor(m.getW(i) + m.getX(i) * side(1) + m.getY(i) * side(2) + m.getZ(i) * side(4));
+      });
+      if (seen.has(at(x, y, z))) continue;
+      seen.add(at(x, y, z));
+      assert.match(preview(v, w, p, { x, y, z, turns: 0 }).error, /Somebody/, `part ${i} in ${x},${y},${z}`);
+    }
+    const tip = { x: 40, y: 52, z: chew ? 42 : 40, turns: 0 };
+    assert.ok(seen.has(at(tip.x, tip.y, tip.z)));
+    if (!chew) assert.match(preview(v, w, p, { ...tip, y: 51 }).error, /Somebody/);
+    assert.match(stamp(v, w, p, tip).error, /Somebody/);
+    assert.equal(v.w.get(tip.x, tip.y, tip.z), M.EMPTY);
+    assert.equal(preview(v, w, p, { ...tip, y: tip.y + 2 }).error, "");
+  }
+});
+
 test("the goat's body and an outdoor sleeper extend beyond the walking column", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("One block");

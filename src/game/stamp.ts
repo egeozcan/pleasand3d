@@ -36,10 +36,11 @@ function actorCells(v: Valley) {
     const striding = f.moved || f.mode !== "ground" || f.anim === "swim";
     const hop = f.anim === "cheer" ? 0.4 : 0; // Half the height of the jump.
     const part = pose(f, (lying ? 0.6 : 2.4) * k, lying && Math.abs(f.roll) < 0.1 ? 1.45 : f.roll,
-      lying ? 0.35 : f.anim === "sit" ? -0.75 : f.anim === "swim" ? -0.5 : 0);
+      (lying ? 0.35 : f.anim === "sit" ? -0.75 : f.anim === "swim" ? -0.5 : 0) +
+      (f.moved ? Math.abs(Math.sin(f.gait)) * 0.22 : 0));
     // Feet can reach a whole block ahead of the walking column.
     if (f.anim === "sit") part(1.2 * k, 0.65 * k, 0.7 * k, 0.5 * k, 0.8 * k);
-    else part(0.7 * k, 0, 0.7 * k, 0.7 * k, (striding ? 1.45 : 0.55) * k);
+    else part(0.7 * k, 0, 0.7 * k, (striding ? 0.84 : 0.74) * k, (striding ? 1.45 : 0.55) * k);
     // Leave room for the sweep of the arms about the shoulders while
     // working or carrying something, including when a worker sits down.
     const reaching = f.carry || striding || (f.anim !== "stand" && !lying);
@@ -47,26 +48,35 @@ function actorCells(v: Valley) {
     part(3.7 * k + hop, 0, 0.85 * k, k + hop, 0.85 * k);
   }
   const goat = pose(v.goat, 1.5);
-  goat(0.7, 0, 0.65, 0.7, v.goat.moved || v.goat.mode !== "ground" ? 2.1 : 1.15);
+  goat(0.75, 0, 0.65, 0.8, v.goat.moved || v.goat.mode !== "ground" ? 2.1 : 1.15);
   goat(1.85, 0, 0.7, 0.63, 1.3);
   goat(2.33, -1.35, 0.18, 0.3, 0.25); // The tilted tail clears the back.
-  goat(v.goat.chew ? 2.3 : 3, v.goat.chew ? 2.2 : 1.75, 0.9, 1.2, 0.95);
+  // The horns tilt less than the muzzle, even while chewing.
+  if (v.goat.chew) goat(2.5, 1.85, 0.9, 1.3, 1.1);
+  else {
+    goat(3, 1.75, 0.9, 1.2, 0.95);
+    goat(3.75, 0.85, 0.4, 0.5, 0.45);
+  }
   for (const d of v.ducks) {
     if (d.dead) continue;
     const k = d.goose ? 1.45 : d.kid ? 0.55 : 1, part = pose(d, 0.9 * k);
     const wings = d.flap || d.mode !== "ground" || d.goose?.gone;
-    part(0.25 * k, 0, 0.4 * k, 0.25 * k, 0.5 * k);
-    part(k, -0.2 * k, 1.1 * k, 0.65 * k, (d.goose ? 1.4 : 1.2) * k);
+    part(0.22 * k, 0, 0.4 * k, 0.3 * k, 0.55 * k);
+    part(1.05 * k, -0.2 * k, 1.1 * k, 0.68 * k, (d.goose ? 1.45 : 1.2) * k);
     // Both wings pivot at foot height. The tips reach furthest sideways
     // on the downstroke, beyond their span when held horizontal.
     if (wings) {
-      if (d.goose) part(1.15 * k, -0.1 * k, 3.2 * k, 1.5 * k, 0.9 * k);
+      if (d.goose) part(1.15 * k, -0.1 * k, 3.2 * k, 1.5 * k, 0.95 * k);
       else part(0.75 * k, -0.05 * k, 2.21 * k, 1.05 * k, 0.75 * k);
     }
     if (d.goose) {
       const lunging = d.quack <= 130 && !d.goose.scared;
-      part(lunging ? 3.2 : 3.7, lunging ? 3 : 1.9, 0.6, 1.55, 1.2);
-    } else part(2 * k, 1.05 * k, 0.5 * k, 0.68 * k, 0.7 * k);
+      if (lunging) part(2 * k, 1.8 * k, 0.4 * k, 1.2 * k, 1.21 * k);
+      else part(2.26 * k, 1.35 * k, 0.4 * k, 1.2 * k, 0.85 * k);
+    } else {
+      part(1.95 * k, k, 0.5 * k, 0.8 * k, 0.85 * k);
+      part(2.38 * k, 0.95 * k, 0.52 * k, 0.16 * k, 0.18 * k); // Eyes
+    }
   }
   return cells;
 }
