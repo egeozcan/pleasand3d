@@ -1,11 +1,14 @@
 /* the valley's mesh: one little instance for every face that shows. a chunk is meshed again when something in it moves. */
 import * as THREE from "three";
-import { World, C, CX, CZ, CY, NCH, SX, YS, at, W, D, H } from "../sim/world.ts";
+import { World, C, CX, CZ, CY, NCH, SX, YS, at, xOf, zOf, W, D, H } from "../sim/world.ts";
 import { CLEAR, DEF, KINDS, KIND, M, NMAT, OPAQUE, THIN, LIQUID } from "../sim/mats.ts";
 import { COMMON, SKY } from "./glsl.ts";
 
 /* a face: x|y<<4, z|face<<4, material, shade, corner shading (2 bits each), shape, sky, width/depth */
 const STRIDE = 8;
+/* 0 skips the cell, 1 draws a transparent face, 2 draws a solid.
+   For water-only changes CLEAR already doubles as the first two cases. */
+const SURFACES = Uint8Array.from(CLEAR, (clear, m) => m === M.EMPTY ? 0 : clear ? 1 : 2);
 const FACE_D = [1, -1, YS, -YS, SX, -SX];
 /* the two ways along each face: u, v (matching the vertex shader) */
 const FU = [SX, SX, 1, 1, 1, 1], FV = [YS, YS, SX, SX, YS, YS];
@@ -415,7 +418,12 @@ export class Voxels {
     if (!cut) return draw();
     if (this.hidden.length < cut.size) this.hidden = new Uint8Array(cut.size);
     let n = 0;
-    for (const i of cut) { this.hidden[n++] = w.m[i]; w.m[i] = M.EMPTY; }
+    /* Cache each column's true top before hiding its first cell. It stays
+       a safe upper bound even when several cells in that column are cut. */
+    for (const i of cut) {
+      w.top(xOf(i), zOf(i));
+      this.hidden[n++] = w.m[i]; w.m[i] = M.EMPTY;
+    }
     try { draw(); } finally {
       n = 0;
       for (const i of cut) w.m[i] = this.hidden[n++];
@@ -427,12 +435,12 @@ export class Voxels {
     /* Water and air are both open to the light and to adjacent solid
        faces. Only the transparent surface changes as the water moves. */
     const clearOnly = !w.solidDirty[c], heights = this.rowHeights;
+    const surfaces = clearOnly ? CLEAR : SURFACES;
     heights.fill(0);
     let ns = 0, nc = 0;
     for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
       const x = cx * C + lx, z = cz * C + lz;
-      /* Never populate the world's height cache with a roof masked out. */
-      let y = this.cut ? H - 1 : w.top(x, z);
+      let y = w.top(x, z);
       /* Skip rows of air above everything, including transparent surfaces. */
       heights[lz] = Math.max(heights[lz], y - y0 + 1);
       if (clearOnly) continue;
@@ -444,9 +452,9 @@ export class Voxels {
       if (ly >= heights[lz]) continue;
       let i = at(cx * C, y0 + ly, cz * C + lz);
       for (let lx = 0; lx < C; lx++, i++) {
-        const k = m[i];
-        if (k === 0) continue;
-        if (CLEAR[k]) {
+        const k = m[i], kind = surfaces[k];
+        if (!kind) continue;
+        if (kind === 1) {
           if (m[i + YS] === k && m[i - YS] === k && m[i + 1] === k && m[i - 1] === k && m[i + SX] === k && m[i - SX] === k) continue;
           const liq = LIQUID[k];
           for (let f = 0; f < 6; f++) {
@@ -459,7 +467,6 @@ export class Voxels {
           }
           continue;
         }
-        if (clearOnly) continue;
         /* Most of the ground is completely buried. Thin stalks and flames
            still have their own shapes even when surrounded by solids. */
         if (OPQ[k] && OPQ[m[i + 1]] && OPQ[m[i - 1]] && OPQ[m[i + SX]] && OPQ[m[i - SX]] && OPQ[m[i + YS]] && OPQ[m[i - YS]]) continue;

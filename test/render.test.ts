@@ -171,6 +171,26 @@ test("cutaway roofs change exposed faces without leaking into the valley's heigh
   assert.equal(sky(), 0);
 });
 
+test("water moving below a cutaway keeps the true column height and exposes its top face", () => {
+  const w = new World(), vox = new Voxels({});
+  const roof = at(4, C, 6), peak = at(4, C + 1, 6);
+  w.put(roof, M.PLANK); w.put(peak, M.TILE);
+  vox.cut = new Set([peak, roof]);
+  vox.withoutLids(w, () => vox.mesh(w, 0));
+  w.solidDirty[0] = 0;
+  w.set(4, C - 1, 6, M.WATER);
+  vox.withoutLids(w, () => {
+    assert.equal(w.top(4, 6), C + 1);
+    vox.mesh(w, 0);
+    assert.equal(vox.clear[0].n, 6);
+  });
+  assert.equal(w.top(4, 6), C + 1);
+  assert.equal(w.m[peak], M.TILE);
+  vox.cut = null;
+  vox.mesh(w, 0);
+  assert.equal(vox.clear[0].n, 5);
+});
+
 test("a water update also picks up changes to corner shade and overhead cover", () => {
   const w = new World(), vox = new Voxels({});
   const engine = Object.assign(Object.create(Engine.prototype), { vox, light: { scan() {} } });
