@@ -195,6 +195,29 @@ test("undoing a batch with every material restores the earlier building inspecti
   assert.deepEqual(v.follies.map(f => f.n), [49]);
 });
 
+test("a pour between stamping and undo keeps the newest 160 actions in order", () => {
+  const { h, v, mouse, frame } = controls(), w = h.wishes;
+  const hall = blank("Hall"), drop = blank("Drop");
+  w.act("seed", 3, 5);
+  for (let z = 0; z < 7; z++) hall.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  assert.equal(stamp(v, w, hall, { x: 30, y: 42, z: 299, turns: 0 }).error, "");
+  for (let i = 0; i < 158; i++) w.act("water", i * 10 % 300, 30);
+  assert.equal(w.acts.length, 160);
+  const keep = w.acts.slice(1);
+  drop.cells[0] = M.WATER;
+  const r = stamp(v, w, drop, { x: 80, y: 42, z: 299, turns: 0 });
+  assert.equal(r.error, "");
+  h.remember(r.undo, r.cancel);
+  h.tool = "sand"; h.frozen = true;
+  mouse("down"); frame(); h.turnOf(); mouse("up");
+  const pour = w.acts.at(-1)!;
+  assert.equal(pour.k, "sand");
+  assert.ok(h.undo());
+  assert.deepEqual(w.acts, [...keep, pour]);
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => f.n), [49]);
+});
+
 test("undoing blocks after a turn keeps the action the village already saw", () => {
   const { h, v } = controls(), p = blank("Plank");
   p.cells[0] = M.PLANK;
