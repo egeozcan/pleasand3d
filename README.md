@@ -59,7 +59,7 @@ Open **BUILD → Blueprints** or press **J**. Try the duck bath for a head start
 - **Undo** and **Redo** work on whole strokes and layers in the current drawing. Use Ctrl or Cmd + Z, adding Shift to redo. With the grid focused, move with the arrows, paint with Space or Enter and erase with Delete.
 - **Place in valley** and tap or drag to aim. The bottom of your design starts one block above the spot you pick. Turn it with **T** or the turn button and adjust its height with **▲** and **▼**. Right-drag to look around or use two fingers to pan, twist and zoom.
 - **Stamp** makes a copy. Blank squares leave everything alone. Blocks can replace short grass and flowers. If the preview turns red, move or raise the whole design clear of buildings, people, animals and other obstacles. Pick another spot to stamp again, or **Edit** to keep drawing.
-- **Done** or **Esc** returns to the previous tool and speed. Sand falls and water flows when the clock runs. Each stamp takes one valley **Undo** or **Z**. It can only put back blocks that are still where you left them.
+- **Done** or **Esc** returns to the previous tool and speed. Sand falls and water flows when the clock runs. Each stamp takes one valley **Undo** or **Z**. Undo the whole copy before the clock runs to cancel its effects. Once time passes, undo can only put back blocks that are still where you left them.
 
 Each valley saves up to **32 named plans**, each up to **32 × 32 × 32** with **4,096 painted blocks**. Give a plan a name of up to 40 characters. **Export** downloads one plan as JSON. **Import** adds a separate copy from a file up to 256 KiB. If the valley is temporary, export your work before leaving.
 

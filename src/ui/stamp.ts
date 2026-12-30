@@ -47,7 +47,7 @@ export function placeBlueprint(hand: Hand, plan: Blueprint, edit: () => void, do
     if (!target || hand.occupied) return;
     const result = stamp(hand.v, hand.wishes, plan, target);
     if (result.error) { update(); play("no"); return; }
-    hand.remember(result.undo); changed();
+    hand.remember(result.undo, result.cancel); changed();
     hand.sfx("build", target); count++; target = null; update();
   };
   update();

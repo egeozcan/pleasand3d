@@ -687,18 +687,22 @@ export class Hand {
   private newPic = true; private lifting() { /* (once for every picture: a slow one is not a long press) */ if (!this.newPic) return; this.newPic = false; const k = this.keys, d = k.has("Space") ? 1 : k.has("KeyC") ? -1 : 0; if (!d) { this.heldFor = 0; return; } const n = this.heldFor++; if (n === 0 || n > 9 && n % 3 === 0) this.level(d); }
   /* second thoughts: what the last few strokes changed, and what was there before */
   private stroke_: number[] = [];
-  private undone: { stroke: number[]; stamp: boolean }[] = [];
+  private undone: { stroke: number[]; cancelStamp?: () => void }[] = [];
   private was(i: number, now: number) { if (this.stroke_.length < 90000) this.stroke_.push(i, this.v.w.m[i], now); }
   get undos() { return this.undone.length; }
-  get undoStamp() { return this.undone.at(-1)?.stamp ?? false; }
-  remember(stroke: number[]) {
-    this.undone.push({ stroke, stamp: !!this.blueprint });
+  get undoStamp() { return !!this.undone.at(-1)?.cancelStamp; }
+  remember(stroke: number[], cancelStamp?: () => void) {
+    this.undone.push({ stroke, cancelStamp });
     if (this.undone.length > 24) this.undone.shift();
   }
   forget() { this.undone.length = 0; this.stroke_ = []; }
   undo() {
-    const l = this.undone.pop()?.stroke, w = this.v.w; if (!l) { play("no"); return false; } let X = 0, Y = 0, Z = 0, n = 0, au = 0;
+    const last = this.undone.pop();
+    if (!last) { play("no"); return false; }
+    const l = last.stroke, w = this.v.w;
+    let X = 0, Y = 0, Z = 0, n = 0, au = 0;
     for (let k = l.length - 3; k >= 0; k -= 3) { const i = l[k], a = l[k + 1], b = l[k + 2]; if (w.m[i] !== b) continue; const p = this.v.xyz(i); if (FLOOR[a] && this.v.folk.some(f => Math.abs(f.x - p[0] - 0.5) < 0.9 && Math.abs(f.z - p[2] - 0.5) < 0.9 && p[1] >= f.y - 0.5 && p[1] < f.y + 5)) continue; w.put(i, a); X += p[0]; Y += p[1]; Z += p[2]; n++; if (b === 0) { if (a === M.STONE || a === M.ORE || a === M.RUBBLE) this.dust.stone--; else if (a === M.WOOD) this.dust.wood--; else if (a === M.GOLD) { this.dust.gold--; au++; } } }
+    if (n * 3 === l.length) last.cancelStamp?.();
     if (au) this.v.note("golddug", X / n, Y / n, Z / n, -au);
     if (n) this.sfx("dig", { x: X / n, y: Y / n, z: Z / n }); play("whoosh"); return true;
   }

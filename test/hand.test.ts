@@ -118,12 +118,16 @@ test("each blueprint is one valley undo and leaves later changes alone", () => {
   for (const x of [20, 40]) {
     const result = stamp(v, h.wishes, p, { x, y, z, turns: 0 });
     assert.equal(result.error, "");
-    h.remember(result.undo);
+    h.remember(result.undo, result.cancel);
   }
   h.blueprint = null;
   assert.equal(h.undos, 2);
   assert.ok(h.undoStamp);
+  assert.equal(v.seenOf.painted, 4);
   assert.ok(h.undo());
+  assert.equal(v.seenOf.painted, 2);
+  assert.deepEqual(v.notes.filter(n => n.k === "painted").map(n => n.x), [19]);
+  assert.deepEqual(h.wishes.acts.map(a => a.x), [19]);
   for (const dx of [-1, 1]) {
     assert.equal(v.w.get(40 + dx, y, z), M.EMPTY);
     assert.equal(v.w.get(20 + dx, y, z), M.PLANK);
@@ -132,6 +136,7 @@ test("each blueprint is one valley undo and leaves later changes alone", () => {
   assert.ok(h.undo());
   assert.equal(v.w.get(19, y, z), M.FLOWER);
   assert.equal(v.w.get(21, y, z), M.GLASS);
+  assert.equal(v.seenOf.painted, 2, "a partial undo cannot retract the whole stamp");
   assert.equal(h.undoStamp, false);
   assert.equal(h.undos, 0);
 });
@@ -142,10 +147,45 @@ test("undoing a stamp before the clock runs does not claim a nearby roof", () =>
   for (let x = 34; x <= 40; x++) for (let z = 32; z <= 38; z++) v.w.set(x, 52, z, M.BRICK);
   const result = stamp(v, h.wishes, p, { x: 32, y: 52, z: 32, turns: 0 });
   assert.equal(result.error, "");
-  h.remember(result.undo);
+  h.remember(result.undo, result.cancel);
   assert.ok(h.undo());
   for (v.tick = 60; v.tick <= 420; v.tick += 60) h.wishes.step();
   assert.equal(v.follies.length, 0);
+});
+
+test("lava undone before the clock runs cannot light the rocket", () => {
+  const { h, v } = controls(), p = blank("Fuse");
+  const w = h.wishes = new Wishes(v);
+  v.raise("rocket", 46, 289, 0, true, 0, 35);
+  const { makers } = w as unknown as { makers: { id: string; make(): Parameters<Wishes["add"]>[0] }[] };
+  w.add(makers.find(m => m.id === "rocket")!.make(), "rocket");
+  w.unlocked.add("lava");
+  p.cells[0] = M.LAVA;
+  const aim = { x: 45, y: 36, z: 295, turns: 0 };
+  const result = stamp(v, w, p, aim);
+  assert.equal(result.error, "");
+  h.remember(result.undo, result.cancel);
+  assert.ok(h.undo());
+  assert.equal(v.w.get(45, 36, 295), M.EMPTY);
+  v.step(); w.step();
+  assert.equal(!!v.ship, false);
+  assert.ok(v.sites.some(s => s.kind === "rocket"));
+  assert.equal(stamp(v, w, p, aim).error, "");
+  v.step(); w.step();
+  assert.ok(v.ship);
+});
+
+test("undoing blocks after a turn keeps the action the village already saw", () => {
+  const { h, v } = controls(), p = blank("Plank");
+  p.cells[0] = M.PLANK;
+  const result = stamp(v, h.wishes, p, { x: 32, y: 52, z: 32, turns: 0 });
+  assert.equal(result.error, "");
+  h.remember(result.undo, result.cancel);
+  v.step(); h.wishes.step();
+  assert.ok(h.undo());
+  assert.equal(v.w.get(32, 52, 32), M.EMPTY);
+  assert.equal(v.seenOf.painted, 1);
+  assert.equal(h.wishes.acts.length, 1);
 });
 
 test("the paused camera finishes a glide and goes idle until the next interaction", () => {

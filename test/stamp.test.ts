@@ -147,22 +147,25 @@ test("the same two lava spots light the rocket from either orientation", () => {
   }
 });
 
-test("the flower wish notices seeds at the far end of a wide plan", t => {
+test("the flower wish notices seeds at the far end of a wide plan even after a reload", t => {
   const random = Math.random;
   Math.random = mulberry(8191);
   t.after(() => { Math.random = random; });
   const v = new Valley(7), w = new Wishes(v);
   w.troubleT = 1e9;
   request(w, "meadow2");
-  const wish = w.open.find(q => q.id === "meadow2")!;
   const p = blank("Flower beds");
   p.cells[0] = p.cells[SIDE - 1] = M.SEED;
   assert.equal(stamp(v, w, p, { x: 174, y: 23, z: 157, turns: 0 }).error, "");
-  for (let i = 0; i < 300; i++) {
-    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  v.step(); w.step();
+  const saved = unpack(structuredClone(pack(v, w, {})));
+  for (const { v: valley, w: wishes } of [{ v, w }, saved]) {
+    while (valley.tick < 300) {
+      valley.step(); valley.w.events.length = valley.cues.length = 0; wishes.step();
+    }
+    assert.equal(valley.w.get(190, 23, 157), M.FLOWER);
+    assert.ok(wishes.open.find(q => q.id === "meadow2")!.have > 0);
   }
-  assert.equal(v.w.get(190, 23, 157), M.FLOWER);
-  assert.ok(wish.have > 0);
 });
 
 test("the village names both halls stamped on one turn despite their detached wooden posts", () => {
@@ -217,6 +220,23 @@ test("each stacked wall can be identified on its own level", () => {
   assert.deepEqual(v.follies.map(f => [f.kind, f.y]), [["wall", 34], ["wall", 43]]);
   assert.equal(follyAt(v, { x: 46, y: 46, z: 299 }), v.follies[1]);
   assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0]);
+});
+
+test("a small addition can finish a building even with twelve larger detached pieces", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const floor = blank("Almost there");
+  for (let z = 0; z < 4; z++) floor.cells.fill(M.PLANK, z * SIDE, z * SIDE + 11);
+  assert.equal(stamp(v, w, floor, { x: 45, y: 45, z: 271, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 480; v.tick += 60) w.step();
+  assert.equal(v.follies.length, 0);
+  const posts = blank("Last plank");
+  for (const z of [0, 2, 4]) for (const x of [0, 6, 13, 19])
+    posts.cells.fill(M.PLANK, z * SIDE + x, z * SIDE + x + 2);
+  posts.cells[6 * SIDE + 10] = M.PLANK;
+  assert.equal(stamp(v, w, posts, { x: 45, y: 45, z: 266, turns: 0 }).error, "");
+  assert.equal(v.w.get(45, 45, 269), M.PLANK);
+  for (; v.tick <= 960; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => f.n), [45]);
 });
 
 test("several full-size copies that form one continuous roof get one name", () => {

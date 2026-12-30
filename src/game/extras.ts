@@ -141,7 +141,11 @@ export function surveyStarts(ink: Set<number>) {
   }
   // Keep the actual positions until inspection. Any selection of just a
   // few blocks might melt away. A full plan takes at most 16 KiB here.
-  return parts.sort((a, b) => b.length - a.length).slice(0, FOLLY_LIMIT).map(part => Uint32Array.from(part));
+  parts.sort((a, b) => b.length - a.length);
+  // Even a single post might complete an existing building. Pack the
+  // smaller pieces together so scattered ink doesn't bloat the save.
+  if (parts.length > FOLLY_LIMIT) parts.push(parts.splice(FOLLY_LIMIT - 1).flat());
+  return parts.map(part => Uint32Array.from(part));
 }
 
 // Only the packed indices go in a save. The lookup set is transient.

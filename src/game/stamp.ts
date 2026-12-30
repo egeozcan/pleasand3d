@@ -132,12 +132,26 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
     group.columns.add(b.x + W * b.z);
   }
   // Nearby buildings can be separate, and one building can use several
-  // materials. Schedule one inspection per connected piece.
+  // materials. Group by connected pieces for the village's inspection.
   for (const part of surveyStarts(building)) groups.get(v.w.m[part[0]])!.starts.push(part);
+  const tick = v.tick, firstNote = v.notes.length;
   for (const [m, { first, columns, count, starts }] of groups) {
     const { x, y, z } = first;
     wishes.act(brushFor.get(m)!, x, z, { columns: Uint32Array.from(columns), starts });
     if (MADE.has(m)) v.note("painted", x, y, z, count, undefined, String(m));
   }
-  return { error, undo };
+  // Each material appends a distinct action. Keep the actual references
+  // so undoing one copy cannot cancel a different copy on the same turn.
+  const actions = wishes.acts.slice(-groups.size), notes = v.notes.slice(firstNote);
+  function cancel() {
+    if (v.tick !== tick) return; // The simulation already saw the stamp.
+    wishes.acts = wishes.acts.filter(a => !actions.includes(a));
+    for (const note of notes) {
+      const i = v.notes.indexOf(note);
+      if (i < 0) continue;
+      v.notes.splice(i, 1);
+      v.seenOf.painted -= note.n;
+    }
+  }
+  return { error, undo, cancel };
 }
