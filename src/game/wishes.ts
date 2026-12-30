@@ -592,14 +592,22 @@ export class Wishes {
   }
   /* what the hand has put up lately: if it is big enough, and nobody is still at it, it gets a name */
   private eyeT = 0; private sizes = new Map<string, number>();
+  private surveyStart = 0;
   private admire() {
     const v = this.v;
     /* what has been knocked down is no longer much of a view */
     if (v.tick % 450 === 0 && v.follies.length) { const q = v.follies[Math.floor(v.tick / 450) % v.follies.length], s = survey(v, q.x + q.w / 2, q.z + q.d / 2) ?? survey(v, q.x, q.z) ?? survey(v, q.x + q.w, q.z + q.d); let n = s?.n ?? 0; for (let b = 0; b < 5 && n < q.n * 0.35; b++) for (let a = 0; a < 5; a++) n = Math.max(n, survey(v, q.x + (q.w * a) / 4, q.z + (q.d * b) / 4)?.n ?? 0); if (n < q.n * 0.35) { v.follies = v.follies.filter(o => o !== q); v.tell(`there is not much left of ${q.name}`, "bad"); } }
-    if (this.v.tick % 60 || this.sandbox && this.eyeT > 40) return; const a = this.acts.filter(q => ["wood", "stone", "glass", "ice"].includes(q.k) && v.tick - q.t > TPS * 5 && v.tick - q.t < TPS * 90).sort((p, q) => q.t - p.t)[0]; if (!a) return; if (this.acts.some(q => ["wood", "stone", "glass", "ice"].includes(q.k) && v.tick - q.t <= TPS * 5)) return;
-    // A lone post at one end shouldn't hide a whole bridge at the other.
+    if (v.tick % 60 || this.sandbox && this.eyeT > 40) return;
+    const made = this.acts.filter(a => ["wood", "stone", "glass", "ice"].includes(a.k));
+    if (!made.length) return;
+    const latest = Math.max(...made.map(a => a.t)), age = v.tick - latest;
+    if (age <= TPS * 5 || age >= TPS * 90) return;
+    // Several materials and whole copies can be laid on the same paused turn.
+    // Give each a look, but spread the surveys over time for very wide plans.
+    const points = made.filter(a => a.t === latest).flatMap(locations);
     let s = null;
-    for (const p of locations(a)) {
+    for (let i = 0; i < Math.min(points.length, 16); i++) {
+      const p = points[this.surveyStart++ % points.length];
       s = survey(v, p.x, p.z);
       if (s && s.n >= 45) break;
     }

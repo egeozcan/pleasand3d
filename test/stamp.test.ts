@@ -107,6 +107,18 @@ test("the flower wish notices seeds at the far end of a wide plan", t => {
   assert.ok(wish.have > 0);
 });
 
+test("the village names both halls stamped on one turn despite their detached wooden posts", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  w.unlocked.add("stone");
+  const p = blank("Hall and signpost");
+  p.cells[0] = M.PLANK;
+  for (let z = 0; z < 5; z++) for (let x = 15; x < 25; x++) p.cells[z * SIDE + x] = M.BRICK;
+  for (const x of [40, 80]) assert.equal(stamp(v, w, p, { x, y: 48, z: 40, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => [f.x, f.kind, f.n]), [[43, "hall", 50], [83, "hall", 50]]);
+  assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0], "only the first hall earns a star");
+});
+
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
@@ -179,6 +191,27 @@ test("a late obstruction, a building reservation or a body blocks ink but not ho
   assert.equal(v.w.get(x, y, z), M.BEDROCK);
   assert.equal(v.w.a[first], 0);
   assert.equal(v.seenOf.painted, 2);
+});
+
+test("ink must clear the giant duck as well as the ordinary flock", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Fence"), { x, y, z } = spot;
+  p.cells[0] = p.cells[10] = M.PLANK;
+  const giant = v.hatch();
+  Object.assign(giant, { x: x + 5.5, y: y - 5, z: z + 0.5, yaw: 0 });
+  const head = { ...spot, y: y + 8, z: z + 4 };
+  for (const aim of [spot, head]) {
+    const { error } = preview(v, w, p, aim);
+    assert.match(error, /duck/i);
+    assert.deepEqual(stamp(v, w, p, aim), { error, undo: [] });
+    assert.equal(v.w.get(x - 5, aim.y, aim.z), M.EMPTY);
+  }
+  assert.equal(w.acts.length, 0);
+  giant.yaw = Math.PI / 2;
+  assert.equal(preview(v, w, p, head).error, "");
+  assert.match(preview(v, w, p, { ...head, z, x: x + 4 }).error, /duck/i);
+  giant.x += 16;
+  assert.equal(stamp(v, w, p, spot).error, "");
 });
 
 test("a stamp wakes resting chunks, invalidates the terrain cache and releases water and sand", t => {

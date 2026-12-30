@@ -1,11 +1,22 @@
 import { brushFor, shape, validCells, type Block, type Blueprint } from "./blueprints.ts";
 import { M } from "../sim/mats.ts";
 import { at } from "../sim/world.ts";
-import type { Valley } from "./valley.ts";
+import type { Giant, Valley } from "./valley.ts";
 import type { ToolId, Wishes } from "./wishes.ts";
 
 export interface Aim { x: number; y: number; z: number; turns: number }
 export interface Preview { blocks: Block[]; error: string }
+
+// The giant has no ordinary Body. Allow room for the torso and the head
+// in the direction it faces, including the bill when it bends to eat.
+function inGiant(g: Giant, x: number, y: number, z: number) {
+  const dy = y - g.y;
+  if (dy <= -1 || dy >= 18.5) return false;
+  const dx = x + 0.5 - g.x, dz = z + 0.5 - g.z, s = Math.sin(g.yaw), c = Math.cos(g.yaw);
+  const side = Math.abs(dx * c - dz * s), forward = dx * s + dz * c;
+  return (dy < 10.5 && side < 5.5 && forward > -8.5 && forward < 6.5) ||
+    (dy > 5.5 && side < 3.5 && forward > -0.5 && forward < (g.peck ? 14 : 10.5));
+}
 
 function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) {
   // A builder may have to dig or fill outside the nominal box too.
@@ -22,6 +33,7 @@ function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) 
     if (old !== M.EMPTY && old !== M.TUFT && old !== M.FLOWER) return "Something’s in the way. Try going up.";
     if (bodies.some(f => Math.abs(f.x - x - 0.5) < 0.95 && Math.abs(f.z - z - 0.5) < 0.95 &&
       y + 1 > f.y && y < f.y + f.tall)) return "Somebody’s in the way.";
+    if (v.giant && inGiant(v.giant, x, y, z)) return "The giant duck is in the way.";
   }
   return "";
 }
