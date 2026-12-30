@@ -77,6 +77,27 @@ test("a busy turn needs one island search and one gold scan, including the disco
   assert.equal(w.open.find(o => o.id === "gold")?.have, 4);
 });
 
+test("the road and digging wishes survey the valley once even with many queued events", t => {
+  const v = new Valley(11), w = new Wishes(v), f = v.folk[0];
+  const open = ["road2", "deep2"].map(id => ({ id, who: f.name, folk: f.id, text: id, born: 0, have: 0 }));
+  w.restore({ ...w.keep(), open, gold0: 1 });
+  const paths = t.mock.method(v.nav, "path");
+  const floor = v.wasY[8 * W + 8], top = v.w.top.bind(v.w);
+  for (let y = H - 1; y > floor - 6; y--) v.w.clear(at(8, y, 8));
+  // Count visits to the hole without retaining a mock call for every tile.
+  let visits = 0;
+  v.w.top = (x, z) => {
+    if (x === 8 && z === 8) visits++;
+    return top(x, z);
+  };
+  v.tick = 360;
+  for (let i = 0; i < 8; i++) v.note("painted");
+  w.step();
+  assert.equal(paths.mock.callCount(), 1);
+  assert.equal(visits, 1);
+  assert.equal(w.open.find(o => o.id === "deep2")?.have, 6);
+});
+
 test("a measured zero survives saving between exposing gold and the next discovery check", t => {
   const v = new Valley(7), w = new Wishes(v, true);
   const m = v.w.m;
