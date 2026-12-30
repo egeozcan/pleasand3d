@@ -69,6 +69,47 @@ test("the hills outside the view don't go to the GPU, and stationary scenery isn
   assert.equal(attr.getW(0), -2);
 });
 
+test("land and water in the same chunk are culled separately, with room for flames and waves", () => {
+  const w = new World(), vox = new Voxels({}), c = CX * CZ + CX + 1, o = vox.origins[c];
+  const view = (x: number, y: number, z: number) => {
+    vox.cull(new Matrix4().makeTranslation(-o.x - x, -o.y - y, -o.z - z));
+    return vox.order(o);
+  };
+  w.set(C + 3, C + 4, C + 5, M.FIRE);
+  w.set(C + 12, C + 13, C + 14, M.WATER);
+  vox.mesh(w, c);
+  assert.equal(view(3, 6.3, 5), false, "no water pass when only the flame tip could be visible");
+  assert.equal(vox.solid[c].mesh.visible, true);
+  assert.equal(view(12, 11.8, 14), true, "the skirt of the water extends below its cell");
+  assert.equal(vox.solid[c].mesh.visible, false);
+
+  w.solidDirty[c] = 0;
+  w.set(C + 12, C + 13, C + 14, M.EMPTY);
+  w.set(C + 6, C + 15, C + 9, M.WATER);
+  vox.mesh(w, c);
+  assert.equal(view(12, 13, 14), false);
+  assert.equal(view(6, 15, 9), true, "a clear-only update can raise the highest visible row");
+  assert.equal(view(3, 4, 5), false);
+  assert.equal(vox.solid[c].mesh.visible, true, "the original solid bounds are still in use");
+});
+
+test("buried solids and liquids expose the right faces when a hole opens", () => {
+  const w = new World(), vox = new Voxels({});
+  for (const mat of [M.STONE, M.WATER]) {
+    for (let y = 1; y <= 3; y++) for (let z = 1; z <= 3; z++) for (let x = 1; x <= 3; x++) w.set(x, y, z, mat);
+    vox.mesh(w, 0);
+    assert.equal(vox.faces(), 54);
+    w.clear(at(2, 2, 2));
+    vox.mesh(w, 0);
+    assert.equal(vox.faces(), 60);
+    if (mat === M.STONE) {
+      w.set(2, 2, 2, M.FLOWER);
+      vox.mesh(w, 0);
+      assert.equal(vox.faces(), 65, "a thin flower never fills the hole like a cube");
+    }
+  }
+});
+
 test("water crossing chunk edges updates both surfaces without rebuilding the land or lights", () => {
   const w = new World(), vox = new Voxels({}), scans: number[] = [];
   const engine = Object.assign(Object.create(Engine.prototype), { vox, light: { scan: (_: World, c: number) => scans.push(c) } });

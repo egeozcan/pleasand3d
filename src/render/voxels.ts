@@ -301,7 +301,10 @@ export interface Uniforms { [k: string]: THREE.IUniform; }
 class ChunkMesh {
   geo: THREE.InstancedBufferGeometry; cap = 0; n = 0; mesh: THREE.Mesh; shadow: THREE.Mesh | null = null;
   attr: THREE.InstancedInterleavedBuffer | null = null;
+  bounds = new THREE.Box3();
+  private origin: THREE.Vector3;
   constructor(mat: THREE.RawShaderMaterial, origin: THREE.Vector3) {
+    this.origin = origin;
     this.geo = new THREE.InstancedBufferGeometry();
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.visible = false;
@@ -311,6 +314,18 @@ class ChunkMesh {
     const n = bytes / STRIDE;
     this.n = n; this.mesh.visible = n > 0;
     if (!n) return;
+    /* A chunk can contain just one corner of a pond or the tip of a tree.
+       Faces arrive bottom to top. Allow for waves, swaying stems and flames
+       that the vertex shader moves beyond the edges of their cells. */
+    let minX = C, minZ = C, maxX = 0, maxZ = 0;
+    for (let i = 0; i < bytes; i += STRIDE) {
+      const x = src[i] & 15, z = src[i + 1] & 15;
+      minX = Math.min(minX, x); minZ = Math.min(minZ, z);
+      maxX = Math.max(maxX, x); maxZ = Math.max(maxZ, z);
+    }
+    this.bounds.min.set(minX, src[0] >> 4, minZ);
+    this.bounds.max.set(maxX + 1, (src[bytes - STRIDE] >> 4) + 1, maxZ + 1);
+    this.bounds.translate(this.origin).expandByScalar(0.5);
     if (n > this.cap) {
       this.cap = Math.ceil(n * 1.35) + 64;
       this.geo.dispose();
@@ -334,7 +349,8 @@ export class Voxels {
   private quad = new THREE.BufferGeometry();
   private bufS = new Uint8Array(4096 * 6 * STRIDE); private bufC = new Uint8Array(4096 * 6 * STRIDE);
   private tops = new Int16Array(C * C);
-  private frustum = new THREE.Frustum(); private box = new THREE.Box3();
+  private rowHeights = new Uint8Array(C);
+  private frustum = new THREE.Frustum();
   origins: THREE.Vector3[] = [];
 
   paint: () => void;
@@ -373,10 +389,8 @@ export class Voxels {
     this.frustum.setFromProjectionMatrix(vp);
     for (let k = 0; k < NCH; k++) {
       const a = this.solid[k], b = this.clear[k];
-      if (!a.n && !b.n) continue;
-      const o = this.origins[k]; this.box.min.copy(o); this.box.max.set(o.x + C, o.y + C, o.z + C);
-      const v = this.frustum.intersectsBox(this.box);
-      a.mesh.visible = v && a.n > 0; b.mesh.visible = v && b.n > 0;
+      if (a.n) a.mesh.visible = this.frustum.intersectsBox(a.bounds);
+      if (b.n) b.mesh.visible = this.frustum.intersectsBox(b.bounds);
     }
     return this.frustum;
   }
@@ -412,30 +426,28 @@ export class Voxels {
     const cx = c % CX, cz = ((c / CX) | 0) % CZ, cy = (c / (CX * CZ)) | 0, y0 = cy * C, tops = this.tops;
     /* Water and air are both open to the light and to adjacent solid
        faces. Only the transparent surface changes as the water moves. */
-    const clearOnly = !w.solidDirty[c];
+    const clearOnly = !w.solidDirty[c], heights = this.rowHeights;
+    heights.fill(0);
     let ns = 0, nc = 0;
-    if (!clearOnly) for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
+    for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
       const x = cx * C + lx, z = cz * C + lz;
       /* Never populate the world's height cache with a roof masked out. */
-      let y = this.cut ? H - 1 : w.top(x, z), i = at(x, y, z);
+      let y = this.cut ? H - 1 : w.top(x, z);
+      /* Skip rows of air above everything, including transparent surfaces. */
+      heights[lz] = Math.max(heights[lz], y - y0 + 1);
+      if (clearOnly) continue;
+      let i = at(x, y, z);
       while (y >= y0 && !OPQ[m[i]] && m[i] !== M.ICE) { y--; i -= YS; }
       tops[lz * C + lx] = y;
     }
     for (let ly = 0; ly < C; ly++) for (let lz = 0; lz < C; lz++) {
+      if (ly >= heights[lz]) continue;
       let i = at(cx * C, y0 + ly, cz * C + lz);
       for (let lx = 0; lx < C; lx++, i++) {
         const k = m[i];
-        if (k === 0 || clearOnly && !CLEAR[k]) continue;
-        const pos = lx | (ly << 4), sky = !clearOnly && y0 + ly >= tops[lz * C + lx] ? 255 : 0;
-        if (KINDS[k] === KIND.FIRE || THIN[k]) {
-          const shape = KINDS[k] === KIND.FIRE ? 2 : 1;
-          for (let f = 0; f < 6; f++) {
-            if (f === 3 || (f !== 2 && OPQ[m[i + FACE_D[f]]] && shape === 2)) continue;
-            bs[ns] = pos; bs[ns + 1] = lz | (f << 4); bs[ns + 2] = k; bs[ns + 3] = s[i]; bs[ns + 4] = 255; bs[ns + 5] = shape; bs[ns + 6] = sky; bs[ns + 7] = THINW[k]; ns += 8;
-          }
-          continue;
-        }
+        if (k === 0) continue;
         if (CLEAR[k]) {
+          if (m[i + YS] === k && m[i - YS] === k && m[i + 1] === k && m[i - 1] === k && m[i + SX] === k && m[i - SX] === k) continue;
           const liq = LIQUID[k];
           for (let f = 0; f < 6; f++) {
             const j = i + FACE_D[f], q = m[j];
@@ -443,7 +455,20 @@ export class Voxels {
             if (liq && f !== 2 && (LIQUID[q] && CLEAR[q])) continue;
             let ao = 0;
             if (liq && f === 2) for (let e = 0; e < 4; e++) { const n = m[i + [1, -1, SX, -SX][e]]; if (OPQ[n] || n === M.ICE) ao |= 1 << e; }
-            bc[nc] = pos; bc[nc + 1] = lz | (f << 4); bc[nc + 2] = k; bc[nc + 3] = s[i]; bc[nc + 4] = ao; bc[nc + 5] = 0; bc[nc + 6] = 0; bc[nc + 7] = 0; nc += 8;
+            bc[nc] = lx | (ly << 4); bc[nc + 1] = lz | (f << 4); bc[nc + 2] = k; bc[nc + 3] = s[i]; bc[nc + 4] = ao; bc[nc + 5] = 0; bc[nc + 6] = 0; bc[nc + 7] = 0; nc += 8;
+          }
+          continue;
+        }
+        if (clearOnly) continue;
+        /* Most of the ground is completely buried. Thin stalks and flames
+           still have their own shapes even when surrounded by solids. */
+        if (OPQ[k] && OPQ[m[i + 1]] && OPQ[m[i - 1]] && OPQ[m[i + SX]] && OPQ[m[i - SX]] && OPQ[m[i + YS]] && OPQ[m[i - YS]]) continue;
+        const pos = lx | (ly << 4), sky = y0 + ly >= tops[lz * C + lx] ? 255 : 0;
+        if (KINDS[k] === KIND.FIRE || THIN[k]) {
+          const shape = KINDS[k] === KIND.FIRE ? 2 : 1;
+          for (let f = 0; f < 6; f++) {
+            if (f === 3 || (f !== 2 && OPQ[m[i + FACE_D[f]]] && shape === 2)) continue;
+            bs[ns] = pos; bs[ns + 1] = lz | (f << 4); bs[ns + 2] = k; bs[ns + 3] = s[i]; bs[ns + 4] = 255; bs[ns + 5] = shape; bs[ns + 6] = sky; bs[ns + 7] = THINW[k]; ns += 8;
           }
           continue;
         }
