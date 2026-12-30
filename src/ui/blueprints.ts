@@ -333,8 +333,9 @@ export function blueprintEditor(desk: Desk) {
   // Controls can lose focus when an action disables or hides them.
   window.addEventListener("keydown", e => {
     if (!sheet.isConnected || e.target === name || !(e.ctrlKey || e.metaKey)) return;
-    if (e.code === "KeyZ" || e.code === "KeyY") {
-      e.preventDefault(); undo(e.shiftKey || e.code === "KeyY");
+    const key = e.key.toLowerCase();
+    if (key === "z" || key === "y") {
+      e.preventDefault(); undo(e.shiftKey || key === "y");
     }
   }, { signal: close.signal });
   // A second finger on a control must never commit a different layer mid-stroke.

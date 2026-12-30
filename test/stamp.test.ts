@@ -88,6 +88,25 @@ test("a single mixed stamp cannot exhaust the village's recent brush history", (
   assert.equal(w.near(spot.x + 15, spot.z + 15, 2, 1, "honey"), false);
 });
 
+test("the flower wish notices seeds at the far end of a wide plan", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
+  const v = new Valley(7), w = new Wishes(v);
+  w.troubleT = 1e9;
+  const makers = (w as unknown as { makers: { id: string; make(): object }[] }).makers;
+  w.add(makers.find(m => m.id === "meadow2")!.make() as never, "meadow2");
+  const wish = w.open.find(q => q.id === "meadow2")!;
+  const p = blank("Flower beds");
+  p.cells[0] = p.cells[SIDE - 1] = M.SEED;
+  assert.equal(stamp(v, w, p, { x: 174, y: 23, z: 157, turns: 0 }).error, "");
+  for (let i = 0; i < 300; i++) {
+    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  }
+  assert.equal(v.w.get(190, 23, 157), M.FLOWER);
+  assert.ok(wish.have > 0);
+});
+
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
