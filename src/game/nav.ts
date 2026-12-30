@@ -15,7 +15,7 @@ export interface PathOpts {
 
 /* Most journeys visit a few hundred cells, even when there are millions of voxels.
    Keep the search records for reuse and index only the current journey. */
-interface Step { i: number; g: number; f: number; from: Step | null; slot: number; stand: number; other?: Step; }
+interface Step { i: number; g: number; f: number; from: Step | null; slot: number; stand: number; nextInColumn?: Step; }
 export class Nav {
   w: World;
   /* Usually one floor per column. Under a bridge or a roof there can be
@@ -59,11 +59,11 @@ export class Nav {
      duplicate would spend the search budget visiting the same cells twice. */
   private push(i: number, g: number, f: number, from: Step | null, stand: number, known?: Step) {
     const h = this.heap;
-    const step = known ?? (this.pool[this.used] ??= { i, g, f, from, slot: 0, stand, other: undefined });
+    const step = known ?? (this.pool[this.used] ??= { i, g, f, from, slot: 0, stand, nextInColumn: undefined });
     if (!known) {
       this.used++;
       step.i = i; step.stand = stand;
-      step.other = this.seen[i % YS];
+      step.nextInColumn = this.seen[i % YS];
       this.seen[i % YS] = step;
     }
     let k = known ? known.slot : h.length;
@@ -116,7 +116,7 @@ export class Nav {
         for (let q = 0; q < DY.length; q++) {
           const dy = DY[q], j = level + dy * YS;
           let found = head;
-          while (found && found.i !== j) found = found.other;
+          while (found && found.i !== j) found = found.nextInColumn;
           // A known place is walkable. All moves cost something, so a
           // route that already costs less can't be improved by this one.
           if (found && (found.slot === -1 || found.g <= step.g)) break;

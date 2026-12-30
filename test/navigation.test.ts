@@ -57,13 +57,18 @@ test("the building search stays inside the valley and sees a new pass on its nex
   assert.ok(v.reachable(15, 15, 4, 4));
 });
 
+function valleyWithWishes(...ids: string[]) {
+  const v = new Valley(11), w = new Wishes(v), f = v.folk[0];
+  const open = ids.map(id => ({ id, who: f.name, folk: f.id, text: id, born: 0, have: 0 }));
+  w.restore({ ...w.keep(), open, gold0: 1 });
+  return { v, w };
+}
+
 test("a busy turn needs one island search and one gold scan, including the discovery check", t => {
   const random = Math.random;
   t.after(() => { Math.random = random; });
   Math.random = mulberry(11);
-  const v = new Valley(11), w = new Wishes(v), f = v.folk[0];
-  const open = ["island", "gold"].map(id => ({ id, who: f.name, folk: f.id, text: id, born: 0, have: 0 }));
-  w.restore({ ...w.keep(), open, gold0: 1 });
+  const { v, w } = valleyWithWishes("island", "gold");
   const paths = t.mock.method(v.nav, "path"), scans = t.mock.method(w, "goldOpen");
   v.tick = 360;
   w.act("dig", ...v.land.lake);
@@ -78,9 +83,7 @@ test("a busy turn needs one island search and one gold scan, including the disco
 });
 
 test("the road and digging wishes survey the valley once even with many queued events", t => {
-  const v = new Valley(11), w = new Wishes(v), f = v.folk[0];
-  const open = ["road2", "deep2"].map(id => ({ id, who: f.name, folk: f.id, text: id, born: 0, have: 0 }));
-  w.restore({ ...w.keep(), open, gold0: 1 });
+  const { v, w } = valleyWithWishes("road2", "deep2");
   const paths = t.mock.method(v.nav, "path");
   const floor = v.wasY[8 * W + 8], top = v.w.top.bind(v.w);
   for (let y = H - 1; y > floor - 6; y--) v.w.clear(at(8, y, 8));
