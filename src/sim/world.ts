@@ -43,6 +43,15 @@ const SIDES8 = [1, SX, -1, -SX, 1 + SX, SX - 1, -1 - SX, 1 - SX];
    Ice blocks the sky, and e.g. acid emits light of its own. */
 const CLEAR_ONLY = DEF.map((d, k) => k === M.EMPTY || !!d.clear && !d.glow && !d.thin && k !== M.ICE);
 
+/* may c take the place of d? */
+function sinks(c: number, d: number) {
+  if (d === M.EMPTY || d === M.FIRE || d === M.GAS) return true;
+  if (d === M.FOAM) return c !== M.SNOW && c !== M.ASH;
+  if (d === M.TUFT || d === M.STEM || d === M.FLOWER) return DENS[c] > 4;
+  return LIQUID[d] === 1 && DENS[c] > DENS[d];
+}
+const SUPPORTS_SAND = Uint8Array.from(DEF, (_, c) => sinks(M.SAND, c) ? 0 : 1);
+
 export const MAXBITS = 6000;
 
 /* a fire with more than this left in it is oil */
@@ -365,6 +374,15 @@ export class World {
   }
 
   private cell(i: number, c: number) {
+    /* A grain can't fall or slide if all nine destinations below it
+       support sand. Still roll for direction so later turns stay in sync. */
+    if (c === M.SAND) {
+      const j = i - YS, blocked = SUPPORTS_SAND, m = this.m;
+      if (blocked[m[j]] && blocked[m[j - 1]] && blocked[m[j + 1]] && blocked[m[j - SX]] && blocked[m[j + SX]] &&
+          blocked[m[j - SX - 1]] && blocked[m[j - SX + 1]] && blocked[m[j + SX - 1]] && blocked[m[j + SX + 1]]) {
+        this.active++; irnd(8); return;
+      }
+    }
     switch (KINDS[c]) {
       case KIND.POWDER: return this.powder(i, c);
       case KIND.LIQUID: return this.liquid(i, c);
@@ -372,14 +390,6 @@ export class World {
       case KIND.GAS: return this.gas(i, c);
       default: return this.solid(i, c);
     }
-  }
-
-  private sinks(c: number, d: number) {
-    /* may c take the place of d? */
-    if (d === M.EMPTY || d === M.FIRE || d === M.GAS) return true;
-    if (d === M.FOAM) return c !== M.SNOW && c !== M.ASH;
-    if (d === M.TUFT || d === M.STEM || d === M.FLOWER) return DENS[c] > 4;
-    return LIQUID[d] === 1 && DENS[c] > DENS[d];
   }
 
   private powder(i: number, c: number): void {
@@ -442,7 +452,7 @@ export class World {
     }
     /* falling, two at a time where there is room */
     const b = m[i - YS];
-    if (this.sinks(c, b)) {
+    if (sinks(c, b)) {
       if (LIQUID[b] && Math.random() < (c === M.SEED || c === M.ASH ? 0.7 : 0.3)) { this.stay(i); return; }
       if (b === M.FIRE) this.put(i - YS, M.EMPTY, 0, 0);
       if (b === M.TUFT || b === M.STEM || b === M.FLOWER) this.put(i - YS, M.EMPTY, 0, 0);
@@ -452,13 +462,10 @@ export class World {
       return;
     }
     const r = irnd(8);
-    /* A grain in the middle of solid sand has no open side to slip into. */
-    if (c === M.SAND && m[i - 1] === c && m[i + 1] === c && m[i - SX] === c && m[i + SX] === c &&
-        m[i - SX - 1] === c && m[i - SX + 1] === c && m[i + SX - 1] === c && m[i + SX + 1] === c) return;
     for (let k = 0; k < 8; k++) {
       const d = SIDES8[(r + k * 3) & 7], s = m[i + d];
       if ((c === M.SNOW || c === M.GUNPOWDER) && k > 2) break;   /* (these stand steeper) */
-      if ((s === M.EMPTY || (LIQUID[s] && DENS[s] < DENS[c])) && this.sinks(c, m[i + d - YS])) {
+      if ((s === M.EMPTY || (LIQUID[s] && DENS[s] < DENS[c])) && sinks(c, m[i + d - YS])) {
         if (Math.random() > RUN[c] || (LIQUID[s] && Math.random() < 0.5)) { this.stay(i); return; }
         this.swap(i, i + d - YS);
         return;
@@ -472,10 +479,14 @@ export class World {
     if (c === M.LAVA) { if (this.lava(i)) return; }
     else if (c === M.ACID) { if (this.acid(i)) return; }
     else if (c === M.WATER) {
-      /* Below the surface of a lake there is usually nothing to douse
-         or flow into. Still take the same random turn as the full search. */
-      if (m[i + YS] === c && m[i - YS] === c && m[i - 1] === c && m[i + 1] === c && m[i - SX] === c && m[i + SX] === c) {
-        irnd(4); return;
+      /* Surrounded water has nowhere to flow. A still surface also checks
+         the diagonals. Keep the same direction and diagonal rolls. */
+      if (m[i - YS] === c && m[i - 1] === c && m[i + 1] === c && m[i - SX] === c && m[i + SX] === c) {
+        if (LIQUID[m[i + YS]]) { irnd(4); return; }
+        if (m[i + YS] === M.EMPTY && this.a[i] >= 46 &&
+            m[i - SX - 1] && m[i - SX + 1] && m[i + SX - 1] && m[i + SX + 1]) {
+          irnd(4); irnd(2); return;
+        }
       }
       for (const d of N6) {
         const q = m[i + d];

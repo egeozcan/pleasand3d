@@ -22,20 +22,31 @@ export function mulberry(seed: number) {
   };
 }
 
-function hash(x: number, y: number, z: number, s: number) {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647) ^ Math.imul(s, 1274126177);
+function hash(h: number) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+function noiseRow(x0: number, x1: number, yz: number, u: number) {
+  return lerp(hash(x0 ^ yz), hash(x1 ^ yz), u);
+}
+const fade = (t: number) => t * t * (3 - 2 * t);
+
 export function noise3(x: number, y: number, z: number, s = 0) {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-  let u = x - xi, v = y - yi, w = z - zi;
-  u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
-  const c = (a: number, b: number, d: number) => hash(xi + a, yi + b, zi + d, s);
+  const u = fade(x - xi), v = fade(y - yi), w = fade(z - zi);
+  /* The eight corners share the same two coordinates on each axis.
+     Mix each once, keeping the interpolation order for existing seeds. */
+  const seed = Math.imul(s, 1274126177);
+  const x0 = Math.imul(xi, 374761393) ^ seed, x1 = Math.imul(xi + 1, 374761393) ^ seed;
+  const z0 = Math.imul(zi, 2147483647), z1 = Math.imul(zi + 1, 2147483647);
+  const y0 = Math.imul(yi, 668265263);
+  const front = noiseRow(x0, x1, y0 ^ z0, u), back = noiseRow(x0, x1, y0 ^ z1, u);
+  if (v === 0) return lerp(front, back, w); // noise2 only uses the lower plane
+  const y1 = Math.imul(yi + 1, 668265263);
   return lerp(
-    lerp(lerp(c(0, 0, 0), c(1, 0, 0), u), lerp(c(0, 1, 0), c(1, 1, 0), u), v),
-    lerp(lerp(c(0, 0, 1), c(1, 0, 1), u), lerp(c(0, 1, 1), c(1, 1, 1), u), v), w);
+    lerp(front, noiseRow(x0, x1, y1 ^ z0, u), v),
+    lerp(back, noiseRow(x0, x1, y1 ^ z1, u), v), w);
 }
 export const noise2 = (x: number, z: number, s = 0) => noise3(x, 0, z, s);
 export function fbm2(x: number, z: number, s = 0, oct = 4) {

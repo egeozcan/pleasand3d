@@ -127,17 +127,18 @@ export function generate(w: World, seed: number, look = 0): Land {
     const bed = 3 + Math.round(noise2(u / 14, v / 14, s + 31) * 3);
     const bare = rock[k] > 0.3 || (slope > 2.2 && rock[k] >= 0);
     const deep = 3 + Math.round(noise2(u / 8, v / 8, s + 33) * 3);
+    const sand = !bare && (h <= LAKE_Y || sandy[k] > 0.42 + (noise2(u / 4, v / 4, s + 60) - 0.5) * 0.3);
     for (let y = 0; y <= h; y++) {
       let m: number;
       const from = h - y;
       if (y < bed) m = M.BEDROCK;
       else if (from < deep && !bare) {
-        const sand = sandy[k] > 0.42 + (noise2(u / 4, v / 4, s + 60) - 0.5) * 0.3 || h <= LAKE_Y;
         m = sand ? M.SAND : from === 0 ? M.TURF : M.DIRT;
       } else {
         m = M.STONE;
-        const c = noise3(u / 11, y / 2.6, v / 11, s + 40), o = noise3(u / 5, y / 4, v / 5, s + 41), g = noise3(u / 2.6, y / 2.6, v / 2.6, s + 42);
-        if (c > 0.77) m = M.COAL; else if (o > 0.79) m = M.ORE; else if (g > 0.885 && (y < 17 || rock[k] > 0.4)) m = M.GOLD;
+        if (noise3(u / 11, y / 2.6, v / 11, s + 40) > 0.77) m = M.COAL;
+        else if (noise3(u / 5, y / 4, v / 5, s + 41) > 0.79) m = M.ORE;
+        else if ((y < 17 || rock[k] > 0.4) && noise3(u / 2.6, y / 2.6, v / 2.6, s + 42) > 0.885) m = M.GOLD;
         if (bare && from === 0 && rock[k] > 0 && rock[k] < 0.62 && slope < 1.2 && noise2(u / 6, v / 6, s + 70) > 0.46) m = M.TURF;
       }
       w.m[at(x, y, z)] = m; w.s[at(x, y, z)] = shade() * 256;
