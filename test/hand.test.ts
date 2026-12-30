@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PerspectiveCamera } from "three";
-import { Hand } from "../src/ui/hand.ts";
+import { Hand, type Hit } from "../src/ui/hand.ts";
+import { blank } from "../src/game/blueprints.ts";
+import { stamp } from "../src/game/stamp.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
 import { D, W } from "../src/sim/world.ts";
@@ -42,6 +44,70 @@ function controls(reduced = true) {
   };
   return { h, v, page, canvas, mouse, finger, frame, captured };
 }
+
+test("aiming a blueprint takes over the primary pointer without painting or losing camera gestures", () => {
+  const { h, v, mouse, finger, captured, frame } = controls();
+  const hits: (Hit | null)[] = [];
+  h.blueprint = { aim(hit) { hits.push(hit); }, panel: h.el, rotate() {}, draw() {} };
+  h.plane = 35;
+  for (const tool of ["camera", "wood"] as const) {
+    h.tool = tool;
+    const { o, d } = h.ray(400, 300), expected = h.cast(o, d);
+    assert.ok(expected);
+    finger("down"); frame(); h.turnOf(); finger("up");
+    assert.deepEqual(hits.at(-1), expected);
+    const n = hits.length, yaw = h.tyaw;
+    mouse("move", 440, 310);
+    mouse("down", 400, 300, false, 2);
+    mouse("move", 480, 300); frame(); mouse("up", 480, 300);
+    assert.notEqual(h.tyaw, yaw);
+    assert.equal(hits.length, n, "hovering and turning leave the anchor alone");
+    const dist = h.tdist;
+    finger("down", 1, 320, 300); finger("down", 2, 480, 300);
+    finger("move", 2, 520, 300); frame(); h.turnOf();
+    finger("up", 2, 520, 300); finger("move", 1, 360, 310); finger("up");
+    assert.ok(h.tdist < dist);
+    assert.equal(hits.at(-1), null, "a pinch leaves no stray aim under the first finger");
+    for (const end of ["cancel", "lost"]) {
+      finger("down"); assert.ok(hits.at(-1));
+      finger(end); assert.equal(hits.at(-1), null);
+    }
+    assert.equal(h.occupied || h.navigating, false);
+    assert.equal(captured.size, 0);
+    assert.equal(h.tool, tool);
+    assert.equal(h.plane, 35);
+    assert.equal(h.undos, 0);
+    assert.equal(h.wishes.acts.length, 0);
+    assert.equal(v.notes.length, 0);
+  }
+});
+
+test("each blueprint is one valley undo and leaves later changes alone", () => {
+  const { h, v } = controls(), p = blank("Bridge");
+  p.cells[0] = p.cells[2] = M.PLANK;
+  h.blueprint = { aim() {}, panel: h.el, rotate() {}, draw() {} };
+  const y = 52, z = 20;
+  v.w.set(19, y, z, M.FLOWER);
+  for (const x of [20, 40]) {
+    const result = stamp(v, h.wishes, p, { x, y, z, turns: 0 });
+    assert.equal(result.error, "");
+    h.remember(result.undo);
+  }
+  h.blueprint = null;
+  assert.equal(h.undos, 2);
+  assert.ok(h.undoStamp);
+  assert.ok(h.undo());
+  for (const dx of [-1, 1]) {
+    assert.equal(v.w.get(40 + dx, y, z), M.EMPTY);
+    assert.equal(v.w.get(20 + dx, y, z), M.PLANK);
+  }
+  v.w.set(21, y, z, M.GLASS);
+  assert.ok(h.undo());
+  assert.equal(v.w.get(19, y, z), M.FLOWER);
+  assert.equal(v.w.get(21, y, z), M.GLASS);
+  assert.equal(h.undoStamp, false);
+  assert.equal(h.undos, 0);
+});
 
 test("the paused camera finishes a glide and goes idle until the next interaction", () => {
   const { h, frame, mouse } = controls(false);

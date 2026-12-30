@@ -75,6 +75,7 @@ function autosave(now: number) {
 const host = {
   temporary: false,
   v: null as unknown as Valley, wishes: null as unknown as Wishes, hand, settings, speed: 1, hasSave,
+  changed() { savePending = true; interact(); },
   setSpeed(n: number) { speed = host.speed = n; hand.frozen = !n; if (n) hand.word = ""; interact(); },
   applySettings() {
     const muted = !vol.sfx && !vol.music;
@@ -217,6 +218,8 @@ function frame(now: number) {
   if (busy === 0 && playing && !ui.sheet) { lead += raw * TPS; while (lead >= 1) { hand.turnOf(); lead--; } } else if (busy) lead = 0;
   const al = busy ? clamp(acc, 0, 1) : 1, e = engine, w = v.w;
   e.boxes.begin(); e.bits.begin(); e.veil.begin(); actors.veil = e.veil; actors.look = hand.f;
+  // Give even a full blueprint its space before adding incidental particles.
+  hand.blueprint?.draw(e.bits);
   { const p = playing ? wishes.open.find(o => o.trouble && !o.done && !o.verdict && o.posts) ?? wishes.open.find(o => o.id === "island" && !o.done && o.posts) : null; actors.posts = p ? p.posts!() : playing && ui.ahead >= 0 ? wishes.line(ui.ahead)?.gaps ?? [] : []; }
   actors.glint = playing && wishes.open.some(o => o.id === "gold" && !o.done) ? wishes.glint : null;
   const L = e.light; L.setNight(w, v.night);

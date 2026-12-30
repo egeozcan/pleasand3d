@@ -10,6 +10,7 @@ import { type Body, fly, hurtAt, newBody, settle } from "./body.ts";
 import { DEATH, NAMES, SAY } from "./words.ts";
 import { think, type Task } from "./tasks.ts";
 import type { Trade } from "./trades.ts";
+import type { Blueprint } from "./blueprints.ts";
 import * as plans from "./plans.ts";
 const PER = plans.PER;
 /* one house is, and the baths are */
@@ -64,6 +65,7 @@ const HATS: [number, string[]][] = [[0, ["#7a4a22", "#2f5a2a", "#a8322a", "#2a4a
 
 const SIDES = [-YS, YS, 1, -1, SX, -SX], AROUND: number[] = []; for (const a of [0, -1, 1]) for (const b of [0, -1, 1]) for (const c of [0, -1, 1]) if (a || b || c) AROUND.push(a * YS + b * SX + c);
 export class Valley {
+  blueprints: Blueprint[] = [];
   w = new World(); nav: Nav; land: Land; seed: number;
   tick = 0; clock = 0.34 * DAY; year = TPS * 20;
   folk: Folk[] = []; ducks: Duck[] = []; goat: Goat; sites: Site[] = []; graves: Grave[] = []; ghosts: Ghost[] = [];

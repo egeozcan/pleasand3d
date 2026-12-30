@@ -1,5 +1,6 @@
 /* a valley keeps itself in the browser: everything in it is plain data, once the folk have put down what they were doing. */
 import { Valley } from "./game/valley.ts";
+import { readLibrary } from "./game/blueprints.ts";
 import { exposedGold, Wishes } from "./game/wishes.ts";
 import { W, D, H, CORE, WEST, NORTH, N, at, inCore, xOf, zOf } from "./sim/world.ts";
 import { M } from "./sim/mats.ts";
@@ -134,6 +135,7 @@ export function unpack(d: Saved, slot?: Slot): { v: Valley; w: Wishes; view: Rec
   const v = new Valley(d.valley.seed as number, true, look, d.version === 1 ? undefined : d.valley.land as Land);
   const { wishes, view } = d.version === 1 ? expand(d, v) : d;
   if (d.version === VERSION) { Object.assign(v, d.valley); Object.assign(v.w, d.world); }
+  v.blueprints = readLibrary(d.valley.blueprints);
   v.w.resetTerrainCache();
   v.look = look;
   for (const c of v.clouds) c.held = false;

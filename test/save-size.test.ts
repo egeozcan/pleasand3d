@@ -29,7 +29,7 @@ function legacy() {
   });
   (d.valley.tread as Uint8Array)[143 * 144 + 1] = 224;
   (d.valley.scar as Uint8Array)[142] = 5;
-  for (const key of ["wasY", "wasM", "wasS"]) delete d.valley[key];
+  for (const key of ["wasY", "wasM", "wasS", "blueprints"]) delete d.valley[key];
   return d;
 }
 
@@ -39,6 +39,7 @@ test("v1 rows, coordinates and shared references move once, even on a second loa
   assert.deepEqual(next.dimensions, [W, H, D]);
   assert.equal((next.valley.scar as Uint8Array)[88 * W + 230], 5);
   for (const { v, w, view } of [migrated, unpack(next), unpack(d)]) {
+    assert.deepEqual(v.blueprints, []);
     assert.equal(v.w.get(231, 63, 88), M.GLASS);
     assert.equal(v.w.top(231, 88), 63);
     assert.equal(v.w.ground(88, 231), 0);

@@ -1,0 +1,189 @@
+/* A blueprint lives on its own sheet. At small sizes the same three
+   columns become pages, keeping the drawing area within a finger's reach. */
+#works header .open-plans {
+  display: flex; align-items: center; gap: 7px; background: #20335b;
+  color: #a4efff; border: 2px solid #477ea5; padding: 5px 10px; white-space: nowrap;
+}
+#works header .open-plans:hover { color: white; border-color: #9adeff; }
+#works header:has(.open-plans) { align-items: center; gap: 12px; }
+#works header .open-plans kbd { font: inherit; color: var(--gold); }
+#hud:has(> #bp-stamp, > #blueprints) > [inert] { visibility: hidden; }
+#blueprints .workshop {
+  --side: clamp(311px, min(100dvh - 300px, 100vw - 600px), 608px);
+  --item: 42px;
+  width: min(100% - 24px, 598px + var(--side));
+  background: #1b142cef; overflow: hidden;
+}
+#blueprints :is(button, input, select), #bp-stamp button {
+  min-height: var(--item, 44px); padding: 4px 11px; display: flex; gap: 6px;
+  align-items: center; justify-content: center; color: var(--text);
+  background: var(--panel2); border: 2px solid var(--edge);
+  font: inherit; border-radius: 0;
+}
+#blueprints input[hidden], #blueprints [hidden] { display: none; }
+#blueprints :is(input, select) { background: #161029; color-scheme: dark; min-width: 0; }
+#blueprints select { cursor: pointer; }
+#blueprints :is(input, select, canvas):focus-visible { outline: 2px solid white; outline-offset: 2px; }
+#blueprints :is(button:enabled:hover, select:hover), #bp-stamp button:enabled:hover { background: #403460; border-color: var(--hi); }
+#blueprints button:disabled, #bp-stamp button:disabled { opacity: .46; cursor: default; }
+#blueprints button[aria-pressed=true], #blueprints .gold, #bp-stamp .gold {
+  background: var(--gold); color: var(--ink); border-color: #ffe48c;
+}
+#blueprints :is(.gold, [aria-pressed=true]):enabled:hover, #bp-stamp .gold:enabled:hover { background: #ffe27a; border-color: #fff3cc; }
+#blueprints header, #blueprints footer { display: flex; align-items: center; padding: 10px 16px; gap: 8px; }
+#blueprints header h2 { margin-right: 10px; }
+#blueprints header h2 .px { width: 36px; height: 36px; }
+#blueprints header select { width: min(24vw, 248px); }
+#blueprints [data-done] { margin-left: auto; }
+#blueprints [data-done] .px { width: 16px; height: 16px; }
+#blueprints nav, #blueprints [data-sample] { display: none; }
+#blueprints .bp-pages {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--side) minmax(0, 1fr);
+  gap: 20px; padding: 14px 18px 16px; overflow: auto; touch-action: pan-y;
+}
+#blueprints h3, #blueprints p { font-weight: 400; margin: 0; }
+#blueprints h3 {
+  display: flex; align-items: center; justify-content: space-between;
+  color: var(--gold); margin: 0; font-size: 1.24em; min-height: var(--item);
+}
+#blueprints h3 span { color: #b6dfff; font-size: .9em; }
+#blueprints h3 button { font-size: .82em; }
+#blueprints .bp-paint, #blueprints .bp-draw, #blueprints .bp-model {
+  display: flex; flex-direction: column; min-width: 0; gap: 10px;
+}
+.bp-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; flex: 1; }
+#blueprints .bp-swatches button {
+  position: relative; flex-direction: column; gap: 3px; min-height: 47px; padding: 4px 0;
+  font-size: min(.86em, 15px); line-height: .96; white-space: nowrap; letter-spacing: 0;
+}
+#blueprints .bp-swatches .long { font-size: min(.85em, 13px); }
+#blueprints .bp-swatches .px { width: clamp(24px, 3.8vh, 36px); height: auto; }
+#blueprints .bp-swatches .padlock { position: absolute; width: 16px; top: 2px; right: 2px; }
+#blueprints [aria-disabled=true] { color: var(--dim); background: #211a35; }
+#blueprints [aria-disabled=true] .px:first-child { opacity: .48; }
+#blueprints .bp-swatches .erase { grid-column: span 2; flex-direction: row; font-size: 1em; }
+#blueprints .bp-files { display: flex; gap: 4px; }
+#blueprints .bp-level { display: grid; grid-template-columns: 42px minmax(78px, 1fr) 42px auto auto; gap: 4px; }
+#blueprints .bp-actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+#blueprints .bp-draw :is(button, select) { min-width: 0; white-space: nowrap; padding-inline: 5px; }
+#blueprints .bp-draw select { padding-right: 0; }
+#blueprints .bp-draw :is([data-in], [data-out]) { font-size: 1.25em; }
+#blueprints .bp-draw canvas {
+  width: 100%; aspect-ratio: 1; cursor: crosshair; touch-action: none; display: block;
+  box-shadow: 0 0 0 2px #4f80ab, 0 0 0 4px #0e091a;
+}
+#blueprints .bp-draw canvas.panning { cursor: grab; }
+#blueprints .bp-draw canvas.panning:active { cursor: grabbing; }
+#blueprints .bp-view {
+  display: grid; place-items: center; position: relative; min-height: 138px; flex: 1;
+  background-color: #16112a; border: 2px solid #423861;
+  background-image: radial-gradient(#4c3e70 1px, transparent 1px); background-size: 14px 14px;
+}
+#blueprints .bp-view canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+#blueprints [data-empty]:not([hidden]) { display: grid; justify-items: center; gap: 8px; color: var(--dim); background: #16112a; padding: 6px; }
+#blueprints [data-empty] .px { width: 48px; height: 48px; }
+#blueprints .bp-dims { display: flex; justify-content: space-between; gap: 4px; font-size: .98em; color: #9fdfff; }
+#blueprints .bp-model label { display: grid; gap: 5px; color: var(--gold); }
+#blueprints .bp-model input { user-select: text; -webkit-user-select: text; width: 100%; }
+#blueprints .bp-files button { flex: 1; padding-inline: 6px; }
+#blueprints [data-delete] { color: #ff9a90; }
+#blueprints p, #blueprints output { color: var(--dim); }
+#blueprints footer { border-top: 2px solid var(--edge); justify-content: space-between; background: #171126; }
+#blueprints footer .gold, #bp-stamp .gold { font-size: 1.2em; white-space: nowrap; padding-inline: 22px; }
+#blueprints .bad, #bp-stamp .bad { color: var(--bad); }
+@media (max-width: 980px), (max-height: 640px) {
+  #blueprints .workshop {
+    --side: clamp(242px, min(100vw - 50px, 100dvh - 308px), 530px); --item: 42px;
+    width: min(100% - 12px, max(354px, var(--side) + 32px)); max-height: calc(100% - 12px);
+    height: min(100% - 12px, max(620px, var(--side) + 300px));
+  }
+  #blueprints header, #blueprints footer { padding: 6px 9px; gap: 5px; }
+  #blueprints header h2 { margin: 0; }
+  #blueprints header h2 span, #blueprints header [data-example], #blueprints [data-done] .px { display: none; }
+  #blueprints header select { flex: 1; width: 0; }
+  #blueprints header :is(button, select) { padding-inline: 8px; }
+  #blueprints [data-sample] { display: flex; }
+  #blueprints nav { display: flex; padding: 6px 9px 0; gap: 5px; }
+  #blueprints nav button { flex: 1; padding-inline: 6px; white-space: nowrap; }
+  #blueprints nav i .px { width: 20px; height: 20px; }
+  #blueprints .bp-pages { display: block; padding: 10px 12px; min-height: 0; flex: 1; }
+  #blueprints:not([data-tab=draw]) .bp-draw, #blueprints:not([data-tab=paint]) .bp-paint, #blueprints:not([data-tab=model]) .bp-model { display: none; }
+  #blueprints .bp-draw { max-width: var(--side); margin: auto; }
+  #blueprints .bp-level { grid-template-columns: 38px minmax(65px, 1fr) 38px auto auto; gap: 3px; }
+  #blueprints .bp-draw :is(button, select) { padding-inline: 3px; }
+  #blueprints .bp-draw select { padding-right: 0; }
+  #blueprints .bp-view { min-height: 125px; }
+  #blueprints .bp-paint, #blueprints .bp-model { gap: 6px; min-height: 100%; }
+  #blueprints .bp-swatches button { font-size: min(.96em, 16px); min-height: 49px; }
+  #blueprints footer .gold { font-size: 1.08em; padding-inline: 8px; }
+  #blueprints footer output { font-size: .95em; flex: 1; min-height: 3.1em; display: flex; align-items: center; }
+}
+@media (max-width: 365px), (max-height: 610px) {
+  #blueprints .bp-draw [data-copy] span { display: none; }
+  #blueprints .bp-draw [data-copy]::after { content: "↓"; }
+  #blueprints .bp-level { grid-template-columns: 34px minmax(58px, 1fr) 34px auto auto; }
+}
+@media (max-height: 605px) and (min-width: 540px) {
+  #blueprints .workshop {
+    --side: clamp(165px, min(100dvh - 104px, 100vw - 382px), 370px);
+    --item: 38px; width: min(100% - 12px, 780px); height: min(100% - 12px, max(352px, var(--side) + 100px));
+    display: grid; grid-template-columns: 134px 1fr; grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  #blueprints header { grid-column: 1/-1; }
+  #blueprints header [data-example] { display: block; }
+  #blueprints nav { grid-row: 2; grid-column: 1; align-self: start; flex-direction: column; }
+  #blueprints footer { grid-row: 3; grid-column: 1; flex-direction: column; align-self: end; border: 0; background: none; }
+  #blueprints footer output { flex: auto; overflow: auto; max-height: max(3.1em, 100dvh - 272px); }
+  #blueprints .bp-pages { grid-row: 2/4; grid-column: 2; }
+  #blueprints .bp-draw { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); gap: 10px; max-width: none; }
+  #blueprints .bp-draw canvas { grid-area: 1/1/3/2; }
+  #blueprints .bp-actions { grid-template-columns: repeat(3, 1fr); align-self: end; }
+  #blueprints .bp-level { grid-row: 1; grid-template-columns: 1fr 2fr 1fr; align-self: start; }
+  #blueprints .bp-draw [data-copy] { grid-column: 1/3; }
+  #blueprints .bp-draw [data-copy] span { display: inline; }
+  #blueprints .bp-draw [data-copy]::after { content: none; }
+  #blueprints .bp-model {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr auto; column-gap: 12px;
+  }
+  #blueprints .bp-model :is(h3, .bp-dims, .bp-view) { grid-column: 1; }
+  #blueprints .bp-model label { grid-column: 2; grid-row: 1; min-width: 0; }
+  #blueprints .bp-model .bp-files { grid-column: 2; grid-row: 2; align-self: start; }
+  #blueprints .bp-files button { padding-inline: 3px; }
+  #blueprints .bp-model p { grid-column: 2; grid-row: 2; align-self: end; }
+  #blueprints [data-sample] { display: none; }
+  #blueprints .bp-swatches { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #blueprints .bp-swatches button { min-height: 42px; }
+}
+@media (min-width: 670px) and (max-height: 605px) {
+  #blueprints header h2 span { display: inline; }
+}
+@media (min-width: 540px) and (max-height: 360px) {
+  #blueprints .workshop { height: calc(100% - 12px); --item: 36px; }
+  #blueprints .bp-paint h3 { display: none; }
+  #blueprints .bp-swatches button { padding-block: 2px; }
+  #blueprints footer output { font-size: .87em; }
+}
+@media (max-width: 625px) and (max-height: 605px) {
+  #blueprints .bp-swatches button { font-size: .8em; }
+  #blueprints .bp-swatches .long { font-size: .83em; }
+  #blueprints .bp-model .bp-dims { font-size: .87em; }
+}
+#bp-stamp {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); pointer-events: auto;
+  padding: 10px 12px 12px; width: max-content; max-width: calc(100% - 12px); min-width: min(96%, 465px);
+}
+#bp-stamp header, #bp-stamp div { display: flex; align-items: center; gap: 6px; }
+#bp-stamp b { font-size: 1.12em; font-weight: 400; color: var(--gold); flex: 1; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; max-width: 290px; }
+#bp-stamp span { color: #a4efff; }
+#bp-stamp output { display: block; margin: 4px 0 9px; }
+#bp-stamp button { flex: 1; min-width: 44px; white-space: nowrap; }
+#bp-stamp [data-turn] { flex: 2; }
+#bp-stamp .gold { flex: 3; }
+#view.stamping { cursor: crosshair; }
+@media (max-width: 550px), (max-height: 500px) {
+  #bp-stamp { padding: 6px; bottom: 6px; }
+  #bp-stamp div { gap: 3px; }
+  #bp-stamp button, #bp-stamp .gold { padding: 3px; min-width: 36px; }
+  #bp-stamp output { margin-block: 4px 6px; }
+}

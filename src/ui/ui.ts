@@ -14,6 +14,8 @@ import type { IdeaId } from "../game/ideas.ts";
 import type { Want } from "../game/valley.ts";
 import { img } from "./icons.ts";
 import { fieldMap } from "./map.ts";
+import { blueprintEditor } from "./blueprints.ts";
+import { placeBlueprint } from "./stamp.ts";
 import { PERKS } from "../game/perks.ts";
 import { GOOD, WHAT } from "../game/extras.ts";
 import { waits } from "../game/tasks.ts";
@@ -46,7 +48,7 @@ const WORKS: { kind: SiteKind; name: string; icon: string; idea?: IdeaId; pop?: 
 const touchy = matchMedia("(pointer: coarse)").matches;
 const phrase = (s: string) => !touchy ? s : s.replace(LOOK_TEXT, "With CAMERA, drag one finger to pan. Drag two to turn and tilt. Pinch to zoom.").replace(TOOL.camera.tip, "one finger to pan · two to turn and tilt · pinch to zoom").replace("WASD moves. N opens the map. Home takes you back.", "Use HAND to pick things up. Tap MAP to find home.").replace("Hold the mouse button down on them, and turn the WHEEL (or press SPACE) to go up.", "Hold a finger on them, and press HOLD TO LIFT with another.").replace(/swing the mouse/g, "swing your finger").replace(/hold, lift with SPACE,/g, "hold, use HOLD TO LIFT,").replace(/ · SPACE and C: [a-z ]+/g, " · ▲ ▼: higher or lower").replace(/WHEEL or SPACE lifts · P stops the clock/g, "flick to throw").replace(/T turns the house round\./g, "").replace(/Hold the button/g, "Hold").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
 export interface Settings { sfx: number; music: number; quality: string; bubbles: boolean; fps: 30 | 60; }
-export interface UIHost { temporary: boolean; v: Valley; wishes: Wishes; hand: Hand; settings: Settings; speed: number; setSpeed(n: number): void; start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look?: number): void; hasSave: () => Promise<{ valley: boolean; sandbox: boolean; looks: number[] }>; quit(): void; applySettings(): void; }
+export interface UIHost { temporary: boolean; v: Valley; wishes: Wishes; hand: Hand; settings: Settings; speed: number; setSpeed(n: number): void; start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look?: number): void; hasSave: () => Promise<{ valley: boolean; sandbox: boolean; looks: number[] }>; quit(): void; changed(): void; applySettings(): void; }
 const el = (tag: string, cls = "", html = "", id = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; if (html) e.innerHTML = html; return e; };
 const set = (e: Element, h: string) => { if ((e as unknown as { _h?: string })._h !== h) { (e as unknown as { _h?: string })._h = h; e.innerHTML = h; } };
 const esc = (s: string) => s.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"));
@@ -103,11 +105,17 @@ export class UI {
     E.lift.onpointerdown = e => { e.preventDefault(); h.hand.keys.add("Space"); }; E.lift.onpointerup = E.lift.onpointercancel = E.lift.onpointerleave = () => h.hand.keys.delete("Space");
     addEventListener("keydown", e => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (this.editor) {
+        if (e.code === "Escape") this.closeEditor();
+        else if (e.code === "KeyT") h.hand.blueprint?.rotate();
+        return;
+      }
       if (this.sheet) {
         if (e.code === "Escape" || this.sheet.id === "map" && e.code === "KeyN") this.shut();
         return;
       }
       if (!this.playing) return;
+      if (e.code === "KeyJ") { this.blueprints(); return; }
       if (e.code === "KeyL") { this.pick("camera"); return; }
       if (e.code === "KeyN") { this.map(); return; }
       if (e.code === "Home") { e.preventDefault(); h.hand.home(); return; }
@@ -126,6 +134,54 @@ export class UI {
       t.scrollTo({ left: end ? 0 : t.scrollLeft + Math.max(48, view - 48), behavior: h.hand.reduced ? "instant" : "smooth" });
     };
     h.hand.onTool = () => this.tools(); h.hand.onSite = q => this.site(q === this.siteS ? null : q); E.undo.onclick = () => this.undo();
+  }
+  private editor: ReturnType<typeof blueprintEditor> | null = null;
+  private blueprintOpener: HTMLElement | null = null;
+  private blueprints() {
+    const h = this.h, hand = h.hand;
+    if (this.sheet || !this.playing || hand.occupied || h.wishes.lost || this.E.game.classList.contains("hush")) return;
+    // Only restore a focused control for keyboard navigation. Giving BUILD
+    // focus after a click or J would steal the next Space from the brush.
+    const opener = document.activeElement;
+    this.blueprintOpener = opener instanceof HTMLElement && opener !== document.body ? opener : null;
+    this.site(null); this.works(false); this.bag(false);
+    if (hand.placing) this.stopPlacing();
+    this.E.game.inert = this.E.over.inert = true;
+    const edit = () => {
+      this.endStamping();
+      this.open(this.editor!.sheet); this.editor!.focus();
+    };
+    this.editor = blueprintEditor({
+      plans: h.v.blueprints, unlocked: h.wishes.unlocked, temporary: h.temporary,
+      changed: () => h.changed(), close: () => this.closeEditor(),
+      place: plan => {
+        hand.cancel();
+        this.sheet!.remove(); this.sheet = null;
+        hand.target = null; hand.el.classList.add("stamping");
+        hand.blueprint = placeBlueprint(hand, plan, edit, () => this.closeEditor(), () => h.changed());
+        this.root.append(hand.blueprint.panel);
+        hand.blueprint.panel.querySelector("button")!.focus({ preventScroll: true });
+        play("tool");
+      },
+    });
+    edit();
+  }
+  private endStamping() {
+    const hand = this.h.hand;
+    hand.blueprint?.panel.remove(); hand.blueprint = null;
+    hand.el.classList.remove("stamping");
+  }
+  private closeEditor() {
+    this.endStamping();
+    this.h.hand.cancel();
+    this.editor?.dispose(); this.editor = null; this.sheet = null;
+    this.E.game.inert = this.E.over.inert = false;
+    this.tools();
+    if (this.blueprintOpener) {
+      const b = this.blueprintOpener.isConnected ? this.blueprintOpener : this.E.tools.querySelector<HTMLButtonElement>("[data-build]");
+      b?.focus({ preventScroll: true }); this.blueprintOpener = null;
+    }
+    play("click");
   }
   private mapOpener: HTMLElement | null = null;
   private map(opener = document.activeElement) {
@@ -191,7 +247,7 @@ export class UI {
   private undo() { if (this.h.hand.undo()) this.tools(); }
   /* ---- a building, and what can be done about it ---- */
   /* the world holds its breath while somebody is reading */
-  get reading() { return !!(this.bagE || this.workE || this.siteE && (this.siteE.classList.contains("village") || this.siteE.classList.contains("ahead"))); }
+  get reading() { return !!(this.editor || this.bagE || this.workE || this.siteE && (this.siteE.classList.contains("village") || this.siteE.classList.contains("ahead"))); }
   private siteE: HTMLElement | null = null; private siteS: Site | null = null;
   /* how a building is getting on, and if it is not, why not */
   private counted = new Map<number, { t: number; n: ReturnType<Valley["left"]> }>();
@@ -305,7 +361,8 @@ export class UI {
       dn.title = camera ? "Zoom out (−)" : "Smaller ( [ )";
     }
     size.classList.toggle("idle", !camera && !["paint", "dig", "skin", "pour"].includes(how));
-    (this.E.undo as HTMLButtonElement).disabled = this.E.undo.classList.toggle("off", !this.h.hand.undos || !["paint", "dig", "skin"].includes(how));
+    const canUndo = this.h.hand.undoStamp || (this.h.hand.undos > 0 && ["paint", "dig", "skin"].includes(how));
+    (this.E.undo as HTMLButtonElement).disabled = this.E.undo.classList.toggle("off", !canUndo);
     this.E.rest.classList.toggle("hide", T.scrollWidth <= T.clientWidth + this.E.rest.offsetWidth + 1);
     // Re-check the selection when a brush or undo button takes up space,
     // but let someone scrolling the strip look past the selected tool.
@@ -347,6 +404,10 @@ export class UI {
     this.workE?.remove(); this.workE = null; if (open) {
       this.bagE?.remove(); this.bagE = null; this.siteE?.remove(); this.siteE = this.siteS = null; this.E.tip.classList.add("hide"); this.newWork = false; this.h.hand.placing = null; const v = this.h.v, e = el("div", "box", "", "works"); this.workE = e;
       set(e, `<header><b>What shall they build?</b><span>they fetch what is missing by themselves · ${touchy ? "tap" : "click"} a building with the HAND to mend it first, or take it down</span></header><div class="list">${WORKS.map(q => { const ok = (!q.idea || v.ideas.has(q.idea)) && (!q.pop || v.folk.length >= q.pop || v.count(q.kind) > 0) || this.h.wishes.sandbox, one = (q.kind === "mill" || q.kind === "hall" || q.kind === "market" || q.kind === "tower" || q.kind === "duck" || q.kind === "baths" || q.kind === "light" || q.kind === "rocket") && v.count(q.kind) > 0, n = v.sites.filter(s => s.kind === q.kind && s.once).length; return ok && !one ? `<button class="work ${this.lack(q.kind).includes("lack") ? "poor" : ""}" data-k="${q.kind}">${img(q.icon)}<b>${q.name}${n ? ` <em>${n}</em>` : ""}</b><span>${q.text}</span><div class="cost">${this.price(q.kind)}</div>${this.lack(q.kind)}</button>` : `<div class="work no">${img(one ? q.icon : "lock")}<b>${one ? q.name : "?"}</b><span>${one ? `One is enough. <button class="btn" data-go="${q.kind}">Show me</button>` : q.pop && v.folk.length < q.pop ? `Not worth it for ${v.folk.length} people. Come back at ${q.pop}.` : "Nobody has had the idea: " + IDEAS.find(i => i.id === q.idea)!.hint + "."}</span></div>`; }).join("")}</div>`); { /* the next three things nobody has thought of. the rest can wait */ const no = [...e.querySelectorAll(".work.no")].filter(q => q.querySelector("b")!.textContent === "?"); no.slice(3).forEach(q => q.remove()); if (no.length > 3) e.querySelector(".list")!.insertAdjacentHTML("beforeend", `<div class="work no more"><b>and ${no.length - 3} more</b><span>one idea leads to another. The book (B) has all the hints.</span></div>`); }
+      const plansButton = el("button", "open-plans", `${img("blueprint")}Blueprints${touchy ? "" : "<kbd>J</kbd>"}`);
+      plansButton.setAttribute("aria-label", "Blueprints"); plansButton.setAttribute("aria-keyshortcuts", "J");
+      plansButton.onclick = () => this.blueprints();
+      e.querySelector("header")!.append(plansButton);
       this.E.dock.prepend(e); play("click");
       for (const b of e.querySelectorAll<HTMLElement>("[data-go]")) b.onclick = () => { const s = v.sites.find(q => q.kind === b.dataset.go); if (!s) return; this.works(false); this.h.hand.show(s.x + s.w / 2, s.y + 5, s.z + s.d / 2, 58, 0.65); this.site(s); };
       for (const b of e.querySelectorAll<HTMLElement>("[data-k]")) b.onclick = () => { this.h.hand.placing = { kind: b.dataset.k as SiteKind, look: this.h.hand.next, turn: 0 }; this.works(false); play("tool"); this.placeTip(); };
@@ -490,6 +551,7 @@ export class UI {
   private said_: number[][] = []; private solid: number[][] = []; private tagBox: number[] | null = null;
   private place(e: HTMLElement, x: number, y: number, z: number, W: number, H: number, ax = 0.5, ay = 1) { const p = this.p.set(x, y, z).project(this.cam), on = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.08; if (on) e.style.transform = `translate(${((p.x * 0.5 + 0.5) * W).toFixed(1)}px,${((-p.y * 0.5 + 0.5) * H).toFixed(1)}px) translate(${-ax * 100}%,${-ay * 100}%)`; e.style.display = on ? "" : "none"; return on; }
   frame(dt: number, al: number) {
+    if (this.editor) return;
     const v = this.h.v, O = this.E.over, W = this.root.clientWidth, H = this.root.clientHeight, hand = this.h.hand; this.t += dt;
     if (this.playing && this.E.northb.offsetWidth) this.E.northb.style.setProperty("--yaw", hand.yaw.toFixed(3) + "rad");
     if (this.playing && hand.placing && hand.spot) { const s = hand.spot; hand.target = [s.x + s.w / 2, s.y + 3, s.z + s.d / 2]; } else { const w = this.h.wishes.open.find(q => q.id === this.focus && !q.done), p = this.playing && w && !hand.held && w.id !== "giant" ? w.where?.() : null; hand.target = p ? [p[0], p[1] - (w!.folk !== undefined && w!.folk >= 0 && !["island", "goat"].includes(w!.id) ? 3.5 : 4), p[2]] : null; }
@@ -555,7 +617,7 @@ export class UI {
     this.open(e); e.dataset.keep = "1"; (c.querySelector("[data-x]") as HTMLElement).onclick = () => this.shut(); for (const b of c.querySelectorAll<HTMLElement>("[data-p]")) b.onclick = () => { const p = PERKS.find(q => q.id === b.dataset.p)!; if (w.take(p.id)) { this.shut(); play("win"); this.banner(p.name, p.text, "ok", 0, 3600); this.slowT = 0; } };
   }
   private slowT = 0;
-  tick(dt: number) { const H = this.h.hand; if (H.tapped) { const f = H.tapped; H.tapped = null; if (this.playing && !this.sheet) this.person(f); } if (H.telling) { this.said(H.telling, 5); H.telling = ""; } this.slowT -= dt; if (this.slowT < 0 && this.playing) { this.slowT = 0.2; this.slow(); this.cardsUp(); } }
+  tick(dt: number) { if (this.editor) return; const H = this.h.hand; if (H.tapped) { const f = H.tapped; H.tapped = null; if (this.playing && !this.sheet) this.person(f); } if (H.telling) { this.said(H.telling, 5); H.telling = ""; } this.slowT -= dt; if (this.slowT < 0 && this.playing) { this.slowT = 0.2; this.slow(); this.cardsUp(); } }
   show(on: boolean) { this.playing = on; this.E.game.classList.toggle("hide", !on); this.E.over.classList.toggle("hide", false); if (on) { this.reset(); this.slowT = 0; } else { this.tagF.classList.add("hide"); for (const e of this.marks.values()) e.remove(); this.marks.clear(); for (const e of this.extra.splice(0)) e.remove(); } }
 
   /* ---- sheets ---- */
@@ -615,8 +677,8 @@ export class UI {
   /* the few things nobody can do without, and the rest folded away */
   private keysHtml() {
     const row = (l: [string, string][]) => `<div class="keys">${l.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`, lead = `<p class="lead">Grant wishes and see off troubles. Stars unlock tools and bring people. Every trouble seen off well brings a golden feather, and four of those make a very large duck. Leave three troubles to run their course, and everybody packs up.</p>`;
-    if (touchy) return lead + row([["Camera", "drag one finger to pan, two to turn and tilt. Pinch to zoom"], ["Hand", "pick up and throw, or tap a person or building"], ["other tools", "use one finger. Slide two to pan, twist to turn and pinch to zoom"], ["MAP", "tap any spot to visit it, return to the village or tilt the view"], ["build", "tell them what to build, and where"]]) + `<details><summary>The rest</summary>${row([["hold to lift", "the button by your thumb, while you carry somebody"], ["▲ ▼", "with wood or stone: work higher up, or lower down. Under them: by hand, a floor, or four walls"], ["the bag", "all the other tools"], ["food, wood, stone", "tap one at the top, and most people go for that"], ["people", "tap the number at the top: who does what"], ["coming", "what is on its way, and what would help"], ["a building", "tap it with the hand: mend it first, or take it down"], ["a person", "tap them with the hand to give them a trade"], ["balloons", "tap one to cut the parcel down"], ["undo", "puts back what you just dug or built"]])}</details>`;
-    return lead + row([["Camera (L)", "drag anywhere to pan. Shift + drag to turn and tilt. Scroll with two fingers to zoom"], ["Hand (Esc)", "pick up and throw, or click a person or building"], ["left button", "use the selected tool"], ["right drag", "turn and tilt with any tool. Hold Shift to pan"], ["wheel, + and −", "zoom in or out. The wheel aims at the pointer"], ["N, Home", "open the map, or return to the village. The compass faces north"], ["SPACE, C", "higher, lower: what you carry, or the level you build at"], ["H", "tell them what to build, and where"], ["TAB", "go to the next wish or trouble"], ["V", "take the roofs off, and see who is at home"]]) + `<details><summary>The rest</summary>${row([["1 to 0, G", "the tools on the bar, and the bag with all the others"], ["food, wood, stone", "click one at the top left, and most people go for that"], ["people", "click the number at the top left: who does what"], ["coming", "at the right: what is on its way, and what would help"], ["click a building", "with the hand: mend it first, take it down"], ["click a person", "with the hand: give them a trade"], ["hard to catch?", "keep the hand over them: they stop and look up. Or pause with P, and pick them up in peace"], ["X", "with wood or stone: by hand, a floor, or four walls"], ["Z", "undo what you just dug or built"], ["WASD or arrows", "move. Hold Shift for faster travel"], ["Q E, R F", "turn, tilt"], ["[ ] or shift + wheel", "smaller or bigger brush"], ["double-click somebody", "follow them about"], ["balloons", "cut the parcel down with the HAND, before it drifts away"], ["P, B, M", "pause, the book, sound on and off"]])}</details>`;
+    if (touchy) return lead + row([["Camera", "drag one finger to pan, two to turn and tilt. Pinch to zoom"], ["Hand", "pick up and throw, or tap a person or building"], ["other tools", "use one finger. Slide two to pan, twist to turn and pinch to zoom"], ["MAP", "tap any spot to visit it, return to the village or tilt the view"], ["build", "tell them what to build, or open Blueprints to draw your own plans"]]) + `<details><summary>The rest</summary>${row([["hold to lift", "the button by your thumb, while you carry somebody"], ["▲ ▼", "with wood or stone: work higher up, or lower down. Under them: by hand, a floor, or four walls"], ["the bag", "all the other tools"], ["food, wood, stone", "tap one at the top, and most people go for that"], ["people", "tap the number at the top: who does what"], ["coming", "what is on its way, and what would help"], ["a building", "tap it with the hand: mend it first, or take it down"], ["a person", "tap them with the hand to give them a trade"], ["balloons", "tap one to cut the parcel down"], ["undo", "puts back what you just dug or built"]])}</details>`;
+    return lead + row([["Camera (L)", "drag anywhere to pan. Shift + drag to turn and tilt. Scroll with two fingers to zoom"], ["Hand (Esc)", "pick up and throw, or click a person or building"], ["left button", "use the selected tool"], ["right drag", "turn and tilt with any tool. Hold Shift to pan"], ["wheel, + and −", "zoom in or out. The wheel aims at the pointer"], ["N, Home", "open the map, or return to the village. The compass faces north"], ["SPACE, C", "higher, lower: what you carry, or the level you build at"], ["H", "tell them what to build, and where"], ["J", "Blueprints: draw, save and stamp a design"], ["TAB", "go to the next wish or trouble"], ["V", "take the roofs off, and see who is at home"]]) + `<details><summary>The rest</summary>${row([["1 to 0, G", "the tools on the bar, and the bag with all the others"], ["food, wood, stone", "click one at the top left, and most people go for that"], ["people", "click the number at the top left: who does what"], ["coming", "at the right: what is on its way, and what would help"], ["click a building", "with the hand: mend it first, take it down"], ["click a person", "with the hand: give them a trade"], ["hard to catch?", "keep the hand over them: they stop and look up. Or pause with P, and pick them up in peace"], ["X", "with wood or stone: by hand, a floor, or four walls"], ["Z", "undo what you just dug or built"], ["WASD or arrows", "move. Hold Shift for faster travel"], ["Q E, R F", "turn, tilt"], ["[ ] or shift + wheel", "smaller or bigger brush"], ["double-click somebody", "follow them about"], ["balloons", "cut the parcel down with the HAND, before it drifts away"], ["P, B, M", "pause, the book, sound on and off"]])}</details>`;
   }
   options() {
     const e = el("div", "sheet"), c = el("div", "card box"), s = this.h.settings; c.style.width = "min(620px, 100% - 24px)"; e.append(c);

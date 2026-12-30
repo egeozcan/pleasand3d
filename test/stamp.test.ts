@@ -1,0 +1,142 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MAX_INK, SIDE, blank, layer, shape } from "../src/game/blueprints.ts";
+import { preview, stamp, type Aim } from "../src/game/stamp.ts";
+import { Valley } from "../src/game/valley.ts";
+import { Wishes } from "../src/game/wishes.ts";
+import { M } from "../src/sim/mats.ts";
+import { mulberry } from "../src/sim/util.ts";
+import { CX, CZ, D, H, W, at } from "../src/sim/world.ts";
+
+const spot: Aim = { x: 32, y: 54, z: 32, turns: 0 };
+
+test("the same asymmetric, even-width plan previews and lands exactly after each turn", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Three high");
+  assert.equal(shape(p).w, 0);
+  layer(p, 9)[12 + 3 * SIDE] = M.PLANK;
+  layer(p, 9)[15 + 3 * SIDE] = M.SAND;
+  layer(p, 11)[12 + 5 * SIDE] = M.WATER;
+  const before = p.cells.slice(), stock = { ...v.stock };
+  const corners = [
+    [[-1, -1], [2, -1], [-1, 1]],
+    [[1, -1], [1, 2], [-1, -1]],
+    [[1, 1], [-2, 1], [1, -1]],
+    [[-1, 1], [-1, -2], [1, 1]],
+  ];
+  for (let turns = 0; turns <= 4; turns++) {
+    const aim = { ...spot, turns, x: spot.x + 8 * turns, y: spot.y + turns };
+    const expected = corners[turns % 4].map(([x, z], k) => ({
+      x: aim.x + x, y: aim.y + (k === 2 ? 2 : 0), z: aim.z + z, m: [M.PLANK, M.SAND, M.WATER][k],
+    }));
+    const shapeAt = shape(p, turns);
+    assert.deepEqual([shapeAt.w, shapeAt.d, shapeAt.h], turns & 1 ? [3, 4, 3] : [4, 3, 3]);
+    assert.deepEqual(preview(v, w, p, aim), { error: "", blocks: expected });
+    const result = stamp(v, w, p, aim);
+    assert.equal(result.error, "");
+    assert.deepEqual(result.undo, expected.flatMap(b => [at(b.x, b.y, b.z), M.EMPTY, b.m]));
+    for (const b of expected) assert.equal(v.w.get(b.x, b.y, b.z), b.m);
+    assert.equal(v.w.get(aim.x, aim.y + 1, aim.z), M.EMPTY);
+  }
+  assert.deepEqual(p.cells, before);
+  assert.deepEqual(v.stock, stock);
+  assert.equal(v.seenOf.painted, 5);
+  assert.ok(w.near(spot.x, spot.z, 3, 1, "water"));
+  assert.ok(w.near(spot.x, spot.z, 3, 1, "sand"));
+});
+
+test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
+  v.w.dirty.fill(0); v.w.wake.fill(0);
+  const reject = (aim: Aim | null, reason: RegExp) => {
+    const { error } = preview(v, w, p, aim);
+    assert.match(error, reason);
+    assert.deepEqual(stamp(v, w, p, aim), { error, undo: [] });
+  };
+  reject(spot, /Draw/);
+  p.cells[0] = M.PLANK;
+  reject(null, /Pick/);
+  reject({ ...spot, x: 2.5 }, /Pick/);
+  reject({ ...spot, turns: NaN }, /Pick/);
+  reject({ ...spot, y: 0 }, /in the way/);
+  // A raw flat index here would alias a different, perfectly valid column.
+  for (const x of [-1, W, W + 2]) reject({ ...spot, x }, /inside/);
+  for (const z of [-1, D, D + 2]) reject({ ...spot, z }, /inside/);
+  for (const y of [-1, H]) reject({ ...spot, y }, /inside/);
+  p.cells[1] = M.PLANK;
+  reject({ ...spot, x: W - 1 }, /inside/);
+  p.cells[1] = M.GLASS;
+  reject(spot, /locked/);
+  p.cells[1] = M.GOLD;
+  reject(spot, /Invalid/);
+  p.cells.fill(M.WATER, 0, MAX_INK + 1);
+  reject(spot, /Invalid/);
+  assert.deepEqual(v.w.m, before);
+  assert.ok(!v.w.dirty.some(Boolean) && !v.w.wake.some(Boolean));
+  assert.deepEqual(v.notes, notes);
+  assert.deepEqual(w.acts, []);
+  assert.deepEqual(v.stock, stock);
+  assert.equal(w.stars, 0);
+});
+
+test("a late obstruction, a building reservation or a body blocks ink but not holes", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Arch"), { x, y, z } = spot;
+  p.cells[0] = p.cells[2] = M.PLANK;
+  const first = at(x - 1, y, z), last = at(x + 1, y, z);
+  v.w.put(first, M.TUFT, 12);
+  v.w.set(x, y, z, M.BEDROCK);
+  const check = (reason: RegExp) => {
+    const result = stamp(v, w, p, spot);
+    assert.match(result.error, reason);
+    assert.equal(result.undo.length, 0);
+    assert.equal(v.w.m[first], M.TUFT);
+    assert.equal(v.w.a[first], 12);
+    assert.ok(!w.acts.length);
+  };
+  assert.equal(preview(v, w, p, spot).error, "");
+  for (const m of [M.WATER, M.PLANK, M.BEDROCK, M.STONE]) {
+    v.w.put(last, m); check(/in the way/);
+  }
+  v.w.put(last, M.FLOWER);
+  const site = { ...v.hearth(), x: x + 1, y: y - 1, z, w: 1, d: 1, done: false, cells: new Int32Array() };
+  v.sites.push(site);
+  check(/building/);
+  site.x = x; site.cells = Int32Array.of(last);
+  check(/building/);
+  site.cells = Int32Array.of(at(x, y, z));
+  for (const body of [v.folk[0], v.ducks[0], v.goat]) {
+    Object.assign(body, { x: x + 1.5, y: y - 0.25, z: z + 0.5 });
+    check(/Somebody/);
+    body.x = x + 0.5;
+  }
+  assert.deepEqual(stamp(v, w, p, spot), {
+    error: "", undo: [first, M.TUFT, M.PLANK, last, M.FLOWER, M.PLANK],
+  });
+  assert.equal(v.w.get(x, y, z), M.BEDROCK);
+  assert.equal(v.w.a[first], 0);
+  assert.equal(v.seenOf.painted, 2);
+});
+
+test("a stamp wakes resting chunks, invalidates the terrain cache and releases water and sand", t => {
+  t.mock.method(Math, "random", mulberry(13));
+  const v = new Valley(7), w = new Wishes(v), world = v.w;
+  const p = blank("Falling"), { x, y, z } = spot;
+  p.cells[0] = M.WATER; p.cells[2] = M.PLANK; p.cells[4] = M.SAND;
+  assert.ok(world.top(x, z) < y && world.ground(x, z) < y);
+  world.wake.fill(0); world.dirty.fill(0); world.solidDirty.fill(0);
+  assert.equal(stamp(v, w, p, spot).error, "");
+  const chunk = ((y >> 4) * CZ + (z >> 4)) * CX + (x >> 4);
+  for (const i of [chunk, chunk - 1, chunk - CX]) {
+    assert.ok(world.wake[i] && world.dirty[i] && world.solidDirty[i]);
+  }
+  assert.equal(world.top(x, z), y);
+  assert.equal(world.ground(x, z), y);
+  world.step();
+  for (const [offset, m] of [[-2, M.WATER], [2, M.SAND]]) {
+    assert.equal(world.get(x + offset, y, z), M.EMPTY);
+    assert.ok([1, 2, 3, 4].some(d => world.get(x + offset, y - d, z) === m));
+  }
+  assert.equal(world.get(x, y, z), M.PLANK);
+});
