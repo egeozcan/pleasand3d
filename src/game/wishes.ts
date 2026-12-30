@@ -618,11 +618,13 @@ export class Wishes {
       }
     }
     if (v.tick % 60 || this.sandbox && this.eyeT > 40) return;
-    const made = this.acts.filter(a => ["wood", "stone", "glass", "ice"].includes(a.k));
+    const made = this.acts.filter(a => v.tick - a.t < TPS * 90 && ["wood", "stone", "glass", "ice"].includes(a.k));
     if (!made.length) return;
-    const latest = Math.max(...made.map(a => a.t)), age = v.tick - latest;
-    if (age <= TPS * 5 || age >= TPS * 90) return;
-    const result = this.inspect(made.filter(a => a.t === latest));
+    const latest = Math.max(...made.map(a => a.t));
+    if (v.tick - latest <= TPS * 5) return;
+    // Check recent stamps once each, even if the player went on building.
+    // For ordinary brush work keep looking at the last stroke as before.
+    const result = this.inspect(made.filter(a => a.stamp || a.t === latest));
     if (!result || result.n < FOLLY_SIZE) return;
     const { blocks, ...s } = result;
     const by = (r: number) => (q: { x: number; z: number; w: number; d: number }) =>

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_INK, SIDE, blank, brushes, layer, shape } from "../src/game/blueprints.ts";
 import { preview, stamp, type Aim } from "../src/game/stamp.ts";
+import { follyAt } from "../src/game/extras.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
 import { pack, unpack } from "../src/save.ts";
@@ -120,6 +121,21 @@ test("the village names both halls stamped on one turn despite their detached wo
   assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0], "only the first hall earns a star");
 });
 
+test("a later post does not cancel earlier halls waiting for a name", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Hall");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  const place = (x: number) => assert.equal(stamp(v, w, p, { x, y: 42, z: 299, turns: 0 }).error, "");
+  place(40); place(60);
+  v.tick = 30;
+  p.cells.fill(M.EMPTY, 1); place(80);
+  for (v.tick = 60; v.tick <= 180; v.tick += 60) w.step();
+  assert.equal(v.follies.length, 0, "wait until construction pauses");
+  for (; v.tick <= 720; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => [f.x, f.n]), [[37, 49], [57, 49]]);
+  assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0]);
+});
+
 test("a nearby plank cannot hide a separate wooden tower from the village", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Tower");
@@ -138,6 +154,18 @@ test("the village can inspect two full-width mixed buildings in the same visit",
   for (const x of [40, 90]) assert.equal(stamp(v, w, p, { x, y: 48, z: 40, turns: 0 }).error, "");
   for (v.tick = 60; v.tick <= 420; v.tick += 60) w.step();
   assert.deepEqual(v.follies.map(f => f.x), [25, 75]);
+});
+
+test("the village sees a high turret at the far end of a broad platform", t => {
+  t.mock.method(Math, "random", mulberry(8191));
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Fort");
+  for (let y = 0; y < 6; y++) for (let z = 0; z < 25; z++)
+    layer(p, y).fill(M.PLANK, z * SIDE, z * SIDE + 25);
+  for (let y = 6; y < SIDE; y++) layer(p, y)[24 + 24 * SIDE] = M.PLANK;
+  assert.equal(stamp(v, w, p, { x: 246, y: 30, z: 264, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 300; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => [f.kind, f.n, f.h]), [["tower", 3776, 32]]);
 });
 
 test("a covered wooden floor keeps its name and earns just one star across inspections", t => {
@@ -201,6 +229,11 @@ test("stacked structures keep distinct names without awarding growth for each in
   assert.equal(w.stars, 2, "one star for the first hall and one for the tower");
   assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0, 1]);
   assert.deepEqual(v.follies.map(f => [f.kind, f.n]), [["hall", 49], ["hall", 72], ["tower", 108]]);
+  const label = (y: number) => follyAt(v, { x: 46, y, z: 299 })?.name;
+  assert.equal(label(34), v.follies[0].name);
+  assert.equal(label(39), v.follies[1].name);
+  assert.equal(label(55), v.follies[2].name);
+  assert.equal(label(43), undefined, "a gap has no building label");
 });
 
 test("a neighbouring roof cannot keep a demolished hall on the map", () => {
@@ -320,6 +353,26 @@ test("the goat's body and an outdoor sleeper extend beyond the walking column", 
     assert.match(stamp(v, w, p, aim).error, /Somebody/);
     assert.equal(v.w.get(40, y, z), M.EMPTY);
   }
+});
+
+test("a stamp stays clear of hooves and moving feet down at ground level", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("One block");
+  p.cells[0] = M.PLANK;
+  const pose = { x: 40.5, y: 48, z: 80.5, yaw: 0, roll: 0, mode: "ground", moved: false };
+  const check = (x: number, z: number) => {
+    const aim = { x, y: 48, z, turns: 0 };
+    assert.match(preview(v, w, p, aim).error, /Somebody/);
+    assert.match(stamp(v, w, p, aim).error, /Somebody/);
+    assert.equal(v.w.get(x, 48, z), M.EMPTY);
+  };
+  Object.assign(v.goat, pose);
+  check(40, 79); check(40, 81);
+  assert.equal(preview(v, w, p, { x: 40, y: 48, z: 82, turns: 0 }).error, "");
+  Object.assign(v.goat, { yaw: Math.PI / 2, moved: true, gait: Math.PI / 6 });
+  check(38, 80); check(42, 80);
+  Object.assign(v.folk[0], { ...pose, z: 40.5, kid: 0, anim: "run", moved: true, gait: Math.PI / 2 });
+  check(40, 39); check(40, 41);
 });
 
 test("ink must clear the giant duck as well as the ordinary flock", () => {

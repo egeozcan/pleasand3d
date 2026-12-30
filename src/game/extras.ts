@@ -5,6 +5,7 @@ import { at, W, D, YS, SX, xOf, yOf, zOf } from "../sim/world.ts";
 import { LIQUID, M } from "../sim/mats.ts";
 import { clamp, irnd, pick } from "../sim/util.ts";
 import { altered } from "./ahead.ts";
+import { MAX_INK } from "./blueprints.ts";
 
 /* a fire in the grass comes on in lanes, each with a mind of its own, and each can be put out */
 export interface Lane { x: number; z: number; a: number; t: number; out: number; hit: boolean; leap?: number; round?: number; }
@@ -112,6 +113,14 @@ export function stepShip(v: Valley) {
 /* ---- what it is that the hand has built ---- */
 export const MADE = new Set<number>([M.PLANK, M.BRICK, M.GLASS, M.ICE, M.LAMP]);
 export const FOLLY_LIMIT = 12, FOLLY_SIZE = 45;
+// Prefer the actual structure. Allow one block of leeway around it for
+// the water in a pool or a shallow covering of sand, including from above.
+export function follyAt(v: Valley, { x, y, z }: { x: number; y: number; z: number }) {
+  const covers = (q: Folly, margin: number) => y >= q.y && y < q.y + q.h + margin &&
+    x >= q.x - margin && x < q.x + q.w + margin && z >= q.z - margin && z < q.z + q.d + margin;
+  return v.follies.find(q => covers(q, 0)) ?? v.follies.find(q => covers(q, 1));
+}
+
 const neighbors = [1, -1, SX, -SX, YS, -YS];
 // Save a few real blocks along the flood fill. The first might melt, and
 // a layer of sand or water can hide all of them from a surface search.
@@ -170,7 +179,7 @@ export function stillStanding(v: Valley, q: Folly) {
 function measure(v: Valley, s0: number): Survey {
   const w = v.w;
   const seen = new Set<number>([s0]), l = [s0]; let x0 = 999, x1 = 0, y0 = 999, y1 = 0, z0 = 999, z1 = 0, wet = 0, roof = 0, bath = 0;
-  for (let k = 0; k < l.length && k < 2600; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of neighbors) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
+  for (let k = 0; k < l.length && k < MAX_INK; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of neighbors) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
   const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { blocks: seen, anchors: anchors(l), x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
 }
 export const CALLED: Record<Folly["kind"], string[]> = {
