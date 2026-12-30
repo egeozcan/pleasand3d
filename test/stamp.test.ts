@@ -4,6 +4,7 @@ import { MAX_INK, SIDE, blank, brushes, layer, shape } from "../src/game/bluepri
 import { preview, stamp, type Aim } from "../src/game/stamp.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
+import { pack, unpack } from "../src/save.ts";
 import { M } from "../src/sim/mats.ts";
 import { mulberry } from "../src/sim/util.ts";
 import { CX, CZ, D, H, W, at } from "../src/sim/world.ts";
@@ -139,6 +140,49 @@ test("the village can inspect two full-width mixed buildings in the same visit",
   assert.deepEqual(v.follies.map(f => f.x), [25, 75]);
 });
 
+test("a covered wooden floor keeps its name and earns just one star across inspections", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
+  const v = new Valley(7), w = new Wishes(v);
+  w.troubleT = 1e9;
+  const p = blank("Sandpit");
+  for (let x = 0; x < 9; x++) for (let z = 0; z < 9; z++) {
+    const i = x + z * SIDE;
+    if (!x || !z || x === 8 || z === 8) p.cells[i] = M.SAND;
+    else { p.cells[i] = M.PLANK; layer(p, 1)[i] = M.SAND; }
+  }
+  assert.equal(stamp(v, w, p, { x: 46, y: 25, z: 299, turns: 0 }).error, "");
+  for (let i = 0; i < 960; i++) {
+    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  }
+  assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1]);
+  assert.equal(v.follies.length, 1);
+  assert.equal(v.follies[0].n, 49);
+  const saved = unpack(structuredClone(pack(v, w, {})));
+  saved.v.tick = 1350; saved.w.step();
+  assert.equal(saved.v.follies[0]?.name, v.follies[0].name, "the covered floor survives a reload");
+  for (let x = 43; x <= 49; x++) for (let z = 296; z <= 302; z++) v.w.clear(at(x, 25, z));
+  v.tick = 1350; w.step();
+  assert.equal(v.follies.length, 0, "a demolished floor is still forgotten");
+});
+
+test("a melted first block does not hide the rest of a structure", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
+  const v = new Valley(7), w = new Wishes(v, true);
+  const p = blank("Canopy");
+  p.cells[0] = M.ICE; p.cells[1] = M.LAVA;
+  for (let x = 0; x < 7; x++) for (let z = 0; z < 7; z++) layer(p, 1)[x + z * SIDE] = M.BRICK;
+  assert.equal(stamp(v, w, p, { x: 46, y: 25, z: 299, turns: 0 }).error, "");
+  for (let i = 0; i < 240; i++) {
+    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  }
+  assert.notEqual(v.w.get(43, 25, 296), M.ICE);
+  assert.deepEqual(v.follies.map(f => f.n), [49]);
+});
+
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
@@ -211,6 +255,23 @@ test("a late obstruction, a building reservation or a body blocks ink but not ho
   assert.equal(v.w.get(x, y, z), M.BEDROCK);
   assert.equal(v.w.a[first], 0);
   assert.equal(v.seenOf.painted, 2);
+});
+
+test("the duck's bill and the goat's muzzle turn with them", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("One block");
+  p.cells[0] = M.PLANK;
+  for (const [animal, up, ahead] of [[v.ducks[0], 2, 1], [v.goat, 3, 2]] as const) {
+    Object.assign(animal, { x: 40.5, y: 48, z: 40.5, yaw: 0 });
+    const aim = { x: 40, y: 48 + up, z: 40 + ahead, turns: 0 };
+    assert.match(preview(v, w, p, aim).error, /Somebody/);
+    assert.match(stamp(v, w, p, aim).error, /Somebody/);
+    assert.equal(v.w.get(aim.x, aim.y, aim.z), M.EMPTY);
+    animal.yaw = Math.PI / 2;
+    assert.equal(preview(v, w, p, aim).error, "");
+    assert.match(preview(v, w, p, { ...aim, x: 40 + ahead, z: 40 }).error, /Somebody/);
+    animal.x = 100;
+  }
 });
 
 test("ink must clear the giant duck as well as the ordinary flock", () => {

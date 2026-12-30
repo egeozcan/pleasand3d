@@ -14,7 +14,7 @@ export interface Ball { x: number; y: number; z: number; ox: number; oy: number;
 /* on its way to the moon, with a few of them in it. what it is made of, one voxel at a time */
 export interface Ship { x: number; y: number; z: number; oy: number; vy: number; t: number; cells: [number, number, number, number][]; crew: Folk[]; trip: number; }
 /* something the hand has built, big enough for people to have opinions about */
-export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "pool" | "thing"; picnics: number; t: number; }
+export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "pool" | "thing"; picnics: number; t: number; anchors?: number[]; }
 
 export const DRY = new Set<number>([M.TURF, M.TUFT, M.FLOWER, M.STEM, M.WOOD, M.LEAF, M.PINE, M.BLOSSOM, M.PLANK, M.THATCH, M.DIRT, M.SOIL, M.CROP, M.WHEAT, M.PATH, M.REED, M.BERRY]);
 /* in the dunes there is dry scrub between the stones, and that goes up too. only sand that somebody has put there, or dug, is in the way */
@@ -111,34 +111,56 @@ export function stepShip(v: Valley) {
 
 /* ---- what it is that the hand has built ---- */
 export const MADE = new Set<number>([M.PLANK, M.BRICK, M.GLASS, M.ICE, M.LAMP]);
-export const FOLLY_LIMIT = 12;
+export const FOLLY_LIMIT = 12, FOLLY_SIZE = 45;
+const neighbors = [1, -1, SX, -SX, YS, -YS];
+// Save a few real blocks along the flood fill. The first might melt, and
+// a layer of sand or water can hide all of them from a surface search.
+const anchors = (part: number[]) => part.length <= 3 ? part : [part[0], part[part.length >> 1], part[part.length - 1]];
 
 // Consume only the newly stamped building blocks. The village will check
 // the actual structure (including earlier work) once the hand has moved on.
 export function surveyStarts(ink: Set<number>) {
-  const parts: { start: number; n: number }[] = [];
-  const steps = [1, -1, SX, -SX, YS, -YS];
+  const parts: number[][] = [];
   for (const start of ink) {
     ink.delete(start);
     const part = [start];
-    for (const i of part) for (const step of steps) if (ink.delete(i + step)) part.push(i + step);
-    parts.push({ start, n: part.length });
+    for (const i of part) for (const step of neighbors) if (ink.delete(i + step)) part.push(i + step);
+    parts.push(part);
   }
   // On a very scattered plan, look at the largest pieces first.
-  return parts.sort((a, b) => b.n - a.n).slice(0, FOLLY_LIMIT).map(p => p.start);
+  return parts.sort((a, b) => b.length - a.length).slice(0, FOLLY_LIMIT).map(anchors);
 }
 
 export function survey(v: Valley, x: number, z: number): Omit<Folly, "name" | "picnics" | "t"> | null {
   const w = v.w; let s0 = -1; for (let r = 0; r < 5 && s0 < 0; r++) for (let q = -r; q <= r && s0 < 0; q++) for (let p = -r; p <= r; p++) { const X = Math.round(x) + p, Z = Math.round(z) + q; if (!w.inside(X, 1, Z)) continue; const y = w.top(X, Z), i = at(X, y, Z); if (MADE.has(w.m[i]) && !v.owned(i)) { s0 = i; break; } }
-  return s0 < 0 ? null : surveyAt(v, s0);
+  return s0 < 0 ? null : measure(v, s0);
 }
 
-export function surveyAt(v: Valley, s0: number): Omit<Folly, "name" | "picnics" | "t"> | null {
+export function surveyAt(v: Valley, starts: number[], enough = FOLLY_SIZE) {
+  for (const i of starts) {
+    if (!MADE.has(v.w.m[i]) || v.owned(i)) continue;
+    const s = measure(v, i);
+    if (s.n >= enough) return s;
+  }
+  return null;
+}
+
+export function stillStanding(v: Valley, q: Folly) {
+  const enough = q.n * 0.35;
+  if (q.anchors && surveyAt(v, q.anchors, enough)) return true;
+  // Old saves have no anchors. Also look around if the building has changed.
+  const found = (x: number, z: number) => (survey(v, x, z)?.n ?? 0) >= enough;
+  if (found(q.x + q.w / 2, q.z + q.d / 2)) return true;
+  for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++)
+    if (found(q.x + q.w * a / 4, q.z + q.d * b / 4)) return true;
+  return false;
+}
+
+function measure(v: Valley, s0: number): Omit<Folly, "name" | "picnics" | "t"> {
   const w = v.w;
-  if (!MADE.has(w.m[s0]) || v.owned(s0)) return null;
   const seen = new Set<number>([s0]), l = [s0]; let x0 = 999, x1 = 0, y0 = 999, y1 = 0, z0 = 999, z1 = 0, wet = 0, roof = 0, bath = 0;
-  for (let k = 0; k < l.length && k < 2600; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of [1, -1, SX, -SX, YS, -YS]) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
-  const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
+  for (let k = 0; k < l.length && k < 2600; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of neighbors) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
+  const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { anchors: anchors(l), x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
 }
 export const CALLED: Record<Folly["kind"], string[]> = {
   tower: ["Lookout", "Finger", "Tall Thing", "Folly", "Beanpole"], bridge: ["Crossing", "Bridge", "Way Over", "Leap"], wall: ["Wall", "Great Fence", "Line", "Edge"], hall: ["Pavilion", "Roof", "Shelter", "Parlour"], pool: ["Bath", "Plunge", "Lido", "Splash"], thing: ["Folly", "Monument", "Whatsit", "Masterpiece", "Mistake"] };

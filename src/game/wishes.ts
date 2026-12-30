@@ -11,7 +11,7 @@ import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 import { LAKE_Y } from "../sim/gen.ts";
 import { PERKS, type PerkId } from "./perks.ts";
 import { waits } from "./tasks.ts";
-import { AWAY, burst, CALLED, FOLLY_LIMIT, grassy, launch, raiseSpooks, rollBall, startBlaze, stepBalls, stepBlaze, stepSpooks, survey, surveyAt, WHAT } from "./extras.ts";
+import { AWAY, burst, CALLED, FOLLY_LIMIT, FOLLY_SIZE, grassy, launch, raiseSpooks, rollBall, startBlaze, stepBalls, stepBlaze, stepSpooks, stillStanding, survey, surveyAt, WHAT } from "./extras.ts";
 import { across, COMING, helps, lampBy, round, type Help, type Line } from "./ahead.ts";
 import type { SiteKind } from "./plans.ts";
 import type { IdeaId } from "./ideas.ts";
@@ -83,7 +83,7 @@ export function exposedGold(m: Uint8Array, width: number, depth: number) {
 }
 
 interface ActionPoint { x: number; z: number }
-interface Stamp { alsoAt: ActionPoint[]; starts: number[] }
+interface Stamp { alsoAt: ActionPoint[]; starts: number[][] }
 interface Action extends ActionPoint { k: string; t: number; stamp?: Stamp }
 
 // A brush stroke has one location. A blueprint can use the same material
@@ -597,7 +597,13 @@ export class Wishes {
   private admire() {
     const v = this.v;
     /* what has been knocked down is no longer much of a view */
-    if (v.tick % 450 === 0 && v.follies.length) { const q = v.follies[Math.floor(v.tick / 450) % v.follies.length], s = survey(v, q.x + q.w / 2, q.z + q.d / 2) ?? survey(v, q.x, q.z) ?? survey(v, q.x + q.w, q.z + q.d); let n = s?.n ?? 0; for (let b = 0; b < 5 && n < q.n * 0.35; b++) for (let a = 0; a < 5; a++) n = Math.max(n, survey(v, q.x + (q.w * a) / 4, q.z + (q.d * b) / 4)?.n ?? 0); if (n < q.n * 0.35) { v.follies = v.follies.filter(o => o !== q); v.tell(`there is not much left of ${q.name}`, "bad"); } }
+    if (v.tick % 450 === 0 && v.follies.length) {
+      const q = v.follies[Math.floor(v.tick / 450) % v.follies.length];
+      if (!stillStanding(v, q)) {
+        v.follies = v.follies.filter(o => o !== q);
+        v.tell(`there is not much left of ${q.name}`, "bad");
+      }
+    }
     if (v.tick % 60 || this.sandbox && this.eyeT > 40) return;
     const made = this.acts.filter(a => ["wood", "stone", "glass", "ice"].includes(a.k));
     if (!made.length) return;
@@ -606,19 +612,28 @@ export class Wishes {
     // Several materials and whole copies can be laid on the same paused turn.
     // Visit each connected piece in turn. Ordinary brushes use the usual
     // search around the cursor, a stamp knows exactly where its blocks were.
-    const points = made.filter(a => a.t === latest).flatMap<number | Action>(a => a.stamp?.starts ?? [a]);
+    const points = made.filter(a => a.t === latest).flatMap<number[] | Action>(a => a.stamp?.starts ?? [a]);
     let s = null;
     for (let i = 0; i < Math.min(points.length, 16); i++) {
       const p = points[this.surveyStart++ % points.length];
-      s = typeof p === "number" ? surveyAt(v, p) : survey(v, p.x, p.z);
-      if (s && s.n >= 45) break;
+      s = Array.isArray(p) ? surveyAt(v, p) : survey(v, p.x, p.z);
+      if (s && s.n >= FOLLY_SIZE) break;
     }
-    if (!s || s.n < 45) return;
+    if (!s || s.n < FOLLY_SIZE) return;
     const by = (r: number) => (q: { x: number; z: number; w: number; d: number }) => s.x < q.x + q.w + r && s.x + s.w > q.x - r && s.z < q.z + q.d + r && s.z + s.d > q.z - r, old = v.follies.find(by(3));
     /* another length of the same fence, a gap further on, is still the same fence */
-    if (!old && s.kind === "wall") { const q = v.follies.filter(q => q.kind === "wall").find(by(14)); if (q) { const x = Math.min(q.x, s.x), z = Math.min(q.z, s.z); q.w = Math.max(q.x + q.w, s.x + s.w) - x; q.d = Math.max(q.z + q.d, s.z + s.d) - z; q.x = x; q.z = z; q.n = Math.max(q.n, s.n); q.h = Math.max(q.h, s.h); return; } }
-    if (old && old.kind === "wall" && s.kind === "wall") { const x = Math.min(old.x, s.x), z = Math.min(old.z, s.z); old.w = Math.max(old.x + old.w, s.x + s.w) - x; old.d = Math.max(old.z + old.d, s.z + s.d) - z; old.x = x; old.z = z; old.n = Math.max(old.n, s.n); old.h = Math.max(old.h, s.h); return; }
-    if (old) { if (s.n > old.n * 1.4 && s.kind !== old.kind) { v.tell(`${old.name} is getting bigger. It is ${WHAT[s.kind]} now`, "good"); if (!v.follies.some(q => q.kind === s.kind)) this.star(1, s.x, s.y + s.h, s.z); old.kind = s.kind; } Object.assign(old, { x: s.x, y: s.y, z: s.z, w: s.w, d: s.d, h: s.h, n: s.n }); return; }
+    const wall = s.kind === "wall" && (!old || old.kind === "wall")
+      ? old ?? v.follies.find(q => q.kind === "wall" && by(14)(q)) : null;
+    if (wall) {
+      const x = Math.min(wall.x, s.x), z = Math.min(wall.z, s.z);
+      wall.w = Math.max(wall.x + wall.w, s.x + s.w) - x;
+      wall.d = Math.max(wall.z + wall.d, s.z + s.d) - z;
+      wall.x = x; wall.z = z; wall.h = Math.max(wall.h, s.h);
+      if (s.n >= wall.n) { wall.n = s.n; wall.anchors = s.anchors; }
+      return;
+    }
+    // A changed structure keeps its name.
+    if (old) { if (s.n > old.n * 1.4 && s.kind !== old.kind) { v.tell(`${old.name} is getting bigger. It is ${WHAT[s.kind]} now`, "good"); if (!v.follies.some(q => q.kind === s.kind)) this.star(1, s.x, s.y + s.h, s.z); old.kind = s.kind; } Object.assign(old, { x: s.x, y: s.y, z: s.z, w: s.w, d: s.d, h: s.h, n: s.n, anchors: s.anchors }); return; }
     if (v.follies.length >= FOLLY_LIMIT) return; const f = v.folk.filter(q => !v.follies.some(o => o.name.startsWith(q.name[0] + q.name.slice(1).toLowerCase()))); const who = (f.length ? pick(f) : pick(v.folk))?.name ?? "NOBODY", name = `${who[0] + who.slice(1).toLowerCase()}'s ${pick(CALLED[s.kind])}`, first = !v.follies.some(q => q.kind === s.kind);
     v.follies.push({ ...s, name, picnics: 0, t: v.tick }); this.eyeT++; this.bag.push({ k: "folly", s: name, n: first ? 1 : 0 }); if (first) this.star(1, s.x + s.w / 2, s.y + s.h + 3, s.z + s.d / 2); this.tale(`they have named something: ${name}`, "good"); v.note("folly", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.n, undefined, s.kind); for (const q of v.folk) q.joy = Math.min(100, q.joy + 10);
   }

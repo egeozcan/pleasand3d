@@ -1,5 +1,6 @@
 import { brushFor, shape, validCells, type Block, type Blueprint } from "./blueprints.ts";
 import { MADE, surveyStarts } from "./extras.ts";
+import type { Body } from "./body.ts";
 import { M } from "../sim/mats.ts";
 import { at } from "../sim/world.ts";
 import type { Giant, Valley } from "./valley.ts";
@@ -7,6 +8,33 @@ import type { ToolId, Wishes } from "./wishes.ts";
 
 export interface Aim { x: number; y: number; z: number; turns: number }
 export interface Preview { blocks: Block[]; error: string }
+
+// Ducks and the goat carry their heads out in front of their walking
+// column. Rotate these extra volumes once per aim, including in flight.
+function actorVolumes(v: Valley) {
+  const bodies: Pick<Body, "x" | "y" | "z" | "tall">[] = [...v.folk, v.goat];
+  const head = (b: Body, ahead: number, height: number, half: number, pivot: number) => {
+    const c = Math.cos(b.roll), s = Math.sin(b.roll);
+    const forward = ahead * c + (height - pivot) * s;
+    bodies.push({
+      x: b.x + Math.sin(b.yaw) * forward, z: b.z + Math.cos(b.yaw) * forward,
+      y: b.y + pivot + (height - pivot) * c - ahead * s - half, tall: half * 2,
+    });
+  };
+  head(v.goat, v.goat.chew ? 2.2 : 1.8, v.goat.chew ? 2.3 : 3, 1.25, 1.5);
+  for (const d of v.ducks) {
+    if (d.dead) continue;
+    bodies.push(d);
+    if (d.goose) {
+      const lunging = d.quack <= 130 && !d.goose.scared;
+      head(d, lunging ? 3.3 : 1.8, lunging ? 3.4 : 4.2, 1.1, 1.3);
+    } else {
+      const k = d.kid ? 0.55 : 1;
+      head(d, 1.05 * k, 2 * k, 0.68 * k, 0.9 * k);
+    }
+  }
+  return bodies;
+}
 
 // The giant has no ordinary Body. Allow room for the torso and the head
 // in the direction it faces, including the bill when it bends to eat.
@@ -26,7 +54,7 @@ function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) 
   // A builder may have to dig or fill outside the nominal box too.
   const reserved = new Set<number>();
   for (const site of v.sites) for (const i of site.cells) reserved.add(i);
-  const bodies = [...v.folk, ...v.ducks, v.goat];
+  const bodies = actorVolumes(v);
   for (const { x, y, z, m } of blocks) {
     if (!unlocked.has(brushFor.get(m)!)) return "That plan uses a locked material.";
     if (!v.w.inside(x, y, z)) return "Move the whole plan inside the valley.";
@@ -59,7 +87,7 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
   const undo: number[] = [];
   if (error) return { error, undo };
   const building = new Set<number>();
-  const groups = new Map<number, { spots: Block[]; count: number; starts: number[] }>();
+  const groups = new Map<number, { spots: Block[]; count: number; starts: number[][] }>();
   for (const b of blocks) {
     const i = at(b.x, b.y, b.z);
     undo.push(i, v.w.m[i], b.m);
@@ -75,8 +103,8 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
     if (!group.spots.some(p => Math.hypot(p.x - b.x, p.z - b.z) <= 8)) group.spots.push(b);
   }
   // Nearby buildings can be separate, and one building can use several
-  // materials. Keep one exact starting block per connected piece.
-  for (const i of surveyStarts(building)) groups.get(v.w.m[i])!.starts.push(i);
+  // materials. Schedule one inspection per connected piece.
+  for (const part of surveyStarts(building)) groups.get(v.w.m[part[0]])!.starts.push(part);
   for (const [m, { spots, count, starts }] of groups) {
     const [{ x, y, z }, ...rest] = spots;
     wishes.act(brushFor.get(m)!, x, z, { alsoAt: rest.map(({ x, z }) => ({ x, z })), starts });
