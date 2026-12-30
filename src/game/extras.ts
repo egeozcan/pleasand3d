@@ -131,7 +131,9 @@ export function surveyStarts(ink: Set<number>) {
   return parts.sort((a, b) => b.length - a.length).slice(0, FOLLY_LIMIT).map(anchors);
 }
 
-export function survey(v: Valley, x: number, z: number): Omit<Folly, "name" | "picnics" | "t"> | null {
+// The full set is transient. Only the small sample of anchors goes in a save.
+type Survey = Omit<Folly, "name" | "picnics" | "t"> & { blocks: Set<number> };
+export function survey(v: Valley, x: number, z: number): Survey | null {
   const w = v.w; let s0 = -1; for (let r = 0; r < 5 && s0 < 0; r++) for (let q = -r; q <= r && s0 < 0; q++) for (let p = -r; p <= r; p++) { const X = Math.round(x) + p, Z = Math.round(z) + q; if (!w.inside(X, 1, Z)) continue; const y = w.top(X, Z), i = at(X, y, Z); if (MADE.has(w.m[i]) && !v.owned(i)) { s0 = i; break; } }
   return s0 < 0 ? null : measure(v, s0);
 }
@@ -149,18 +151,27 @@ export function stillStanding(v: Valley, q: Folly) {
   const enough = q.n * 0.35;
   if (q.anchors && surveyAt(v, q.anchors, enough)) return true;
   // Old saves have no anchors. Also look around if the building has changed.
-  const found = (x: number, z: number) => (survey(v, x, z)?.n ?? 0) >= enough;
+  const found = (x: number, z: number) => {
+    const s = survey(v, x, z);
+    if (!s || s.n < enough) return false;
+    // The surface search can reach a neighbour, even on a different floor.
+    for (const i of s.blocks) {
+      const x = xOf(i), y = yOf(i), z = zOf(i);
+      if (x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h && z >= q.z && z < q.z + q.d) return true;
+    }
+    return false;
+  };
   if (found(q.x + q.w / 2, q.z + q.d / 2)) return true;
   for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++)
     if (found(q.x + q.w * a / 4, q.z + q.d * b / 4)) return true;
   return false;
 }
 
-function measure(v: Valley, s0: number): Omit<Folly, "name" | "picnics" | "t"> {
+function measure(v: Valley, s0: number): Survey {
   const w = v.w;
   const seen = new Set<number>([s0]), l = [s0]; let x0 = 999, x1 = 0, y0 = 999, y1 = 0, z0 = 999, z1 = 0, wet = 0, roof = 0, bath = 0;
   for (let k = 0; k < l.length && k < 2600; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of neighbors) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
-  const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { anchors: anchors(l), x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
+  const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { blocks: seen, anchors: anchors(l), x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
 }
 export const CALLED: Record<Folly["kind"], string[]> = {
   tower: ["Lookout", "Finger", "Tall Thing", "Folly", "Beanpole"], bridge: ["Crossing", "Bridge", "Way Over", "Leap"], wall: ["Wall", "Great Fence", "Line", "Edge"], hall: ["Pavilion", "Roof", "Shelter", "Parlour"], pool: ["Bath", "Plunge", "Lido", "Splash"], thing: ["Folly", "Monument", "Whatsit", "Masterpiece", "Mistake"] };

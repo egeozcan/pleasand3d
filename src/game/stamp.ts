@@ -9,31 +9,49 @@ import type { ToolId, Wishes } from "./wishes.ts";
 export interface Aim { x: number; y: number; z: number; turns: number }
 export interface Preview { blocks: Block[]; error: string }
 
-// Ducks and the goat carry their heads out in front of their walking
-// column. Rotate these extra volumes once per aim, including in flight.
-function actorVolumes(v: Valley) {
-  const bodies: Pick<Body, "x" | "y" | "z" | "tall">[] = [...v.folk, v.goat];
-  const head = (b: Body, ahead: number, height: number, half: number, pivot: number) => {
-    const c = Math.cos(b.roll), s = Math.sin(b.roll);
-    const forward = ahead * c + (height - pivot) * s;
-    bodies.push({
-      x: b.x + Math.sin(b.yaw) * forward, z: b.z + Math.cos(b.yaw) * forward,
-      y: b.y + pivot + (height - pivot) * c - ahead * s - half, tall: half * 2,
-    });
+// The walking column alone misses outstretched bills, the goat's back
+// and people asleep on the grass. Mark the main body parts once per aim.
+// Dimensions are in valley blocks, independent of the camera's zoom.
+function actorCells(v: Valley) {
+  const cells = new Set<number>();
+  const box = (x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
+    for (let Y = Math.floor(y - ry); Y < y + ry; Y++)
+      for (let Z = Math.floor(z - rz); Z < z + rz; Z++)
+        for (let X = Math.floor(x - rx); X < x + rx; X++)
+          if (v.w.inside(X, Y, Z)) cells.add(at(X, Y, Z));
   };
-  head(v.goat, v.goat.chew ? 2.2 : 1.8, v.goat.chew ? 2.3 : 3, 1.25, 1.5);
+  const pose = (b: Body, pivot: number, roll = b.roll, lift = 0) => {
+    box(b.x, b.y + b.tall / 2, b.z, 0.45, b.tall / 2, 0.45);
+    const c = Math.cos(roll), s = Math.sin(roll), dx = Math.sin(b.yaw), dz = Math.cos(b.yaw);
+    // Rotate each part's centre and half extents into the valley.
+    return (up: number, ahead: number, rx: number, ry: number, rz: number) => {
+      const forward = ahead * c + (up - pivot) * s, depth = rz * Math.abs(c) + ry * Math.abs(s);
+      const y = b.y + lift + pivot + (up - pivot) * c - ahead * s;
+      box(b.x + dx * forward, y, b.z + dz * forward, rx * Math.abs(dz) + depth * Math.abs(dx),
+        ry * Math.abs(c) + rz * Math.abs(s), rx * Math.abs(dx) + depth * Math.abs(dz));
+    };
+  };
+  for (const f of v.folk) {
+    const lying = f.anim === "sleep" && f.mode === "ground", k = f.kid ? 0.62 : 1;
+    const part = pose(f, (lying ? 0.6 : 2.4) * k, lying && Math.abs(f.roll) < 0.1 ? 1.45 : f.roll,
+      lying ? 0.35 : f.anim === "sit" ? -0.75 : f.anim === "swim" ? -0.5 : 0);
+    part(2.1 * k, 0, 1.2 * k, 0.85 * k, 0.6 * k);
+    part(3.7 * k, 0, 0.85 * k, k, 0.85 * k);
+  }
+  const goat = pose(v.goat, 1.5);
+  goat(1.85, 0, 0.7, 0.63, 1.3);
+  goat(v.goat.chew ? 2.3 : 3, v.goat.chew ? 2.2 : 1.75, 0.55, 1.2, 0.75);
   for (const d of v.ducks) {
     if (d.dead) continue;
-    bodies.push(d);
+    const k = d.goose ? 1.45 : d.kid ? 0.55 : 1, part = pose(d, 0.9 * k);
+    const wings = d.flap || d.mode !== "ground" || d.goose?.gone;
+    part(k, -0.12 * k, (wings ? d.goose ? 2.8 : 1.8 : 1.1) * k, 0.55 * k, 1.2 * k);
     if (d.goose) {
       const lunging = d.quack <= 130 && !d.goose.scared;
-      head(d, lunging ? 3.3 : 1.8, lunging ? 3.4 : 4.2, 1.1, 1.3);
-    } else {
-      const k = d.kid ? 0.55 : 1;
-      head(d, 1.05 * k, 2 * k, 0.68 * k, 0.9 * k);
-    }
+      part(lunging ? 3.2 : 3.7, lunging ? 3 : 1.9, 0.6, 1.55, 1.2);
+    } else part(2 * k, 1.05 * k, 0.5 * k, 0.68 * k, 0.7 * k);
   }
-  return bodies;
+  return cells;
 }
 
 // The giant has no ordinary Body. Allow room for the torso and the head
@@ -54,7 +72,7 @@ function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) 
   // A builder may have to dig or fill outside the nominal box too.
   const reserved = new Set<number>();
   for (const site of v.sites) for (const i of site.cells) reserved.add(i);
-  const bodies = actorVolumes(v);
+  const bodies = actorCells(v);
   for (const { x, y, z, m } of blocks) {
     if (!unlocked.has(brushFor.get(m)!)) return "That plan uses a locked material.";
     if (!v.w.inside(x, y, z)) return "Move the whole plan inside the valley.";
@@ -63,8 +81,7 @@ function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) 
       return "That spot belongs to a building.";
     const old = v.w.get(x, y, z);
     if (old !== M.EMPTY && old !== M.TUFT && old !== M.FLOWER) return "Something’s in the way. Try going up.";
-    if (bodies.some(f => Math.abs(f.x - x - 0.5) < 0.95 && Math.abs(f.z - z - 0.5) < 0.95 &&
-      y + 1 > f.y && y < f.y + f.tall)) return "Somebody’s in the way.";
+    if (bodies.has(at(x, y, z))) return "Somebody’s in the way.";
     if (v.giant && inGiant(v.giant, x, y, z)) return "The giant duck is in the way.";
   }
   return "";

@@ -183,6 +183,38 @@ test("a melted first block does not hide the rest of a structure", t => {
   assert.deepEqual(v.follies.map(f => f.n), [49]);
 });
 
+test("stacked structures keep distinct names without awarding growth for each inspection", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
+  const v = new Valley(7), w = new Wishes(v);
+  w.troubleT = w.cool = 1e9; // Isolate building rewards from timed tutorial wishes.
+  for (const [width, depth, height, y] of [[7, 7, 1, 34], [9, 8, 1, 39], [3, 3, 12, 44]]) {
+    const p = blank("Skyline");
+    for (let h = 0; h < height; h++) for (let z = 0; z < depth; z++)
+      layer(p, h).fill(M.PLANK, z * SIDE, z * SIDE + width);
+    assert.equal(stamp(v, w, p, { x: 46, y, z: 299, turns: 0 }).error, "");
+  }
+  for (let i = 0; i < 2760; i++) {
+    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  }
+  assert.equal(w.stars, 2, "one star for the first hall and one for the tower");
+  assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0, 1]);
+  assert.deepEqual(v.follies.map(f => [f.kind, f.n]), [["hall", 49], ["hall", 72], ["tower", 108]]);
+});
+
+test("a neighbouring roof cannot keep a demolished hall on the map", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Twin halls");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  const halls = [40, 50].map(x => stamp(v, w, p, { x, y: 42, z: 299, turns: 0 }));
+  for (v.tick = 60; v.tick <= 480; v.tick += 60) w.step();
+  assert.equal(v.follies.length, 2);
+  for (let i = 0; i < halls[1].undo.length; i += 3) v.w.clear(halls[1].undo[i]);
+  for (v.tick = 510; v.tick <= 1440; v.tick += 30) w.step();
+  assert.deepEqual(v.follies.map(f => f.x), [37]);
+});
+
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
@@ -221,8 +253,9 @@ test("bad aims, bounds, materials and locks never write even a partial stamp", (
 test("a late obstruction, a building reservation or a body blocks ink but not holes", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Arch"), { x, y, z } = spot;
-  p.cells[0] = p.cells[2] = M.PLANK;
-  const first = at(x - 1, y, z), last = at(x + 1, y, z);
+  // The opening leaves room for the whole animal, even turned sideways.
+  p.cells[0] = p.cells[8] = M.PLANK;
+  const first = at(x - 4, y, z), last = at(x + 4, y, z);
   v.w.put(first, M.TUFT, 12);
   v.w.set(x, y, z, M.BEDROCK);
   const check = (reason: RegExp) => {
@@ -238,14 +271,14 @@ test("a late obstruction, a building reservation or a body blocks ink but not ho
     v.w.put(last, m); check(/in the way/);
   }
   v.w.put(last, M.FLOWER);
-  const site = { ...v.hearth(), x: x + 1, y: y - 1, z, w: 1, d: 1, done: false, cells: new Int32Array() };
+  const site = { ...v.hearth(), x: x + 4, y: y - 1, z, w: 1, d: 1, done: false, cells: new Int32Array() };
   v.sites.push(site);
   check(/building/);
   site.x = x; site.cells = Int32Array.of(last);
   check(/building/);
   site.cells = Int32Array.of(at(x, y, z));
   for (const body of [v.folk[0], v.ducks[0], v.goat]) {
-    Object.assign(body, { x: x + 1.5, y: y - 0.25, z: z + 0.5 });
+    Object.assign(body, { x: x + 4.5, y: y - 0.25, z: z + 0.5 });
     check(/Somebody/);
     body.x = x + 0.5;
   }
@@ -271,6 +304,21 @@ test("the duck's bill and the goat's muzzle turn with them", () => {
     assert.equal(preview(v, w, p, aim).error, "");
     assert.match(preview(v, w, p, { ...aim, x: 40 + ahead, z: 40 }).error, /Somebody/);
     animal.x = 100;
+  }
+});
+
+test("the goat's body and an outdoor sleeper extend beyond the walking column", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("One block");
+  p.cells[0] = M.PLANK;
+  const pose = { x: 40.5, y: 48, z: 40.5, yaw: 0, roll: 0 };
+  Object.assign(v.goat, pose);
+  Object.assign(v.folk[0], { ...pose, kid: 0, anim: "sleep", mode: "ground" });
+  for (const [y, z] of [[49, 39], [48, 43]]) {
+    const aim = { x: 40, y, z, turns: 0 };
+    assert.match(preview(v, w, p, aim).error, /Somebody/);
+    assert.match(stamp(v, w, p, aim).error, /Somebody/);
+    assert.equal(v.w.get(40, y, z), M.EMPTY);
   }
 });
 

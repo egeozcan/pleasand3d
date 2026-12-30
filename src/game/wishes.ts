@@ -593,7 +593,20 @@ export class Wishes {
   }
   /* what the hand has put up lately: if it is big enough, and nobody is still at it, it gets a name */
   private eyeT = 0; private sizes = new Map<string, number>();
-  private surveyStart = 0;
+  private inspect(made: Action[]) {
+    // A stamp has a finite list of pieces. Inspect each once after the
+    // building pause, allowing a few small or vanished pieces per visit.
+    let remaining = 16;
+    for (const { stamp } of made) {
+      while (stamp?.starts.length) {
+        if (!remaining--) return null;
+        const s = surveyAt(this.v, stamp.starts.shift()!);
+        if (s) return s;
+      }
+    }
+    const brush = made.find(a => !a.stamp);
+    return brush ? survey(this.v, brush.x, brush.z) : null;
+  }
   private admire() {
     const v = this.v;
     /* what has been knocked down is no longer much of a view */
@@ -609,18 +622,15 @@ export class Wishes {
     if (!made.length) return;
     const latest = Math.max(...made.map(a => a.t)), age = v.tick - latest;
     if (age <= TPS * 5 || age >= TPS * 90) return;
-    // Several materials and whole copies can be laid on the same paused turn.
-    // Visit each connected piece in turn. Ordinary brushes use the usual
-    // search around the cursor, a stamp knows exactly where its blocks were.
-    const points = made.filter(a => a.t === latest).flatMap<number[] | Action>(a => a.stamp?.starts ?? [a]);
-    let s = null;
-    for (let i = 0; i < Math.min(points.length, 16); i++) {
-      const p = points[this.surveyStart++ % points.length];
-      s = Array.isArray(p) ? surveyAt(v, p) : survey(v, p.x, p.z);
-      if (s && s.n >= FOLLY_SIZE) break;
-    }
-    if (!s || s.n < FOLLY_SIZE) return;
-    const by = (r: number) => (q: { x: number; z: number; w: number; d: number }) => s.x < q.x + q.w + r && s.x + s.w > q.x - r && s.z < q.z + q.d + r && s.z + s.d > q.z - r, old = v.follies.find(by(3));
+    const result = this.inspect(made.filter(a => a.t === latest));
+    if (!result || result.n < FOLLY_SIZE) return;
+    const { blocks, ...s } = result;
+    const by = (r: number) => (q: { x: number; z: number; w: number; d: number }) =>
+      s.x < q.x + q.w + r && s.x + s.w > q.x - r && s.z < q.z + q.d + r && s.z + s.d > q.z - r;
+    // A hall and a tower can stand over the same plot. A shared block
+    // identifies an extension. Only older structures lack these anchors.
+    const old = v.follies.find(q => q.anchors?.some(i => blocks.has(i))) ??
+      v.follies.find(q => !q.anchors && by(3)(q) && s.y < q.y + q.h && s.y + s.h > q.y);
     /* another length of the same fence, a gap further on, is still the same fence */
     const wall = s.kind === "wall" && (!old || old.kind === "wall")
       ? old ?? v.follies.find(q => q.kind === "wall" && by(14)(q)) : null;
