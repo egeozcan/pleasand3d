@@ -191,6 +191,31 @@ test("water moving below a cutaway keeps the true column height and exposes its 
   assert.equal(vox.clear[0].n, 5);
 });
 
+test("transparent rows survive cutaways and wake on a pour or a bulk terrain change", () => {
+  const w = new World(), vox = new Voxels({}), water = at(2, 14, 7);
+  vox.mesh(w, 0);
+  w.solidDirty[0] = 0;
+  assert.equal(w.clearRows[14] & (1 << 7), 0);
+  w.put(water, M.WATER);
+  vox.mesh(w, 0);
+  assert.equal(vox.clear[0].n, 6);
+  vox.cut = new Set([water]);
+  vox.withoutLids(w, () => vox.mesh(w, 0));
+  assert.equal(vox.clear[0].n, 0);
+  vox.cut = null;
+  vox.mesh(w, 0);
+  assert.equal(vox.clear[0].n, 6);
+  w.clear(water);
+  vox.mesh(w, 0);
+  assert.equal(vox.clear[0].n, 0);
+  w.m[water] = M.GLASS;
+  w.resetTerrainCache();
+  vox.mesh(w, 0);
+  w.solidDirty[0] = 0;
+  vox.mesh(w, 0);
+  assert.equal(vox.clear[0].n, 6);
+});
+
 test("a water update also picks up changes to corner shade and overhead cover", () => {
   const w = new World(), vox = new Voxels({});
   const engine = Object.assign(Object.create(Engine.prototype), { vox, light: { scan() {} } });

@@ -436,25 +436,29 @@ export class Voxels {
        faces. Only the transparent surface changes as the water moves. */
     const clearOnly = !w.solidDirty[c], heights = this.rowHeights;
     const surfaces = clearOnly ? CLEAR : SURFACES;
-    heights.fill(0);
+    heights.fill(clearOnly ? C : 0);
     let ns = 0, nc = 0;
-    for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
+    if (!clearOnly) for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
       const x = cx * C + lx, z = cz * C + lz;
       let y = w.top(x, z);
       /* Skip rows of air above everything, including transparent surfaces. */
       heights[lz] = Math.max(heights[lz], y - y0 + 1);
-      if (clearOnly) continue;
       let i = at(x, y, z);
       while (y >= y0 && !OPQ[m[i]] && m[i] !== M.ICE) { y--; i -= YS; }
       tops[lz * C + lx] = y;
     }
     for (let ly = 0; ly < C; ly++) for (let lz = 0; lz < C; lz++) {
-      if (ly >= heights[lz]) continue;
+      const row = c * C + ly, bit = 1 << lz;
+      if (ly >= heights[lz]) { w.clearRows[row] &= ~bit; continue; }
+      if (clearOnly && !(w.clearRows[row] & bit)) continue;
+      let anyClear = false;
       let i = at(cx * C, y0 + ly, cz * C + lz);
       for (let lx = 0; lx < C; lx++, i++) {
         const k = m[i], kind = surfaces[k];
         if (!kind) continue;
         if (kind === 1) {
+          // A buried block can gain a face when its neighbour moves.
+          anyClear = true;
           if (m[i + YS] === k && m[i - YS] === k && m[i + 1] === k && m[i - 1] === k && m[i + SX] === k && m[i - SX] === k) continue;
           const liq = LIQUID[k];
           for (let f = 0; f < 6; f++) {
@@ -493,6 +497,8 @@ export class Voxels {
           bs[ns] = pos; bs[ns + 1] = lz | (f << 4); bs[ns + 2] = k; bs[ns + 3] = s[i]; bs[ns + 4] = ao; bs[ns + 5] = 0; bs[ns + 6] = sky; bs[ns + 7] = 200; ns += 8;
         }
       }
+      // A cutaway can temporarily hide glass or water along with the roof.
+      if (!anyClear && !this.cut) w.clearRows[row] &= ~bit;
     }
     if (!clearOnly) this.solid[c].fill(bs, ns, this.quad);
     this.clear[c].fill(bc, nc, this.quad);

@@ -64,6 +64,9 @@ export class World {
   /* One bit for each row in a 16 by 16 slice. A row containing only
      air and inert materials stays asleep until something changes in it. */
   private rows = new Uint16Array(NCH * C).fill(0xffff);
+  /* The same row layout, independent of sleep. A bit stays set until
+     meshing confirms that the row contains no transparent blocks. */
+  clearRows = new Uint16Array(NCH * C).fill(0xffff);
   /* The weather and villagers ask about the same columns over and over.
      -2 means unknown, -1 means the column was empty. */
   private floors = new Int8Array(YS).fill(-2);
@@ -108,7 +111,10 @@ export class World {
   inside(x: number, y: number, z: number) { return x >= 0 && y >= 0 && z >= 0 && x < W && y < H && z < D; }
 
   /* After a bulk copy of terrain that bypasses put and swap. */
-  resetTerrainCache() { this.floors.fill(-2); this.tops.fill(-2); this.rows.fill(0xffff); this.solidDirty.fill(1); }
+  resetTerrainCache() {
+    this.floors.fill(-2); this.tops.fill(-2);
+    this.rows.fill(0xffff); this.clearRows.fill(0xffff); this.solidDirty.fill(1);
+  }
   private markChunk(c: number, clearOnly: boolean) {
     /* Once a solid has changed, later ripples mustn't hide that change. */
     if (!clearOnly) this.solidDirty[c] = 1;
@@ -121,7 +127,9 @@ export class World {
     const cx = x >> 4, cy = y >> 4, cz = z >> 4, c = (cy * CZ + cz) * CX + cx;
     this.markChunk(c, clearOnly);
     const lx = x & 15, ly = y & 15, lz = z & 15;
-    this.rows[c * C + ly] |= 1 << lz;
+    const row = c * C + ly, bit = 1 << lz;
+    this.rows[row] |= bit;
+    this.clearRows[row] |= bit;
     const dx = lx === 0 && cx > 0 ? -1 : lx === 15 && cx < CX - 1 ? 1 : 0;
     const dz = lz === 0 && cz > 0 ? -CX : lz === 15 && cz < CZ - 1 ? CX : 0;
     const dy = ly === 0 && cy > 0 ? -CX * CZ : ly === 15 && cy < CY - 1 ? CX * CZ : 0;
