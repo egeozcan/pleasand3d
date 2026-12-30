@@ -507,9 +507,10 @@ test("a late obstruction, a building reservation or a body blocks ink but not ho
     check(/Somebody/);
     body.x = x + 0.5;
   }
-  assert.deepEqual(stamp(v, w, p, spot), {
-    error: "", undo: [first, M.TUFT, M.PLANK, last, M.FLOWER, M.PLANK],
-  });
+  const result = stamp(v, w, p, spot);
+  assert.equal(result.error, "");
+  assert.deepEqual(result.undo, [first, M.TUFT, M.PLANK, last, M.FLOWER, M.PLANK]);
+  assert.equal(typeof result.cancel, "function");
   assert.equal(v.w.get(x, y, z), M.BEDROCK);
   assert.equal(v.w.a[first], 0);
   assert.equal(v.seenOf.painted, 2);
