@@ -43,7 +43,11 @@ Open **Map** to see all 320 × 320 tiles, including your own handiwork. North is
 | TAB, B, P, M | next wish, the book, pause, sound |
 | touchscreen | in Camera, drag one finger to pan or two to turn and tilt. With other tools, use one finger for the tool and slide two to pan. Twist to turn and pinch to zoom with any tool |
 
-The valley saves itself in the browser. Older 144 × 144 valleys open in the middle of the larger landscape, with your buildings, villagers and edits in place. The game needs WebGL 2. The picture adjusts itself to the machine. Use `?q=low`, `?q=medium` or `?q=high` to fix the quality.
+The valley saves itself in the browser. Older 144 × 144 valleys open in the middle of the larger landscape, with your buildings, villagers and edits in place.
+
+The game needs WebGL 2. It starts at **30 fps** with **Picture** set to **auto**. This keeps the valley at about 1.5 million pixels or fewer, even on a large display. The menus and text stay sharp. The village still gets 30 turns a second at normal speed.
+
+In **Options**, choose **low** to save more power, **high** for extra detail, or **60 fps** for smoother motion. You can also fix picture quality with `?q=low`, `?q=medium` or `?q=high`. Press **P** to pause. You can still look around and use tools, and the game stops drawing once the view settles. Switching tabs stops the clock as well.
 
 ## Building it
 

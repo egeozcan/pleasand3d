@@ -59,7 +59,7 @@ void main(){
   float calm = a0.z==${M.SAND}. ? .72 : a0.z==${M.TURF}. ? .62 : a0.z==${M.DIRT}. ? .6 : a0.z==${M.SNOW}. ? .8 : a0.z==${M.RUBBLE}. ? .72 : a0.z==${M.ASH}. ? .8 : 0.;
   /* and from far away nobody sees a single stone: the further off, the more everything keeps to its own colour */
   if (a0.z!=${M.FLOWER}.) calm = max(calm, smoothstep(45.,140.,distance(cell,uEye))*.88);
-  if (calm>0.) { vec3 av = vec3(0.); for (int k=0;k<4;k++) av += texelFetch(uPal, ivec2(k, int(a0.z)), 0).rgb*.25; pal.rgb = mix(pal.rgb, av, calm); }
+  if (calm>0.) pal.rgb = mix(pal.rgb, texelFetch(uPal, ivec2(5, int(a0.z)), 0).rgb, calm);
   vCol = pal.rgb*(1.+(fract(sh*.137)-.5)*.14*(1.-calm));
   vGlow = texelFetch(uPal, ivec2(4, int(a0.z)), 0).rgb;
   /* the big slow patches in the colour of the ground, the bands in the rock, and how soon snow settles here */
@@ -341,10 +341,15 @@ export class Voxels {
   constructor(shared: Uniforms) {
     this.quad.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
     this.quad.setIndex([0, 1, 2, 2, 1, 3]);
-    /* the palette: four shades of each thing, then its glow. in linear light */
+    /* The palette: four shades, the glow, then the average shade used at a distance. */
     const pal = new Float32Array(8 * NMAT * 4), c = new THREE.Color(); this.paint = () => {
     for (let m = 0; m < NMAT; m++) {
-      for (let k = 0; k < 4; k++) { c.set(DEF[m].cols[k % DEF[m].cols.length]); pal.set([c.r, c.g, c.b, 1], (m * 8 + k) * 4); }
+      const avg = (m * 8 + 5) * 4;
+      pal.fill(0, avg, avg + 3);
+      for (let k = 0; k < 4; k++) {
+        c.set(DEF[m].cols[k % DEF[m].cols.length]); pal.set([c.r, c.g, c.b, 1], (m * 8 + k) * 4);
+        pal[avg] += c.r / 4; pal[avg + 1] += c.g / 4; pal[avg + 2] += c.b / 4;
+      }
       const g = DEF[m].glow; if (g) pal.set([g[0], g[1], g[2], 1], (m * 8 + 4) * 4);
     } }; this.paint();
     const tex = new THREE.DataTexture(pal, 8, NMAT, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true; { const p = this.paint; this.paint = () => { p(); tex.needsUpdate = true; }; }
@@ -354,6 +359,7 @@ export class Voxels {
     });
     this.matSolid = mk(VERT, FRAG);
     this.matDepth = mk("#define DEPTH\n" + VERT, FRAG_DEPTH);
+    this.matDepth.colorWrite = false;
     this.matClear = mk(VERT_CLEAR, FRAG_CLEAR);
     for (let k = 0; k < NCH; k++) {
       const o = new THREE.Vector3((k % CX) * C, ((k / (CX * CZ)) | 0) * C, (((k / CX) | 0) % CZ) * C);
@@ -372,10 +378,17 @@ export class Voxels {
       const v = this.frustum.intersectsBox(this.box);
       a.mesh.visible = v && a.n > 0; b.mesh.visible = v && b.n > 0;
     }
+    return this.frustum;
   }
   /* near chunks last, so water nearer the eye is drawn over water further off */
   order(eye: THREE.Vector3) {
-    for (let k = 0; k < NCH; k++) if (this.clear[k].n) { const o = this.origins[k]; this.clear[k].mesh.renderOrder = -Math.hypot(o.x + 8 - eye.x, o.y + 8 - eye.y, o.z + 8 - eye.z); }
+    let any = false;
+    for (let k = 0; k < NCH; k++) if (this.clear[k].mesh.visible) {
+      const o = this.origins[k];
+      this.clear[k].mesh.renderOrder = -((o.x + 8 - eye.x) ** 2 + (o.y + 8 - eye.y) ** 2 + (o.z + 8 - eye.z) ** 2);
+      any = true;
+    }
+    return any;
   }
 
   /* with the lid off: what is not to be drawn just now, though it is all still there */
@@ -397,9 +410,14 @@ export class Voxels {
   mesh(w: World, c: number) {
     const m = w.m, s = w.s, bs = this.bufS, bc = this.bufC;
     const cx = c % CX, cz = ((c / CX) | 0) % CZ, cy = (c / (CX * CZ)) | 0, y0 = cy * C, tops = this.tops;
+    /* Water and air are both open to the light and to adjacent solid
+       faces. Only the transparent surface changes as the water moves. */
+    const clearOnly = !w.solidDirty[c];
     let ns = 0, nc = 0;
-    for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
-      let y = H - 1, i = at(cx * C + lx, y, cz * C + lz);
+    if (!clearOnly) for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {
+      const x = cx * C + lx, z = cz * C + lz;
+      /* Never populate the world's height cache with a roof masked out. */
+      let y = this.cut ? H - 1 : w.top(x, z), i = at(x, y, z);
       while (y >= y0 && !OPQ[m[i]] && m[i] !== M.ICE) { y--; i -= YS; }
       tops[lz * C + lx] = y;
     }
@@ -407,8 +425,8 @@ export class Voxels {
       let i = at(cx * C, y0 + ly, cz * C + lz);
       for (let lx = 0; lx < C; lx++, i++) {
         const k = m[i];
-        if (k === 0) continue;
-        const pos = lx | (ly << 4), sky = y0 + ly >= tops[lz * C + lx] ? 255 : 0;
+        if (k === 0 || clearOnly && !CLEAR[k]) continue;
+        const pos = lx | (ly << 4), sky = !clearOnly && y0 + ly >= tops[lz * C + lx] ? 255 : 0;
         if (KINDS[k] === KIND.FIRE || THIN[k]) {
           const shape = KINDS[k] === KIND.FIRE ? 2 : 1;
           for (let f = 0; f < 6; f++) {
@@ -425,7 +443,7 @@ export class Voxels {
             if (liq && f !== 2 && (LIQUID[q] && CLEAR[q])) continue;
             let ao = 0;
             if (liq && f === 2) for (let e = 0; e < 4; e++) { const n = m[i + [1, -1, SX, -SX][e]]; if (OPQ[n] || n === M.ICE) ao |= 1 << e; }
-            bc[nc] = pos; bc[nc + 1] = lz | (f << 4); bc[nc + 2] = k; bc[nc + 3] = s[i]; bc[nc + 4] = ao; bc[nc + 5] = 0; bc[nc + 6] = sky; bc[nc + 7] = 0; nc += 8;
+            bc[nc] = pos; bc[nc + 1] = lz | (f << 4); bc[nc + 2] = k; bc[nc + 3] = s[i]; bc[nc + 4] = ao; bc[nc + 5] = 0; bc[nc + 6] = 0; bc[nc + 7] = 0; nc += 8;
           }
           continue;
         }
@@ -444,7 +462,8 @@ export class Voxels {
         }
       }
     }
-    this.solid[c].fill(bs, ns, this.quad); this.clear[c].fill(bc, nc, this.quad);
+    if (!clearOnly) this.solid[c].fill(bs, ns, this.quad);
+    this.clear[c].fill(bc, nc, this.quad);
   }
   faces() { let n = 0; for (const c of this.solid) n += c.n; for (const c of this.clear) n += c.n; return n; }
 }

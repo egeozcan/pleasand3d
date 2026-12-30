@@ -14,8 +14,12 @@ export function wake() {
     } catch { AC = null; }
   }
   if (AC && AC.state === "suspended") AC.resume().catch(() => {});
+  return !!AC;
 }
-export function level() { if (!AC) return; SFX.gain.value = vol.sfx * 0.6; MUS.gain.value = vol.music * 0.34; }
+export function level() {
+  if (!AC) return;
+  SFX.gain.value = vol.sfx * 0.6; MUS.gain.value = vol.music * 0.34;
+}
 export const sleepAudio = () => { AC?.suspend().catch(() => {}); };
 const live = () => AC !== null && AC.state === "running";
 /* everything the next noise plays goes through here */
@@ -95,8 +99,10 @@ function note(m: number, t: number, d: number, v: number, kind: "bell" | "pad" |
 export function ambience(o: { night: number; winter: number; rain: number; fire: number; water: number; high: number; danger: boolean }) {
   if (!live()) return; const c = AC!, t = c.currentTime;
   wind.gain.setTargetAtTime(0.012 + o.high * 0.05 + o.winter * 0.03, t, 0.6); rain.gain.setTargetAtTime(o.rain * 0.05, t, 0.6); fire.gain.setTargetAtTime(Math.min(0.09, o.fire * 0.09), t, 0.4); water.gain.setTargetAtTime(o.water * 0.05, t, 0.6);
-  pan = R(-0.8, 0.8); gain = 1; OUT = out();
-  if (vol.sfx > 0 && Math.random() < 0.02) { if (o.night > 0.5 && o.winter < 0.5) { for (let k = 0; k < 4; k++) tone(4300, 0.03, "sine", 0.008, null, k * 0.06); } else if (o.night < 0.3 && o.winter < 0.4 && !o.rain) { const f = R(2200, 3600); for (let k = 0, m = 1 + ((Math.random() * 4) | 0); k < m; k++) tone(f * R(0.9, 1.15), 0.08, "sine", 0.012, f * R(0.8, 1.3), k * 0.11); } }
+  if (vol.sfx > 0 && Math.random() < 0.02) {
+    pan = R(-0.8, 0.8); gain = 1; OUT = out();
+    if (o.night > 0.5 && o.winter < 0.5) { for (let k = 0; k < 4; k++) tone(4300, 0.03, "sine", 0.008, null, k * 0.06); } else if (o.night < 0.3 && o.winter < 0.4 && !o.rain) { const f = R(2200, 3600); for (let k = 0, m = 1 + ((Math.random() * 4) | 0); k < m; k++) tone(f * R(0.9, 1.15), 0.08, "sine", 0.012, f * R(0.8, 1.3), k * 0.11); }
+  }
   if (vol.music <= 0) { when = 0; return; }
   if (when < t) { when = t + 0.1; }
   while (when < t + 0.4) {

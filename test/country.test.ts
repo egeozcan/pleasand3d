@@ -4,7 +4,7 @@ import { Valley } from "../src/game/valley.ts";
 import { think } from "../src/game/tasks.ts";
 import { country } from "../src/sim/country.ts";
 import { LAKE_Y, sort } from "../src/sim/gen.ts";
-import { M } from "../src/sim/mats.ts";
+import { FLOOR, M } from "../src/sim/mats.ts";
 import { mulberry } from "../src/sim/util.ts";
 import { CORE, W, H, D, WEST, NORTH, inCore, at, xOf, yOf, zOf } from "../src/sim/world.ts";
 
@@ -26,6 +26,12 @@ for (const seed of [7, 30]) for (let look = 0; look < 4; look++) {
     assert.ok(!inCore(x, z));
     for (const [X, Z] of [l.village, l.peak, l.mesa, l.island, l.lake]) assert.ok(inCore(X, Z));
     assert.deepEqual(l.village, seed === 7 ? [183, 172] : [139, 175]);
+    // Mirroring the terrain must also move any previously measured heights.
+    for (let Z = 0; Z < D; Z += 13) for (let X = 0; X < W; X += 13) {
+      let y = H - 1;
+      while (y >= 0 && !FLOOR[w.get(X, y, Z)]) y--;
+      assert.equal(w.ground(X, Z), y);
+    }
     assert.ok(v.localTrees >= 30 && w.trees.length > v.localTrees);
     assert.ok(w.trees.filter(t => !inCore(t.x, t.z)).every(t => t.cells.every(i => !inCore(xOf(i), zOf(i)))));
     for (const [X, Z] of [[1, 1], [1, D - 2], [W - 2, 1], [W - 2, D - 2]]) {

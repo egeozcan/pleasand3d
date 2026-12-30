@@ -146,6 +146,7 @@ export function generate(w: World, seed: number, look = 0): Land {
     if (h > (hot ? 99 : moor ? 36 : 45) + noise2(u / 4, v / 4, s + 71) * 4) { w.set(x, h, z, M.SNOW); if (h > 49) w.set(x, h + 1, z, M.SNOW); }
     for (let y = h + 1; y <= LAKE_Y; y++) w.set(x, y, z, M.WATER, 60);
   }
+  w.resetTerrainCache();
   /* the spring, and the lip that keeps the lake at its level */
   const [sx, sz] = creek[0], sy = w.ground(sx, sz);
   land.spring = [sx, sy + 1, sz];
@@ -292,6 +293,7 @@ export function generate(w: World, seed: number, look = 0): Land {
 function mirror(w: World, land: Land) {
   const swap = (p: number[]) => { p[0] = W - 1 - p[0]; };
   for (const A of [w.m, w.a, w.s]) for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) { const i = at(0, y, z); A.subarray(i, i + W).reverse(); }
+  w.resetTerrainCache();
   for (const t of w.trees) { t.x = W - 1 - t.x; t.cells = t.cells.map(i => { const x = xOf(i); return i - x + (W - 1 - x); }); }
   for (const p of [land.village, land.lake, land.island, land.mesa, land.peak, land.spring, land.cave, land.dunes, land.landmark]) swap(p);
 }

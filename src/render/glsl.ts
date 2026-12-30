@@ -7,7 +7,7 @@ precision highp sampler3D;
 uniform float uTime, uNight, uSnow, uAutumn, uWet, uFlash, uFlashOn;
 uniform vec3 uSun, uSunCol, uSkyTop, uSkyMid, uSkyLow, uMist, uFlashPos;
 uniform sampler3D uLight;
-uniform sampler2D uShadow;
+uniform highp sampler2DShadow uShadow;
 uniform mat4 uShadowMat;
 uniform float uShadowOn;
 uniform vec3 uFocus;
@@ -24,12 +24,12 @@ float shadowAt(vec3 p, vec3 n){
   vec4 s = uShadowMat * vec4(p + n*.22, 1.);
   vec3 c = s.xyz*.5+.5;
   if (c.x<0.||c.y<0.||c.x>1.||c.y>1.||c.z>1.) return 1.;
-  vec2 px = 1./vec2(textureSize(uShadow,0));
-  if (uShadowOn < .9) { vec2 q = c.xy/px-.5, f = fract(q), b = (floor(q)+.5)*px; float z = c.z-.0005;
-    return mix(mix(step(z,texture(uShadow,b).r), step(z,texture(uShadow,b+vec2(px.x,0.)).r), f.x), mix(step(z,texture(uShadow,b+vec2(0.,px.y)).r), step(z,texture(uShadow,b+px).r), f.x), f.y); }
-  float a = 0.;
-  for (int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) a += step(c.z-.0004, texture(uShadow, c.xy+vec2(x,y)*px*1.25).r);
-  return a/9.;
+  /* The depth sampler compares before filtering, including on low. */
+  if (uShadowOn < .9) return texture(uShadow,vec3(c.xy,c.z-.0005));
+  vec2 d = .75/vec2(textureSize(uShadow,0));
+  c.z -= .0004;
+  return .25*(texture(uShadow,c+vec3(d,0.))+texture(uShadow,c-vec3(d,0.))+
+              texture(uShadow,c+vec3(d.x,-d.y,0.))+texture(uShadow,c+vec3(-d.x,d.y,0.)));
 }
 /* rgb: what glows nearby. a: how much sky is overhead */
 vec4 glowAt(vec3 p, vec3 n){

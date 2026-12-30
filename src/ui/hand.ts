@@ -56,6 +56,16 @@ export class Hand {
   get cameraActive() { return this.tool === "camera" && !this.placing; }
   get navigating() { return this.panning || this.turning || !!this.pinch; }
   get occupied() { return this.down || this.carrying || this.ptr.size > 0 || !!this.orbit; }
+  /* Even with the village paused, finish a glide, zoom or cutaway before
+     leaving the last picture on the screen. */
+  get moving() {
+    for (const key of this.keys) if (/^(Key[WASDQERF]|Arrow\w+|Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(key)) return true;
+    return this.occupied || !!this.pivot || !!this.flight && this.flight.t > 0 ||
+      !!this.sight && this.sight[3] > 3.35 ||
+      this.f.distanceToSquared(this.tf) > 0.0001 || Math.abs(this.dist - this.tdist) > 0.01 ||
+      Math.abs(this.yaw - this.tyaw) > 0.0001 || Math.abs(this.pitch - this.tpitch) > 0.0001 ||
+      this.back > 0.01 || this.near > 0 && this.near < 1 || this.peek.w > 0 && this.peek.w < 1;
+  }
   get reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
   private pivot: (Pin & { groundX: number; groundZ: number; time: number }) | null = null;
   private clearance = 0; private zoomLift: number | null = null;
@@ -910,12 +920,14 @@ export class Hand {
     for (let i = 0; i < 4; i++) { const X = -1.14 + i * 0.76, L = [0.8, 1.0, 0.92, 0.7][i], a = 0.12 + g * 0.75 + Math.sin(t * 2.4 + i) * 0.05 * (1 - g), sp = (i - 1.5) * 0.09 * (1 - g); q(X, 1.65 - L / 2, 0, 0.68, L, 0.8, skin, -a, 1.65, 0, sp, X); const y1 = 1.65 - Math.cos(a) * L, z1 = Math.sin(a) * L; q(X + Math.sin(sp) * L, y1 - 0.3, z1 * -1, 0.64, 0.66, 0.74, dark, a * 0.9, y1, -z1, sp, X); }
     q(1.8 - g * 0.2, 2.25, 0.35, 0.8, 1.5, 0.85, skin, 0.35 * g, 2.9, 0.2, 0.55 - g * 0.6, 1.4); q(2.05 - g * 0.75, 1.25, 0.55 + g * 0.2, 0.72, 0.75, 0.75, dark, 0.2, 1.6, 0.4, 0.35 - g * 0.5, 1.9);
   }
+  private nextAhead = 0;
   draw(b: Boxes, bits: Boxes, t: number, al: number) {
     for (let k = 0; k < this.scoop.length; k++) { const c = rgb(DEF[this.scoop[k]].cols[k % DEF[this.scoop[k]].cols.length]), r = Math.cbrt(this.scoop.length) * 0.62, a = k * 2.4, y = 1 - (2 * (k + 0.5)) / this.scoop.length, q = Math.sqrt(1 - y * y) * r * Math.cbrt((k % 7 + 1) / 7); bits.box(this.scoopAt.x + Math.cos(a) * q, this.scoopAt.y + y * r, this.scoopAt.z + Math.sin(a) * q, 0.9, 0.9, 0.9, c[0], c[1], c[2]); }
     if (!this.on) return;
     if (this.held && "goose" in this.held.b && (this.held.b as Duck).goose?.gone) this.held = null;
     this.guess(); if (this.arc) { const A = this.arc; A.p.forEach((q, k) => { const s = 0.62 - k / (A.p.length + 1) * 0.25; bits.box(q[0], q[1], q[2], s, s, s, 1, 0.92, 0.5, 2 + 0.5 * Math.sin(t * 14 - k)); }); this.ring(b, A.x, A.y + 0.1, A.z, 2.6, t * 3, [1.7, 1.2, 0.2]); this.ring(b, A.x, A.y + 0.1, A.z, 1.3, -t * 3, [1.7, 0.4, 0.15]); }
-    if (this.v.tick % 20 === 0) { const c = this.cam, e = c.position, d = V().set(rnd(-0.3, 0.5), 0.66, 0.5).unproject(c).sub(e).normalize().multiplyScalar(Math.max(46, this.dist * 0.72)).add(e); this.v.ahead = [d.x, Math.max(d.y, 30), d.z]; }
+    /* A render can span several ticks at fast-forward speed. */
+    if (!this.v.ahead || this.v.tick >= this.nextAhead) { this.nextAhead = this.v.tick + 20; const c = this.cam, e = c.position, d = V().set(rnd(-0.3, 0.5), 0.66, 0.5).unproject(c).sub(e).normalize().multiplyScalar(Math.max(46, this.dist * 0.72)).add(e); this.v.ahead = [d.x, Math.max(d.y, 30), d.z]; }
     /* a target, painted on the grass */
     for (const q of this.wishes.open) if (q.ring && !q.done) { const [x, z, r] = q.ring(), R = Math.ceil(r), up = 1 + Math.sin(t * 3) * 0.12; for (let c = -R; c <= R; c++) for (let a = -R; a <= R; a++) { const d = Math.hypot(a, c); if (d > r + 0.3 || x + a < 0 || z + c < 0 || x + a >= W || z + c >= D) continue; const g = this.v.w.ground(x + a, z + c), red = ((d / r) * 3 | 0) % 2 === 0; b.box(x + a + 0.5, g + 1.08, z + c + 0.5, 0.94, 0.16, 0.94, ...(red ? [0.95, 0.2, 0.16] : [1, 0.96, 0.9]) as [number, number, number], 1.25 * up); } }
     for (const m of this.v.meteors) if (!m.hit && m.gx !== undefined) { const g = this.v.w.ground(clamp(m.gx | 0, 0, W - 1), clamp(m.gz! | 0, 0, D - 1)); this.ring(b, m.gx, g + 1.1, m.gz!, 3 + Math.max(0, (m.y - g) * 0.09), t * 2, [1.6, 0.16, 0.08]); }

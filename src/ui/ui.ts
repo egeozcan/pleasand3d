@@ -22,7 +22,7 @@ import { COMING, later } from "../game/ahead.ts";
 import { spotOf } from "../game/moments.ts";
 import { sunk, traffic, woes, type Cure } from "../game/woes.ts";
 import type { Hand } from "./hand.ts";
-import { fx, level, play, vol } from "./audio.ts";
+import { fx, play, vol } from "./audio.ts";
 import { clamp } from "../sim/util.ts";
 import logo from "../../art/pleasand.png";
 import meadow from "../../art/meadow.webp";
@@ -45,7 +45,7 @@ const WORKS: { kind: SiteKind; name: string; icon: string; idea?: IdeaId; pop?: 
 /* a finger has no right button, and no space bar */
 const touchy = matchMedia("(pointer: coarse)").matches;
 const phrase = (s: string) => !touchy ? s : s.replace(LOOK_TEXT, "With CAMERA, drag one finger to pan. Drag two to turn and tilt. Pinch to zoom.").replace(TOOL.camera.tip, "one finger to pan · two to turn and tilt · pinch to zoom").replace("WASD moves. N opens the map. Home takes you back.", "Use HAND to pick things up. Tap MAP to find home.").replace("Hold the mouse button down on them, and turn the WHEEL (or press SPACE) to go up.", "Hold a finger on them, and press HOLD TO LIFT with another.").replace(/swing the mouse/g, "swing your finger").replace(/hold, lift with SPACE,/g, "hold, use HOLD TO LIFT,").replace(/ · SPACE and C: [a-z ]+/g, " · ▲ ▼: higher or lower").replace(/WHEEL or SPACE lifts · P stops the clock/g, "flick to throw").replace(/T turns the house round\./g, "").replace(/Hold the button/g, "Hold").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
-export interface Settings { sfx: number; music: number; quality: string; bubbles: boolean; }
+export interface Settings { sfx: number; music: number; quality: string; bubbles: boolean; fps: 30 | 60; }
 export interface UIHost { temporary: boolean; v: Valley; wishes: Wishes; hand: Hand; settings: Settings; speed: number; setSpeed(n: number): void; start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look?: number): void; hasSave: () => Promise<{ valley: boolean; sandbox: boolean; looks: number[] }>; quit(): void; applySettings(): void; }
 const el = (tag: string, cls = "", html = "", id = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; if (html) e.innerHTML = html; return e; };
 const set = (e: Element, h: string) => { if ((e as unknown as { _h?: string })._h !== h) { (e as unknown as { _h?: string })._h = h; e.innerHTML = h; } };
@@ -620,14 +620,16 @@ export class UI {
   }
   options() {
     const e = el("div", "sheet"), c = el("div", "card box"), s = this.h.settings; c.style.width = "min(620px, 100% - 24px)"; e.append(c);
-    const sl = (k: "sfx" | "music", ic: string, name: string, say: string) => `<label class="opt">${img(s[k] ? ic : "mute")}<div><b>${name}</b><span>${say}</span></div><input type="range" min="0" max="1" step=".05" value="${s[k]}" data-s="${k}"></label>`, Q: Record<string, string> = { auto: "it works out by itself what this machine can do", low: "quick, on anything", medium: "sun and shadow", high: "everything, on a good machine" };
+    const sl = (k: "sfx" | "music", ic: string, name: string, say: string) => `<label class="opt">${img(s[k] ? ic : "mute")}<div><b>${name}</b><span>${say}</span></div><input type="range" min="0" max="1" step=".05" value="${s[k]}" data-s="${k}"></label>`, Q: Record<string, string> = { auto: "saves power and adjusts as you play", low: "uses the least power", medium: "sun and shadow", high: "extra detail, uses more power" };
     c.innerHTML = `<header><h2>${img("gear")}Options</h2><button class="sq" data-x aria-label="Close">${img("close")}</button></header><div class="body options">
       <button class="opt how" data-how>${img("book")}<div><b>How to play</b><span>every button, and what it is for</span></div>${img("play")}</button>
       ${sl("sfx", "sound", "Noises", "thuds, quacks and shouting")}${sl("music", "note", "Music", "a small tune, now and then")}
       <div class="opt">${img("people")}<div><b>Speech bubbles</b><span>they talk all day long</span></div><div class="tabs"><button data-b="1" class="${s.bubbles ? "on" : ""}">on</button><button data-b="0" class="${s.bubbles ? "" : "on"}">off</button></div></div>
       <div class="opt">${img("sun")}<div><b>Picture</b><span>${Q[s.quality] ?? ""}</span></div><div class="tabs">${["auto", "low", "medium", "high"].map(q => `<button data-q="${q}" class="${s.quality === q ? "on" : ""}">${q}</button>`).join("")}</div></div>
+      <div class="opt">${img("camera")}<div><b>Frame rate</b><span>30 saves power, 60 moves more smoothly</span></div><div class="tabs">${[30, 60].map(n => `<button data-fps="${n}" aria-pressed="${s.fps === n}" class="${s.fps === n ? "on" : ""}">${n} fps</button>`).join("")}</div></div>
       ${this.playing ? `<div class="ends"><span>${this.h.temporary ? "Temporary game. It won’t be saved." : "It saves itself as you go."}</span><button class="btn" data-again>${this.h.wishes.sandbox ? "Start the sandbox over" : "Another valley"}</button><button class="btn gold" data-quit>Back to the title</button></div>` : ""}</div>`;
-    this.open(e); (c.querySelector("[data-x]") as HTMLElement).onclick = () => this.shut(); for (const i of c.querySelectorAll<HTMLInputElement>("[data-s]")) i.oninput = () => { s[i.dataset.s as "sfx"] = +i.value; this.h.applySettings(); level(); }; for (const b of c.querySelectorAll<HTMLElement>("[data-q]")) b.onclick = () => { s.quality = b.dataset.q!; this.h.applySettings(); this.options(); }; for (const b of c.querySelectorAll<HTMLElement>("[data-b]")) b.onclick = () => { s.bubbles = b.dataset.b === "1"; this.h.applySettings(); this.options(); };
+    this.open(e); (c.querySelector("[data-x]") as HTMLElement).onclick = () => this.shut(); for (const i of c.querySelectorAll<HTMLInputElement>("[data-s]")) i.oninput = () => { s[i.dataset.s as "sfx"] = +i.value; this.h.applySettings(); }; for (const b of c.querySelectorAll<HTMLElement>("[data-q]")) b.onclick = () => { s.quality = b.dataset.q!; this.h.applySettings(); this.options(); }; for (const b of c.querySelectorAll<HTMLElement>("[data-b]")) b.onclick = () => { s.bubbles = b.dataset.b === "1"; this.h.applySettings(); this.options(); };
+    for (const b of c.querySelectorAll<HTMLElement>("[data-fps]")) b.onclick = () => { s.fps = b.dataset.fps === "60" ? 60 : 30; this.h.applySettings(); this.options(); };
     const ag = c.querySelector<HTMLElement>("[data-again]"); if (ag) ag.onclick = () => { if (this.h.wishes.sandbox && !ag.dataset.sure) { ag.dataset.sure = "1"; ag.classList.add("sure"); ag.textContent = "This one goes. Sure?"; play("no"); return; } this.valleys(this.h.wishes.sandbox ? "freshbox" : "new"); };
     c.querySelector<HTMLElement>("[data-how]")!.onclick = () => this.book("how");
     const q = c.querySelector<HTMLElement>("[data-quit]"); if (q) q.onclick = () => { this.sheet?.remove(); this.sheet = null; this.h.quit(); };

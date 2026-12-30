@@ -7,6 +7,42 @@ const flat = (h = 10, mat: number = M.STONE) => { const w = new World(); for (le
 const count = (w: World, mat: number) => { let n = 0; for (const c of w.m) if (c === mat) n++; return n; };
 const run = (w: World, n: number) => { for (let k = 0; k < n; k++) { w.step(); w.events.length = 0; } };
 
+test("column heights follow edits and falling material, even with multiple floors", () => {
+  const w = new World(), x = W - 1, z = 0;
+  assert.equal(w.top(x, z), -1);
+  assert.equal(w.ground(x, z), -1);
+  w.set(x, 2, z, M.STONE);
+  w.set(x, 10, z, M.STONE);
+  w.set(x, 12, z, M.WATER);
+  assert.equal(w.top(x, z), 12);
+  assert.equal(w.ground(x, z), 10);
+  assert.equal(w.ground(x, z, 9), 2);
+  assert.equal(w.ground(x, z), 10);
+  w.clear(at(x, 12, z));
+  w.set(x, H - 1, z, M.SAND);
+  assert.equal(w.top(x, z), H - 1);
+  assert.equal(w.ground(x, z), H - 1);
+  w.step();
+  assert.equal(w.top(x, z), H - 3);
+  assert.equal(w.ground(x, z), H - 3);
+  assert.equal(w.top(0, 1), -1);
+  assert.equal(w.ground(W, z), -1);
+});
+
+test("sleeping rows wake for an edit and for material falling in from another chunk", () => {
+  const w = new World();
+  w.set(7, 0, 7, M.STONE);
+  w.set(7, 17, 7, M.STONE);
+  run(w, 2);
+  assert.ok(w.wake.every(n => !n));
+  w.set(7, 17, 7, M.SAND);
+  for (let y = 15; y > 0; y -= 2) {
+    w.step();
+    assert.equal(w.get(7, y, 7), M.SAND);
+    assert.equal(w.top(7, 7), y);
+  }
+});
+
 test("sand piles up, keeps its count and goes to sleep", () => {
   const w = flat();
   for (let k = 0; k < 300; k++) { w.throwBit(70.5, 40 + (k % 20), 70.5, 0, -0.2, 0, M.SAND); w.step(); }

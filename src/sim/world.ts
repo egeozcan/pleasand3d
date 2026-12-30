@@ -39,6 +39,9 @@ const N6 = [1, -1, SX, -SX, YS, -YS];
 const SIDE = [1, SX, -1, -SX];
 const DIAG = [1 + SX, SX - 1, -1 - SX, 1 - SX];
 const SIDES8 = [1, SX, -1, -SX, 1 + SX, SX - 1, -1 - SX, 1 - SX];
+/* Most transparent materials act like air to adjacent solids and light.
+   Ice blocks the sky, and e.g. acid emits light of its own. */
+const CLEAR_ONLY = DEF.map((d, k) => k === M.EMPTY || !!d.clear && !d.glow && !d.thin && k !== M.ICE);
 
 export const MAXBITS = 6000;
 
@@ -47,8 +50,17 @@ export const OILY = 128;
 export class World {
   m = new Uint8Array(N); a = new Uint8Array(N); s = new Uint8Array(N); stamp = new Uint8Array(N);
   wake = new Uint8Array(NCH); awake = new Uint8Array(NCH);
+  private chunks = new Uint16Array(CX * CZ);
+  /* One bit for each row in a 16 by 16 slice. A row containing only
+     air and inert materials stays asleep until something changes in it. */
+  private rows = new Uint16Array(NCH * C).fill(0xffff);
+  /* The weather and villagers ask about the same columns over and over.
+     -2 means unknown, -1 means the column was empty. */
+  private floors = new Int8Array(YS).fill(-2);
+  private tops = new Int8Array(YS).fill(-2);
   /* chunks whose mesh is out of date */
   dirty = new Uint8Array(NCH).fill(1);
+  solidDirty = new Uint8Array(NCH).fill(1);
   tick = 0;
   events: WorldEvent[] = [];
   trees: Tree[] = [];
@@ -85,15 +97,37 @@ export class World {
   }
   inside(x: number, y: number, z: number) { return x >= 0 && y >= 0 && z >= 0 && x < W && y < H && z < D; }
 
-  touch(i: number) {
+  /* After a bulk copy of terrain that bypasses put and swap. */
+  resetTerrainCache() { this.floors.fill(-2); this.tops.fill(-2); this.rows.fill(0xffff); this.solidDirty.fill(1); }
+  private markChunk(c: number, clearOnly: boolean) {
+    /* Once a solid has changed, later ripples mustn't hide that change. */
+    if (!clearOnly) this.solidDirty[c] = 1;
+    this.wake[c] = this.dirty[c] = 1;
+  }
+  touch(i: number, clearOnly = false) {
+    const column = i % YS;
+    this.floors[column] = this.tops[column] = -2;
     const x = (i % SX) - 1, r = (i / SX) | 0, z = (r % SZ) - 1, y = ((r / SZ) | 0) - 1;
     const cx = x >> 4, cy = y >> 4, cz = z >> 4, c = (cy * CZ + cz) * CX + cx;
-    const w = this.wake, d = this.dirty;
-    w[c] = 1; d[c] = 1;
+    this.markChunk(c, clearOnly);
     const lx = x & 15, ly = y & 15, lz = z & 15;
-    if (lx === 0 && cx > 0) w[c - 1] = d[c - 1] = 1; else if (lx === 15 && cx < CX - 1) w[c + 1] = d[c + 1] = 1;
-    if (lz === 0 && cz > 0) w[c - CX] = d[c - CX] = 1; else if (lz === 15 && cz < CZ - 1) w[c + CX] = d[c + CX] = 1;
-    if (ly === 0 && cy > 0) w[c - CX * CZ] = d[c - CX * CZ] = 1; else if (ly === 15 && cy < CY - 1) w[c + CX * CZ] = d[c + CX * CZ] = 1;
+    this.rows[c * C + ly] |= 1 << lz;
+    const dx = lx === 0 && cx > 0 ? -1 : lx === 15 && cx < CX - 1 ? 1 : 0;
+    const dz = lz === 0 && cz > 0 ? -CX : lz === 15 && cz < CZ - 1 ? CX : 0;
+    const dy = ly === 0 && cy > 0 ? -CX * CZ : ly === 15 && cy < CY - 1 ? CX * CZ : 0;
+    if (dx) this.markChunk(c + dx, clearOnly);
+    if (dz) this.markChunk(c + dz, clearOnly);
+    if (dy) this.markChunk(c + dy, clearOnly);
+    if (clearOnly) return;
+    /* Corner shading samples diagonal chunks. Rain and snow also depend
+       on the whole column above. Invalidate those cached solids for their
+       next mesh update without waking the physics in them. */
+    const solid = this.solidDirty;
+    if (dx && dz) solid[c + dx + dz] = 1;
+    if (dx && dy) solid[c + dx + dy] = 1;
+    if (dz && dy) solid[c + dz + dy] = 1;
+    if (dx && dz && dy) solid[c + dx + dz + dy] = 1;
+    for (let below = c - CX * CZ; below >= 0; below -= CX * CZ) solid[below] = 1;
   }
   stay(i: number) {
     const x = (i % SX) - 1, r = (i / SX) | 0, z = (r % SZ) - 1, y = ((r / SZ) | 0) - 1;
@@ -101,9 +135,10 @@ export class World {
   }
 
   put(i: number, mat: number, aux = 0, shade = irnd(256)) {
-    if (this.m[i] === M.VOID) return;
+    const old = this.m[i];
+    if (old === M.VOID) return;
     this.m[i] = mat; this.a[i] = aux; this.s[i] = shade; this.stamp[i] = this.tick & 255;
-    this.touch(i);
+    this.touch(i, CLEAR_ONLY[old] && CLEAR_ONLY[mat]);
   }
   set(x: number, y: number, z: number, mat: number, aux = 0) { if (this.inside(x, y, z)) this.put(at(x, y, z), mat, aux); }
   clear(i: number) { this.put(i, M.EMPTY, 0, 0); }
@@ -113,21 +148,27 @@ export class World {
     t = a[i]; a[i] = a[j]; a[j] = t;
     t = s[i]; s[i] = s[j]; s[j] = t;
     this.stamp[i] = this.stamp[j] = this.tick & 255;
-    this.touch(i); this.touch(j);
+    const clearOnly = CLEAR_ONLY[m[i]] && CLEAR_ONLY[m[j]];
+    this.touch(i, clearOnly); this.touch(j, clearOnly);
   }
 
   /* the first floor at or under y (its own y), or -1 */
   ground(x: number, z: number, y = H - 1) {
     if (x < 0 || z < 0 || x >= W || z >= D) return -1;
-    let i = at(x, Math.min(y, H - 1), z);
-    for (let k = Math.min(y, H - 1); k >= 0; k--, i -= YS) if (FLOOR[this.m[i]]) return k;
-    return -1;
+    const column = (z + 1) * SX + x + 1, cached = this.floors[column];
+    if (y >= H - 1 && cached >= -1) return cached;
+    let k = Math.min(y, H - 1), i = at(x, k, z);
+    while (k >= 0 && !FLOOR[this.m[i]]) { k--; i -= YS; }
+    if (y >= H - 1) this.floors[column] = k;
+    return k >= 0 ? k : -1;
   }
   /* the highest thing of any sort in a column (its y), or -1 */
   top(x: number, z: number) {
-    let i = at(x, H - 1, z);
-    for (let k = H - 1; k >= 0; k--, i -= YS) if (this.m[i] !== M.EMPTY) return k;
-    return -1;
+    const column = (z + 1) * SX + x + 1, cached = this.tops[column];
+    if (cached >= -1) return cached;
+    let k = H - 1, i = at(x, k, z);
+    while (k >= 0 && this.m[i] === M.EMPTY) { k--; i -= YS; }
+    return this.tops[column] = k;
   }
   sky(x: number, y: number, z: number) {
     for (let i = at(x, y + 1, z), k = y + 1; k < H; k++, i += YS) if (this.m[i] !== M.EMPTY) return false;
@@ -281,31 +322,39 @@ export class World {
   /* ---- a turn ---- */
   step() {
     this.tick++;
-    const { wake, awake } = this;
+    const { wake, awake, chunks, rows } = this;
     awake.set(wake); wake.fill(0);
     this.flip ^= 1;
     this.active = 0;
     const tk = this.tick & 255, m = this.m, stamp = this.stamp;
+    const dir = this.flip ? -1 : 1, corner = this.flip ? C - 1 : 0;
     for (let cy = 0; cy < CY; cy++) {
-      let any = false;
-      for (let c = cy * CX * CZ, e = c + CX * CZ; c < e; c++) if (awake[c]) { any = true; break; }
-      if (!any) continue;
+      /* Collect the awake chunks once for all sixteen layers.
+         Preserve the alternating traversal order and bottom-up physics. */
+      let n = 0;
+      for (let q = 0; q < CX * CZ; q++) {
+        const k = this.flip ? CX * CZ - 1 - q : q;
+        const c = cy * CX * CZ + k;
+        if (awake[c]) chunks[n++] = c;
+      }
+      if (!n) continue;
       for (let ly = 0; ly < C; ly++) {
-        const y = cy * C + ly;
-        for (let q = 0; q < CX * CZ; q++) {
-          const k = this.flip ? CX * CZ - 1 - q : q;
-          if (!awake[cy * CX * CZ + k]) continue;
-          const x0 = (k % CX) * C, z0 = ((k / CX) | 0) * C;
-          for (let lz = 0; lz < C; lz++) {
-            const z = z0 + (this.flip ? C - 1 - lz : lz);
-            let i = at(x0, y, z);
-            const dir = this.flip ? -1 : 1;
-            if (dir < 0) i += C - 1;
+        for (let q = 0; q < n; q++) {
+          const chunk = chunks[q], slice = chunk * C + ly;
+          let mask = rows[slice];
+          if (!mask) continue;
+          const start = at((chunk % CX) * C + corner, cy * C + ly, (((chunk / CX) | 0) % CZ) * C);
+          while (mask) {
+            const lz = 31 - Math.clz32(this.flip ? mask : mask & -mask);
+            mask ^= 1 << lz;
+            let i = start + lz * SX, quiet = true;
             for (let lx = 0; lx < C; lx++, i += dir) {
               const c = m[i];
-              if (c < 2 || QUIET[c] || stamp[i] === tk) continue;
-              this.cell(i, c);
+              if (c < 2 || QUIET[c]) continue;
+              quiet = false;
+              if (stamp[i] !== tk) this.cell(i, c);
             }
+            if (quiet) rows[slice] &= ~(1 << lz);
           }
         }
       }
@@ -403,6 +452,9 @@ export class World {
       return;
     }
     const r = irnd(8);
+    /* A grain in the middle of solid sand has no open side to slip into. */
+    if (c === M.SAND && m[i - 1] === c && m[i + 1] === c && m[i - SX] === c && m[i + SX] === c &&
+        m[i - SX - 1] === c && m[i - SX + 1] === c && m[i + SX - 1] === c && m[i + SX + 1] === c) return;
     for (let k = 0; k < 8; k++) {
       const d = SIDES8[(r + k * 3) & 7], s = m[i + d];
       if ((c === M.SNOW || c === M.GUNPOWDER) && k > 2) break;   /* (these stand steeper) */
@@ -420,6 +472,11 @@ export class World {
     if (c === M.LAVA) { if (this.lava(i)) return; }
     else if (c === M.ACID) { if (this.acid(i)) return; }
     else if (c === M.WATER) {
+      /* Below the surface of a lake there is usually nothing to douse
+         or flow into. Still take the same random turn as the full search. */
+      if (m[i + YS] === c && m[i - YS] === c && m[i - 1] === c && m[i + 1] === c && m[i - SX] === c && m[i + SX] === c) {
+        irnd(4); return;
+      }
       for (const d of N6) {
         const q = m[i + d];
         if (q === M.FIRE) { /* (water does nothing to burning oil, as anybody with a frying pan can tell you) */ if (this.a[i + d] >= OILY) continue; this.put(i + d, M.EMPTY, 0, 0); this.emit("douse", i + d); if (Math.random() < 0.25) { this.put(i, M.EMPTY, 0, 0); this.emit("steam", i); return; } }

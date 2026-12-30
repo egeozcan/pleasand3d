@@ -134,6 +134,7 @@ export function unpack(d: Saved, slot?: Slot): { v: Valley; w: Wishes; view: Rec
   const v = new Valley(d.valley.seed as number, true, look, d.version === 1 ? undefined : d.valley.land as Land);
   const { wishes, view } = d.version === 1 ? expand(d, v) : d;
   if (d.version === VERSION) { Object.assign(v, d.valley); Object.assign(v.w, d.world); }
+  v.w.resetTerrainCache();
   v.look = look;
   for (const c of v.clouds) c.held = false;
   for (const s of v.sites) s.workers = 0; for (const f of v.folk) { f.did ??= {}; f.title ??= ""; f.rank ??= 0; f.mem ??= ""; f.quirk ??= ""; f.kid ??= 0; f.of ??= ""; f.starve ??= 0; } v.larder ??= { eaten: 0, made: 0, was: v.stock.food }; if (v.ship) for (const f of v.ship.crew) f.task = null; v.w.wake.fill(1); v.w.dirty.fill(1);

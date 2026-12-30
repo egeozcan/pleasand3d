@@ -66,7 +66,7 @@ export class Boxes {
     this.edge = new THREE.Mesh(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: EDGE_V, side: THREE.BackSide, fragmentShader: `precision highp float; uniform float uNight; out vec4 o; void main(){ o = vec4(vec3(.055,.028,.075)*(1.-.5*uNight),1.); }`, uniforms: { ...shared } })); this.edge.frustumCulled = false; return this.edge;
   }
   n = 0; mesh: THREE.Mesh; geo = new THREE.InstancedBufferGeometry();
-  private buf: Float32Array; private ib: THREE.InstancedInterleavedBuffer;
+  protected buf: Float32Array; private ib: THREE.InstancedInterleavedBuffer;
   cap: number;
   static material(shared: Uniforms) {
     return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...shared } });
@@ -77,7 +77,7 @@ export class Boxes {
     return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, uniforms: { ...shared }, fragmentShader: head.slice(0, cut) + (first ? "  o = vec4(0.);\n}" : "  o = vec4(haze(lit(vCol.rgb,vP,vN,.9,.2)+vCol.rgb*own*(.55+.9*max(vN.y,0.)+.35*vN.x+.2*vN.z+.35*vL.y),vP,uEye),a);\n}"), colorWrite: !first, depthWrite: first, transparent: !first, depthFunc: THREE.LessEqualDepth });
   }
   static depth(shared: Uniforms) {
-    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, side: THREE.DoubleSide,
+    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, side: THREE.DoubleSide, colorWrite: false,
       fragmentShader: `precision highp float; flat in vec4 vCol; out vec4 o; void main(){ if (vCol.a<.55) discard; o=vec4(1.); }`, uniforms: { ...shared } });
   }
   constructor(mat: THREE.Material, cap: number) {
@@ -116,6 +116,42 @@ export class Boxes {
       u[q + 3] = a0 * tx + a1 * ty + a2 * tz + e[12 + k];
     }
     u[o + 12] = c[0]; u[o + 13] = c[1]; u[o + 14] = c[2]; u[o + 15] = a;
+  }
+}
+
+/* The islands outside the valley never move. Keep all visible islands in
+   one draw call, repacking only as one enters or leaves the view. */
+export class Scenery extends Boxes {
+  private groups: { bounds: THREE.Box3; data: Float32Array; visible: boolean }[] = [];
+  private start = 0;
+  begin() { super.begin(); this.groups.length = this.start = 0; }
+  group() {
+    if (this.start === this.n) return;
+    const data = this.buf.slice(this.start * 16, this.n * 16);
+    this.start = this.n;
+    const bounds = new THREE.Box3(), p = new THREE.Vector3();
+    /* Scenery consists entirely of axis-aligned box() calls. */
+    for (let i = 0; i < data.length; i += 16) {
+      const x = data[i + 3], y = data[i + 7], z = data[i + 11];
+      const dx = data[i] / 2, dy = data[i + 5] / 2, dz = data[i + 10] / 2;
+      bounds.expandByPoint(p.set(x - dx, y - dy, z - dz));
+      bounds.expandByPoint(p.set(x + dx, y + dy, z + dz));
+    }
+    this.groups.push({ bounds, data, visible: true });
+  }
+  cull(view: THREE.Frustum) {
+    let changed = false;
+    for (const g of this.groups) {
+      const visible = view.intersectsBox(g.bounds);
+      if (g.visible !== visible) { changed = true; g.visible = visible; }
+    }
+    if (!changed) return;
+    this.n = 0;
+    for (const g of this.groups) if (g.visible) {
+      this.buf.set(g.data, this.n * 16);
+      this.n += g.data.length / 16;
+    }
+    this.end();
   }
 }
 

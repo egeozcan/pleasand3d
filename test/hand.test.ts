@@ -43,6 +43,29 @@ function controls(reduced = true) {
   return { h, v, page, canvas, mouse, finger, frame, captured };
 }
 
+test("the paused camera finishes a glide and goes idle until the next interaction", () => {
+  const { h, frame, mouse } = controls(false);
+  h.tool = "camera";
+  h.frozen = true;
+  const settle = () => { for (let k = 0; k < 360 && h.moving; k++) frame(); };
+  settle();
+  assert.equal(h.moving, false);
+  h.keys.add("ShiftLeft");
+  assert.equal(h.moving, false);
+  h.keys.add("KeyD");
+  assert.ok(h.moving);
+  frame();
+  h.keys.clear();
+  assert.ok(h.moving);
+  settle();
+  assert.equal(h.moving, false);
+  mouse("down");
+  assert.ok(h.moving);
+  mouse("move", 445, 330); frame(); mouse("up", 445, 330);
+  settle();
+  assert.equal(h.moving, false);
+});
+
 test("Camera pans over sand and water that Hand picks up at the same spot", () => {
   const { h, v, mouse, frame } = controls();
   for (const mat of [M.SAND, M.WATER]) {

@@ -40,6 +40,8 @@ test("v1 rows, coordinates and shared references move once, even on a second loa
   assert.equal((next.valley.scar as Uint8Array)[88 * W + 230], 5);
   for (const { v, w, view } of [migrated, unpack(next), unpack(d)]) {
     assert.equal(v.w.get(231, 63, 88), M.GLASS);
+    assert.equal(v.w.top(231, 88), 63);
+    assert.equal(v.w.ground(88, 231), 0);
     assert.equal(v.w.get(88, 0, 231), M.BEDROCK);
     assert.equal(v.w.a[at(231, 63, 88)], 77);
     assert.equal(v.w.s[at(231, 63, 88)], 250);
