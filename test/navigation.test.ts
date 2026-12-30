@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { valleyWithWishes } from "../scripts/wish-fixture.ts";
 import { Nav } from "../src/game/nav.ts";
 import { Valley } from "../src/game/valley.ts";
 import { exposedGold, Wishes } from "../src/game/wishes.ts";
@@ -57,20 +58,12 @@ test("the building search stays inside the valley and sees a new pass on its nex
   assert.ok(v.reachable(15, 15, 4, 4));
 });
 
-function valleyWithWishes(...ids: string[]) {
-  const v = new Valley(11), w = new Wishes(v), f = v.folk[0];
-  const open = ids.map(id => ({ id, who: f.name, folk: f.id, text: id, born: 0, have: 0 }));
-  w.restore({ ...w.keep(), open, gold0: 1 });
-  return { v, w };
-}
-
 test("a busy turn needs one island search and one gold scan, including the discovery check", t => {
   const random = Math.random;
   t.after(() => { Math.random = random; });
   Math.random = mulberry(11);
   const { v, w } = valleyWithWishes("island", "gold");
   const paths = t.mock.method(v.nav, "path"), scans = t.mock.method(w, "goldOpen");
-  v.tick = 360;
   w.act("dig", ...v.land.lake);
   for (let i = 0; i < 10; i++) v.note("painted");
   v.note("golddug", 0, 0, 0, 4);
@@ -93,7 +86,6 @@ test("the road and digging wishes survey the valley once even with many queued e
     if (x === 8 && z === 8) visits++;
     return top(x, z);
   };
-  v.tick = 360;
   for (let i = 0; i < 8; i++) v.note("painted");
   w.step();
   assert.equal(paths.mock.callCount(), 1);

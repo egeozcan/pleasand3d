@@ -75,7 +75,7 @@ npm run bench   # fixed-seed CPU timings for all four landscapes and a blocked i
 npm run build   # type-checks, then writes dist/
 ```
 
-For performance comparisons, run the benchmark on both revisions with the same Node version and machine. It reports median milliseconds after a warm-up. Meshing measures the CPU work to build terrain faces and excludes the GPU draw.
+For performance comparisons, run the benchmark on both revisions with the same Node version and machine. For older revisions, copy over the `scripts/` directory and run `node --experimental-strip-types scripts/bench.ts`. It reports median milliseconds after a warm-up. Meshing measures the CPU work to build terrain faces and excludes the GPU draw.
 
 Pull requests into `main` run the tests and production build. Pushes to `main` also deploy to GitHub Pages via `.github/workflows/pages.yml`.
 

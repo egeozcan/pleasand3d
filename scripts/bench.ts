@@ -1,7 +1,6 @@
 /* Keep wall-clock measurements out of the test suite. Each sample starts
    with the same terrain and random stream, including the first unsettled turns. */
-import { Valley } from "../src/game/valley.ts";
-import { Wishes } from "../src/game/wishes.ts";
+import { valleyWithWishes } from "./wish-fixture.ts";
 import { Voxels } from "../src/render/voxels.ts";
 import { generate } from "../src/sim/gen.ts";
 import { LOOKS } from "../src/sim/looks.ts";
@@ -36,10 +35,7 @@ function landscape(look: number) {
 // Several events can arrive together on the turn that checks a bridge.
 function blockedIsland() {
   Math.random = mulberry(11);
-  const v = new Valley(11), wishes = new Wishes(v), f = v.folk[0];
-  const open = [{ id: "island", who: f.name, folk: f.id, text: "Island", born: 0, have: 0 }];
-  wishes.restore({ ...wishes.keep(), open, gold0: 1 });
-  v.tick = 360;
+  const { v, w: wishes } = valleyWithWishes("island");
   wishes.act("wood", ...v.land.lake);
   for (let i = 0; i < 8; i++) v.note("painted");
   const start = performance.now();
