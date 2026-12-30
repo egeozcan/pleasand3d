@@ -42,23 +42,25 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
   const { blocks, error } = preview(v, wishes, plan, aim);
   const undo: number[] = [];
   if (error) return { error, undo };
-  const groups = new Map<number, { first: Block; count: number }>();
+  const groups = new Map<number, { spots: Block[]; count: number }>();
   for (const b of blocks) {
     const i = at(b.x, b.y, b.z);
     undo.push(i, v.w.m[i], b.m);
     v.w.put(i, b.m);
-    // Discoveries check for nearby brush use. Cover the whole footprint
-    // without filling the action history with every block of a wall.
-    const tool = brushFor.get(b.m)!;
-    if (!wishes.near(b.x, b.z, 8, 0, tool)) wishes.act(tool, b.x, b.z);
-    if (b.m !== M.PLANK && b.m !== M.BRICK && b.m !== M.ICE && b.m !== M.GLASS) continue;
-    const group = groups.get(b.m);
-    if (group) group.count++;
-    else groups.set(b.m, { first: b, count: 1 });
+    let group = groups.get(b.m);
+    if (!group) {
+      group = { spots: [], count: 0 };
+      groups.set(b.m, group);
+    }
+    group.count++;
+    // Sample actual ink more closely than the smallest discovery radius.
+    if (!group.spots.some(p => Math.hypot(p.x - b.x, p.z - b.z) <= 8)) group.spots.push(b);
   }
-  for (const [m, { first, count }] of groups) {
-    const { x, y, z } = first;
-    v.note("painted", x, y, z, count, undefined, String(m));
+  for (const [m, { spots, count }] of groups) {
+    const [{ x, y, z }, ...rest] = spots;
+    wishes.act(brushFor.get(m)!, x, z, rest.length ? rest.map(({ x, z }) => ({ x, z })) : undefined);
+    if (m === M.PLANK || m === M.BRICK || m === M.ICE || m === M.GLASS)
+      v.note("painted", x, y, z, count, undefined, String(m));
   }
   return { error, undo };
 }

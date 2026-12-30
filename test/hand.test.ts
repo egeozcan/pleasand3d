@@ -82,6 +82,33 @@ test("aiming a blueprint takes over the primary pointer without painting or losi
   }
 });
 
+test("a paused building order checks its plot again after stamping a blueprint", t => {
+  t.mock.method(Math, "random", mulberry(8191));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h, v, frame, finger } = controls();
+  h.frozen = true; h.home(); frame();
+  const house = { kind: "house", look: 0, turn: 0 } as const;
+  h.placing = { ...house };
+  finger("down"); t.mock.timers.tick(130); frame();
+  const fit = h.spot!, hit = h.hit!;
+  assert.ok(fit.ok);
+  finger("cancel"); h.placing = null;
+  // Open the editor and stamp in the middle of the previously valid plot.
+  h.cancel();
+  const p = blank("Post");
+  p.cells[0] = M.PLANK;
+  const x = fit.x + 3, z = fit.z + 3, y = v.w.ground(x, z) + 1;
+  const result = stamp(v, h.wishes, p, { x, y, z, turns: 0 });
+  assert.equal(result.error, "");
+  const fresh = v.nearest("house", hit.px + 0.5, hit.pz + 0.5, 0, 0);
+  assert.notDeepEqual([fresh.x, fresh.z], [fit.x, fit.z]);
+  h.placing = { ...house };
+  finger("down"); finger("up");
+  const placed = v.sites.at(-1)!;
+  assert.deepEqual([placed.kind, placed.x, placed.z], ["house", fresh.x, fresh.z]);
+  assert.equal(v.tick, 0);
+});
+
 test("each blueprint is one valley undo and leaves later changes alone", () => {
   const { h, v } = controls(), p = blank("Bridge");
   p.cells[0] = p.cells[2] = M.PLANK;

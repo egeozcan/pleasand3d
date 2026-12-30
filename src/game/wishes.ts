@@ -82,6 +82,7 @@ export function exposedGold(m: Uint8Array, width: number, depth: number) {
   return n;
 }
 
+interface ActionPoint { x: number; z: number }
 export class Wishes {
   v: Valley; stars = 0; open: Wish[] = []; granted: string[] = []; found = new Set<string>(); unlocked = new Set<ToolId>(); fresh = new Set<ToolId>();
   sandbox = false; won = false; bag: { k: "star" | "tool" | "found" | "wish" | "trouble" | "win" | "level" | "newwish" | "paces" | "verdict" | "gain" | "year" | "gift" | "folly" | "bet" | "aloft" | "moon" | "feather" | "heart" | "lost" | "minus"; s: string; more?: string; n?: number; x?: number; y?: number; z?: number }[] = [];
@@ -90,12 +91,21 @@ export class Wishes {
   /* the first ten tools have a number each, and keep it. the rest live in the bag */
   bar: ToolId[] = ["hand", "dig", "sand", "water", "seed", "match", "wood", "stone", "rain", "honey"]; spare: ToolId[] = [];
   /* what the hand has been up to lately, and where: only what comes of that earns a star */
-  acts: { k: string; x: number; z: number; t: number }[] = [];
-  act(k: string, x: number, z: number) {
-    const a = this.acts, t = this.v.tick; for (let q = a.length - 1; q >= 0 && q > a.length - 6; q--) if (a[q].k === k && Math.hypot(a[q].x - x, a[q].z - z) < 5) { a[q].t = t; return; }
-    a.push({ k, x, z, t }); if (a.length > 160) a.shift();
+  acts: { k: string; x: number; z: number; t: number; alsoAt?: ActionPoint[] }[] = [];
+  act(k: string, x: number, z: number, alsoAt?: ActionPoint[]) {
+    const a = this.acts, t = this.v.tick;
+    // A wide stamp is one action per brush. A later dab mustn't extend
+    // the lifetime of every distant point in the same stamp.
+    if (!alsoAt) for (let q = a.length - 1; q >= 0 && q > a.length - 6; q--) {
+      if (!a[q].alsoAt && a[q].k === k && Math.hypot(a[q].x - x, a[q].z - z) < 5) { a[q].t = t; return; }
+    }
+    a.push({ k, x, z, t, alsoAt }); if (a.length > 160) a.shift();
   }
-  near(x: number, z: number, r: number, secs: number, ...kinds: string[]) { const t = this.v.tick - secs * TPS; return this.acts.some(a => a.t >= t && (!kinds.length || kinds.includes(a.k)) && Math.hypot(a.x - x, a.z - z) <= r); }
+  near(x: number, z: number, r: number, secs: number, ...kinds: string[]) {
+    const t = this.v.tick - secs * TPS;
+    const close = (p: ActionPoint) => Math.hypot(p.x - x, p.z - z) <= r;
+    return this.acts.some(a => a.t >= t && (!kinds.length || kinds.includes(a.k)) && (close(a) || a.alsoAt?.some(close)));
+  }
   mine(n: { k: string; f?: Folk; x: number; z: number }) {
     const { x, z, f } = n; if (this.sandbox) return true;
     if (f && ["landed", "chute", "space", "bounce", "swim"].includes(n.k)) return this.v.tick - (f.handT ?? -9999) < TPS * 25 || this.near(f.fromX, f.fromZ, 34, 25);

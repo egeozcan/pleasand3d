@@ -207,7 +207,7 @@ export class Hand {
     this.tf.set(q.x, this.ground(q.x, q.z), q.z);
     this.over0 = [q.x, q.z, this.tf.y];
     this.tdist = q.dist; this.tpitch = q.pitch; this.tyaw = q.yaw;
-    this.plane = null; this.spot = null; this.asked = ""; this.peek.w = this.near = 0;
+    this.plane = null; this.peek.w = this.near = 0;
     this.snap();
   }
   travel(x: number, z: number, home = false) {
@@ -273,6 +273,9 @@ export class Hand {
     this.release(true);
     this.turning = this.inside = false;
     this.hit = this.prey = this.overCloud = this.tapped = null;
+    // A blueprint can change the terrain before the next simulation tick.
+    // Never carry a cached building plot across cancelled interactions.
+    this.spot = null; this.asked = "";
     this.near_.t = -1e9; this.fling = [];
   }
   private pd(e: PointerEvent) {

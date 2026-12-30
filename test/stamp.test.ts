@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_INK, SIDE, blank, layer, shape } from "../src/game/blueprints.ts";
+import { MAX_INK, SIDE, blank, brushes, layer, shape } from "../src/game/blueprints.ts";
 import { preview, stamp, type Aim } from "../src/game/stamp.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
@@ -61,11 +61,31 @@ test("discovery credit covers both ends of a wide blueprint and skips the gap", 
   const tree = (x: number) => w.mine({ k: "tree", x, z: spot.z });
   assert.ok(tree(spot.x - 15) && tree(spot.x + 16));
   assert.equal(tree(spot.x), false);
-  assert.equal(w.acts.length, 4, "stacked water counts once at each end");
+  assert.equal(w.acts.length, 2, "one action each for seeds and water");
   v.step();
   assert.ok(v.notes.some(n => n.k === "tree" && n.x === spot.x + 16.5));
   w.step();
   assert.ok(w.found.has("tree"), "the tree grew at the far end of the stamp");
+});
+
+test("a single mixed stamp cannot exhaust the village's recent brush history", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Seed and many towers");
+  for (const id of brushes.keys()) w.unlocked.add(id);
+  layer(p, 0)[0] = M.SEED;
+  layer(p, 1)[0] = M.WATER;
+  const mats = [M.PLANK, M.BRICK, M.ICE, M.GLASS, M.SAND, M.OIL, M.TURF, M.SPRINGMOSS, M.GLOWCAP, M.ACID, M.HONEY];
+  for (let x = 0; x < SIDE; x += 10) for (let z = 0; z < SIDE; z += 10) {
+    if (x || z) mats.forEach((m, y) => layer(p, 2 + y)[x + z * SIDE] = m);
+  }
+  assert.equal(stamp(v, w, p, { ...spot, y: 48 }).error, "");
+  assert.ok(w.mine({ k: "tree", x: spot.x - 15, z: spot.z - 15 }));
+  assert.ok(w.near(spot.x + 15, spot.z + 15, 2, 1, "honey"));
+  assert.equal(w.acts.length, mats.length + 2);
+  v.tick += 100;
+  const start = w.acts.find(a => a.k === "honey")!;
+  w.act("honey", start.x, start.z);
+  assert.equal(w.near(spot.x + 15, spot.z + 15, 2, 1, "honey"), false);
 });
 
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {

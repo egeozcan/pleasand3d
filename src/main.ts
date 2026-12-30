@@ -92,7 +92,10 @@ const host = {
   },
   async start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look = -1) {
     syncAudio(); play("tool");
-    if (playing && !wishes.lost && kind !== "retry") { playing = false; await save(v, wishes, view()); }
+    if (playing) {
+      leaveValley();
+      if (!wishes.lost && kind !== "retry") await save(v, wishes, view());
+    }
     if (kind === "continue" || kind === "sandbox" || kind === "retry") {
       let s;
       try {
@@ -121,8 +124,17 @@ const host = {
     if (wishes.sandbox) { v.learn("lanterns"); v.news.length = 0; }
     wishes.looked = 0; begin(); ui.welcome(v.land.name ?? "");
   },
-  async quit() { if (!wishes.lost) await save(v, wishes, view()); playing = false; hand.on = false; hand.cancel(); ui.show(false); ui.title(); titleAt = clock; redraw = true; schedule(); },
+  async quit() {
+    leaveValley();
+    if (!wishes.lost) await save(v, wishes, view());
+    ui.title(); titleAt = clock; redraw = true; schedule();
+  },
 };
+// Close input before awaiting storage. A shortcut during the transition
+// must not open an editor bound to the valley we are leaving.
+function leaveValley() {
+  playing = hand.on = false; hand.cancel(); ui.show(false);
+}
 const versed = () => { try { return !!localStorage.getItem("pleasand3d.kept"); } catch { return false; } };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
 function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "camera"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = -Infinity; savePending = true; troubled = wishes.open.some(o => o.trouble && !o.done); lead = acc = 0; pacer.reset(); redraw = true; ui.show(true); }
