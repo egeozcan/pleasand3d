@@ -97,7 +97,7 @@ export function blueprintEditor(desk: Desk) {
   for (let k = 0; k < SIDE; k++) floors.add(new Option("", String(k)));
   const paper = new Paper();
   let plan: Blueprint, history: History, y = 0, turns = 0, mat: number = M.PLANK, pan = false;
-  let cursor: Point | null = null, hint = "", error = false;
+  let cursor: Point | null = null, hint = "", modelHint = "", error = false;
   const message = (s = hint, bad = error) => {
     guide.textContent = s;
     guide.classList.toggle("bad", bad);
@@ -122,8 +122,8 @@ export function blueprintEditor(desk: Desk) {
   };
 
   let drag: { id: number; ink: number; pixels?: Uint8Array; last: Point | null; u: number; v: number; x: number; z: number } | null = null;
-  const redraw = () => {
-    paper.draw(grid, plan.cells, y, cursor, drag?.pixels);
+  const drawGrid = () => paper.draw(grid, plan.cells, y, cursor, drag?.pixels);
+  const syncZoom = () => {
     get("[data-out]").disabled = get("[data-fit]").disabled = get("[data-pan]").disabled = paper.span === SIDE;
     get("[data-in]").disabled = paper.span === 4;
     if (paper.span === SIDE) pan = false;
@@ -136,40 +136,48 @@ export function blueprintEditor(desk: Desk) {
     get("[data-brush]").textContent = tool?.name ?? "Erase";
     get("nav i").innerHTML = img(tool?.icon ?? "dig");
     for (const b of swatches) b.setAttribute("aria-pressed", String(+b.dataset.m! === m));
-    page("draw"); redraw(); message();
+    page("draw"); syncZoom(); message();
   };
-  const update = () => {
+  // Changing the active layer only moves the paper. The isometric view,
+  // block count and the other layers' labels still describe the same plan.
+  const showLayer = () => {
     floors.value = String(y);
+    get("[data-copy]").disabled = get("[data-down]").disabled = y === 0;
+    get("[data-up]").disabled = y === SIDE - 1;
+    get("[data-clear]").disabled = !layer(plan, y).some(Boolean);
+    hint = modelHint || (y ? "Faint blocks show the layer below. Blank squares leave the valley alone."
+      : "Go up a layer to build higher. Blank squares leave the valley alone.");
+    drawGrid(); message();
+  };
+  const preview = (design = shape(plan, turns)) => {
+    drawModel(model, design);
+    get("[data-dim]").textContent = design.blocks.length ? `${design.w} × ${design.d} × ${design.h} high` : "Empty";
+  };
+  const update = (design = shape(plan, turns)) => {
     for (let k = 0; k < SIDE; k++) {
       const label = "Layer " + (k + 1) + (layer(plan, k).some(Boolean) ? " •" : "");
       if (floors.options[k].text !== label) floors.options[k].text = label;
     }
-    get("[data-copy]").disabled = get("[data-down]").disabled = y === 0;
-    get("[data-up]").disabled = y === SIDE - 1;
-    get("[data-clear]").disabled = !layer(plan, y).some(Boolean);
     get("[data-undo]").disabled = !history.past.length;
     get("[data-redo]").disabled = !history.future.length;
-    const design = shape(plan, turns), n = design.blocks.length;
-    drawModel(model, design);
+    const n = design.blocks.length;
+    preview(design);
     get("[data-empty]").hidden = n > 0;
-    get("[data-dim]").textContent = n ? `${design.w} × ${design.d} × ${design.h} high` : "Empty";
     get("[data-count]").textContent = `${n} / ${MAX_INK} blocks`;
     const locked = design.blocks.find(b => !unlocked.has(brushFor.get(b.m)!));
     get("[data-place]").disabled = !n || !!locked;
     get("[data-export]").disabled = !n;
-    hint = locked ? `Unlock ${TOOL[brushFor.get(locked.m)!].name} or erase it before placing.`
-      : !n ? "Draw on the grid. Each square is one block."
-      : y ? "Faint blocks show the layer below. Blank squares leave the valley alone."
-      : "Go up a layer to build higher. Blank squares leave the valley alone.";
+    modelHint = locked ? `Unlock ${TOOL[brushFor.get(locked.m)!].name} or erase it before placing.`
+      : !n ? "Draw on the grid. Each square is one block." : "";
     error = !!locked;
-    redraw(); message();
+    showLayer();
   };
 
   const cancel = () => {
     if (!drag) return;
     const { id } = drag; drag = null;
     if (grid.hasPointerCapture(id)) grid.releasePointerCapture(id);
-    redraw();
+    drawGrid();
   };
   const choose = (p: Blueprint) => {
     cancel(); plan = p; history = new History(p);
@@ -178,7 +186,7 @@ export function blueprintEditor(desk: Desk) {
     turns = 0; cursor = null;
     paper.zoom(Math.max(design.w, design.d) > 16 ? SIDE : 16);
     paper.pan(design.cx - 7, design.cz - 7);
-    name.value = p.name; refreshLibrary(); page("draw"); update();
+    name.value = p.name; refreshLibrary(); page("draw"); syncZoom(); update(design);
   };
   const add = (p: Blueprint) => {
     if (plans.length >= MAX_PLANS) { message("The library is full. Delete a plan to make room.", true); return; }
@@ -186,9 +194,9 @@ export function blueprintEditor(desk: Desk) {
   };
   const commit = (pixels: Uint8Array) => {
     try {
-      if (history.commit(y, pixels, unlocked)) changed();
-      update();
-    } catch (e) { redraw(); message((e as Error).message, true); }
+      if (history.commit(y, pixels, unlocked)) { changed(); update(); }
+      else showLayer();
+    } catch (e) { drawGrid(); message((e as Error).message, true); }
   };
   const undo = (redo: boolean) => {
     cancel();
@@ -196,10 +204,10 @@ export function blueprintEditor(desk: Desk) {
     if (target === undefined) return;
     y = target; changed(); update();
   };
-  const go = (level: number) => { cancel(); y = clamp(level, 0, SIDE - 1); update(); };
+  const go = (level: number) => { cancel(); y = clamp(level, 0, SIDE - 1); showLayer(); };
   const zoom = (span: number, u?: number, v?: number) => {
     if (drag) return;
-    paper.zoom(span, u, v); cursor = null; redraw();
+    paper.zoom(span, u, v); cursor = null; syncZoom(); drawGrid();
   };
 
   library.onchange = () => { if (plans.length) choose(plans[library.selectedIndex]); };
@@ -241,7 +249,7 @@ export function blueprintEditor(desk: Desk) {
       message(`${TOOL[id].name} is locked. It comes with ${stars} stars.`, true);
     } else selectBrush(m);
   };
-  get("[data-turn]").onclick = () => { turns = (turns + 1) % 4; update(); };
+  get("[data-turn]").onclick = () => { turns = (turns + 1) % 4; preview(); message(); };
   get("[data-up]").onclick = () => go(y + 1);
   get("[data-down]").onclick = () => go(y - 1);
   floors.onchange = () => go(+floors.value);
@@ -249,7 +257,7 @@ export function blueprintEditor(desk: Desk) {
   get("[data-clear]").onclick = () => commit(new Uint8Array(SIDE * SIDE));
   get("[data-undo]").onclick = () => undo(false);
   get("[data-redo]").onclick = () => undo(true);
-  get("[data-pan]").onclick = () => { pan = !pan; redraw(); message(pan ? "Drag the grid to move it. Tap Pan again to draw." : hint); };
+  get("[data-pan]").onclick = () => { pan = !pan; syncZoom(); message(pan ? "Drag the grid to move it. Tap Pan again to draw." : hint); };
   get("[data-out]").onclick = () => zoom(paper.span * 2);
   get("[data-in]").onclick = () => zoom(paper.span / 2);
   get("[data-fit]").onclick = () => zoom(SIDE);
@@ -263,9 +271,12 @@ export function blueprintEditor(desk: Desk) {
   const dragTo = (e: PointerEvent) => {
     if (drag && drag.id !== e.pointerId) return;
     const [u, v] = relative(e);
-    cursor = paper.at(u, v);
+    const next = paper.at(u, v);
+    if (!drag && cursor?.x === next?.x && cursor?.z === next?.z) return;
+    cursor = next;
     if (drag) {
       if (drag.pixels) {
+        if (cursor && cursor.x === drag.last?.x && cursor.z === drag.last.z) return;
         if (cursor) stroke(drag.pixels, drag.last ?? cursor, cursor, drag.ink);
         drag.last = cursor;
       } else {
@@ -273,7 +284,7 @@ export function blueprintEditor(desk: Desk) {
         paper.pan(drag.x + (drag.u - u) * paper.span, drag.z + (drag.v - v) * paper.span);
       }
     }
-    redraw();
+    drawGrid();
   };
   grid.onpointerdown = e => {
     if (drag || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
@@ -287,13 +298,13 @@ export function blueprintEditor(desk: Desk) {
     dragTo(e);
   };
   grid.onpointermove = dragTo;
-  grid.onpointerleave = () => { if (!drag) { cursor = null; redraw(); } };
+  grid.onpointerleave = () => { if (!drag) { cursor = null; drawGrid(); } };
   grid.onpointerup = e => {
     if (drag?.id !== e.pointerId) return;
     dragTo(e);
     const pixels = drag.pixels; drag = null;
     if (e.pointerType === "touch") cursor = null;
-    if (pixels) commit(pixels); else redraw();
+    if (pixels) commit(pixels); else drawGrid();
   };
   grid.onpointercancel = grid.onlostpointercapture = e => { if (drag?.id === e.pointerId) cancel(); };
   grid.oncontextmenu = e => e.preventDefault();
@@ -313,7 +324,7 @@ export function blueprintEditor(desk: Desk) {
     const follow = (x: number, start: number) => clamp(start, x - paper.span + 1, x);
     paper.pan(follow(cursor.x, paper.x), follow(cursor.z, paper.z));
     if (key.startsWith("Arrow")) {
-      redraw(); message(`Column ${cursor.x + 1}, row ${cursor.z + 1}. Space paints. Delete erases.`);
+      drawGrid(); message(`Column ${cursor.x + 1}, row ${cursor.z + 1}. Space paints. Delete erases.`);
     } else {
       const pixels = layer(plan, y).slice();
       stroke(pixels, cursor, cursor, key === "Enter" || key === " " ? mat : M.EMPTY);

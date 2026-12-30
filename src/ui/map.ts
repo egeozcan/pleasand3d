@@ -1,6 +1,6 @@
 /* The field map is a snapshot of the real valley, including anything the
    player has built, flooded or dug since the last time it was opened. */
-import { W, D, H, at, YS, type World } from "../sim/world.ts";
+import { W, D, at, YS, type World } from "../sim/world.ts";
 import { DEF, KIND, M } from "../sim/mats.ts";
 import { LOOKS } from "../sim/looks.ts";
 import { clamp } from "../sim/util.ts";
@@ -20,7 +20,9 @@ export function terrain(w: World, look: number) {
   const colors = DEF.map((m, id) => (LOOKS[look].paint?.[id] ?? m.cols).map(c => parseInt(c.slice(1), 16)));
   const ignore = DEF.map(m => m.thin || m.kind === KIND.GAS || m.kind === KIND.FIRE);
   for (let z = 0, k = 0; z < D; z++) for (let x = 0; x < W; x++, k++) {
-    let y = H - 1, i = at(x, y, z);
+    // The world already knows most column tops. Look past wisps of
+    // smoke and vegetation, keeping empty columns at the valley floor.
+    let y = Math.max(0, w.top(x, z)), i = at(x, y, z);
     while (y && (!w.m[i] || ignore[w.m[i]])) { i -= YS; y--; }
     height[k] = y; mat[k] = w.m[i]; shade[k] = w.s[i];
     if (mat[k] === M.WATER) {

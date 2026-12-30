@@ -36,7 +36,11 @@ function schedule() {
   if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
 }
 function interact(event?: Event) {
-  if (playing && event && event.type !== "blur" && (!ui.sheet || event.type === "click")) savePending = true;
+  // The drawing desk reports edits through host.changed(). Browsing layers
+  // or turning the preview alone shouldn't copy the whole valley into storage.
+  if (playing && event && event.type !== "blur") {
+    if (!ui.sheet || (event.type === "click" && ui.sheet.id !== "blueprints")) savePending = true;
+  }
   clearTimeout(idleTimer);
   redrawUntil = performance.now() + 350;
   schedule();

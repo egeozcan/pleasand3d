@@ -15,11 +15,14 @@ export function drawModel(canvas: HTMLCanvasElement, model: Shape) {
   g.clearRect(0, 0, w, h);
   if (!model.blocks.length) return;
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  // Colours can change with the valley. Shade each material once per preview.
+  const palette: string[][] = [];
   const blocks = model.blocks.map(({ x, y, z, m }) => {
     const u = x - z, v = (x + z) / 2 - y;
     left = Math.min(left, u - 1); right = Math.max(right, u + 1);
     top = Math.min(top, v - 0.5); bottom = Math.max(bottom, v + 1.5);
-    return { u, v, depth: x + y + z, color: DEF[m].cols[0] };
+    const colors = palette[m] ??= [0.82, 0.62, 1.16].map(light => shade(DEF[m].cols[0], light));
+    return { u, v, depth: x + y + z, colors };
   });
   const size = Math.min(w * 0.86 / (right - left), h * 0.83 / (bottom - top), w / 4);
   const face = (color: string, x: number, y: number, dx: number, dy: number, ex: number, ey: number) => {
@@ -32,10 +35,10 @@ export function drawModel(canvas: HTMLCanvasElement, model: Shape) {
   g.scale(size, size);
   g.lineJoin = "round"; g.lineWidth = Math.min(0.055, 1.5 / size);
   g.strokeStyle = "#18122972";
-  for (const { u, v, color } of blocks.sort((a, b) => a.depth - b.depth)) {
-    face(shade(color, 0.82), u - 1, v, 1, 0.5, 0, 1);
-    face(shade(color, 0.62), u + 1, v, -1, 0.5, 0, 1);
-    face(shade(color, 1.16), u, v - 0.5, 1, 0.5, -1, 0.5);
+  for (const { u, v, colors } of blocks.sort((a, b) => a.depth - b.depth)) {
+    face(colors[0], u - 1, v, 1, 0.5, 0, 1);
+    face(colors[1], u + 1, v, -1, 0.5, 0, 1);
+    face(colors[2], u, v - 0.5, 1, 0.5, -1, 0.5);
   }
   g.restore();
 }
