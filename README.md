@@ -71,8 +71,11 @@ You can also import a version 1 blueprint from the original **Pleasand**. It sta
 npm ci
 npm run dev     # a local server
 npm test        # the sand, the village and the wishes, without a screen
+npm run bench   # fixed-seed CPU timings for all four landscapes and a blocked island route
 npm run build   # type-checks, then writes dist/
 ```
+
+For performance comparisons, run the benchmark on both revisions with the same Node version and machine. It reports median milliseconds after a warm-up. Meshing measures the CPU work to build terrain faces and excludes the GPU draw.
 
 Pull requests into `main` run the tests and production build. Pushes to `main` also deploy to GitHub Pages via `.github/workflows/pages.yml`.
 
