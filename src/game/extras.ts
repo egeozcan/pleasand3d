@@ -1,10 +1,11 @@
 /* things that go bump: a fire coming through the grass, and visitors at night. and what people make of whatever the big
    hand has put up. all of it is plain data in the valley, stepped from there. */
 import type { Valley, Folk } from "./valley.ts";
-import { at, W, D, YS, SX, xOf, yOf, zOf } from "../sim/world.ts";
+import { at, W, D, H, YS, SX, xOf, yOf, zOf } from "../sim/world.ts";
 import { LIQUID, M } from "../sim/mats.ts";
 import { clamp, irnd, pick } from "../sim/util.ts";
 import { altered } from "./ahead.ts";
+import { MAX_INK } from "./blueprints.ts";
 
 /* a fire in the grass comes on in lanes, each with a mind of its own, and each can be put out */
 export interface Lane { x: number; z: number; a: number; t: number; out: number; hit: boolean; leap?: number; round?: number; }
@@ -14,7 +15,7 @@ export interface Ball { x: number; y: number; z: number; ox: number; oy: number;
 /* on its way to the moon, with a few of them in it. what it is made of, one voxel at a time */
 export interface Ship { x: number; y: number; z: number; oy: number; vy: number; t: number; cells: [number, number, number, number][]; crew: Folk[]; trip: number; }
 /* something the hand has built, big enough for people to have opinions about */
-export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "pool" | "thing"; picnics: number; t: number; }
+export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "pool" | "thing"; picnics: number; t: number; anchors?: Uint32Array; }
 
 export const DRY = new Set<number>([M.TURF, M.TUFT, M.FLOWER, M.STEM, M.WOOD, M.LEAF, M.PINE, M.BLOSSOM, M.PLANK, M.THATCH, M.DIRT, M.SOIL, M.CROP, M.WHEAT, M.PATH, M.REED, M.BERRY]);
 /* in the dunes there is dry scrub between the stones, and that goes up too. only sand that somebody has put there, or dug, is in the way */
@@ -110,12 +111,119 @@ export function stepShip(v: Valley) {
 }
 
 /* ---- what it is that the hand has built ---- */
-const MADE = new Set<number>([M.PLANK, M.BRICK, M.GLASS, M.ICE, M.LAMP]);
-export function survey(v: Valley, x: number, z: number): Omit<Folly, "name" | "picnics" | "t"> | null {
+export const MADE = new Set<number>([M.PLANK, M.BRICK, M.GLASS, M.ICE, M.LAMP]);
+export const FOLLY_LIMIT = 12, FOLLY_SIZE = 45;
+// Prefer the actual structure. Allow one block of leeway around it for
+// the water in a pool or a shallow covering of sand, including from above.
+export function follyAt(v: Valley, { x, y, z }: { x: number; y: number; z: number }) {
+  const covers = (q: Folly, margin: number) => y >= q.y && y < q.y + q.h + margin &&
+    x >= q.x - margin && x < q.x + q.w + margin && z >= q.z - margin && z < q.z + q.d + margin;
+  const hits = v.follies.filter(q => covers(q, 0));
+  if (hits.length > 1) {
+    // A tower can stand inside another building's open courtyard.
+    const i = at(x, y, z);
+    return hits.find(q => q.anchors?.includes(i)) ?? hits[0];
+  }
+  return hits[0] ?? v.follies.find(q => covers(q, 1));
+}
+
+const neighbors = [1, -1, SX, -SX, YS, -YS];
+
+// Consume only the newly stamped building blocks. The village will check
+// the actual structure (including earlier work) once the hand has moved on.
+export function surveyStarts(ink: Set<number>) {
+  const parts: number[][] = [];
+  for (const start of ink) {
+    ink.delete(start);
+    const part = [start];
+    for (const i of part) for (const step of neighbors) if (ink.delete(i + step)) part.push(i + step);
+    parts.push(part);
+  }
+  // Keep the actual positions until inspection. Any selection of just a
+  // few blocks might melt away. A full plan takes at most 16 KiB here.
+  parts.sort((a, b) => b.length - a.length);
+  // Even a single post might complete an existing building. Pack the
+  // smaller pieces together so scattered ink doesn't bloat the save.
+  if (parts.length > FOLLY_LIMIT) parts.push(parts.splice(FOLLY_LIMIT - 1).flat());
+  return parts.map(part => Uint32Array.from(part));
+}
+
+// Only the packed indices go in a save. The lookup set is transient.
+type Survey = Omit<Folly, "name" | "picnics" | "t"> & { blocks: Set<number> };
+export function survey(v: Valley, x: number, z: number): Survey | null {
   const w = v.w; let s0 = -1; for (let r = 0; r < 5 && s0 < 0; r++) for (let q = -r; q <= r && s0 < 0; q++) for (let p = -r; p <= r; p++) { const X = Math.round(x) + p, Z = Math.round(z) + q; if (!w.inside(X, 1, Z)) continue; const y = w.top(X, Z), i = at(X, y, Z); if (MADE.has(w.m[i]) && !v.owned(i)) { s0 = i; break; } }
-  if (s0 < 0) return null; const seen = new Set<number>([s0]), l = [s0]; let x0 = 999, x1 = 0, y0 = 999, y1 = 0, z0 = 999, z1 = 0, wet = 0, roof = 0, bath = 0;
-  for (let k = 0; k < l.length && k < 2600; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of [1, -1, SX, -SX, YS, -YS]) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
-  const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
+  return s0 < 0 ? null : measure(v, s0);
+}
+
+export function surveyAt(v: Valley, starts: Iterable<number>, enough = FOLLY_SIZE) {
+  const checked = new Set<number>();
+  for (const i of starts) {
+    if (checked.has(i) || !MADE.has(v.w.m[i]) || v.owned(i)) continue;
+    const s = measure(v, i);
+    if (s.n >= enough) return s;
+    // A demolished structure may have broken into several small pieces.
+    for (const j of s.blocks) checked.add(j);
+  }
+  return null;
+}
+
+// A building saved before blueprints only has bounds. Check the original
+// volume, even if a different roof now covers every column above it.
+function* inBuilding(v: Valley, q: Folly) {
+  for (let y = Math.max(0, q.y); y < Math.min(H, q.y + q.h); y++)
+    for (let z = Math.max(0, q.z); z < Math.min(D, q.z + q.d); z++)
+      for (let x = Math.max(0, q.x); x < Math.min(W, q.x + q.w); x++) {
+        const i = at(x, y, z);
+        if (MADE.has(v.w.m[i])) yield i;
+      }
+}
+
+export function stillStanding(v: Valley, q: Folly) {
+  if (q.anchors) {
+    if (surveyAt(v, q.anchors, q.n * 0.35)) return true;
+    if (q.kind !== "wall") return false;
+  }
+  // Old saves have no anchors. A named wall can include separate stretches.
+  return recoverAnchors(v, q);
+}
+
+export function recoverAnchors(v: Valley, q: Folly) {
+  const s = surveyAt(v, inBuilding(v, q), q.n * 0.35);
+  if (!s) return false;
+  q.anchors = s.anchors;
+  return true;
+}
+
+// Copies that touch can form one building. Allow room to join all the
+// structures the village can remember, but bound work on huge landscapes.
+const SURVEY_LIMIT = MAX_INK * FOLLY_LIMIT;
+function measure(v: Valley, s0: number): Survey {
+  const w = v.w, seen = new Set<number>([s0]), queue = [s0];
+  let x0 = W, x1 = 0, y0 = Infinity, y1 = 0, z0 = D, z1 = 0, wet = 0, roof = 0, bath = 0;
+  for (const i of queue) {
+    const x = xOf(i), y = yOf(i), z = zOf(i);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    if (w.m[i + YS] === M.WATER) bath++;
+    const below = w.m[i - YS];
+    let floor = below;
+    for (let q = 2; !floor && q < 9 && y - q > 0; q++) floor = w.m[i - q * YS];
+    if (LIQUID[floor]) wet++;
+    else if (!below && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++;
+    for (const step of neighbors) {
+      if (queue.length >= SURVEY_LIMIT) break;
+      const j = i + step;
+      if (seen.has(j) || !MADE.has(w.m[j]) || v.owned(j)) continue;
+      seen.add(j); queue.push(j);
+    }
+  }
+  const width = x1 - x0 + 1, d = z1 - z0 + 1, h = y1 - y0 + 1, long = Math.max(width, d), n = queue.length;
+  const kind = bath > 11 && bath > n * 0.08 ? "pool"
+    : h >= 11 && h > long * 0.8 ? "tower"
+    : wet > 7 && (h < 5 || long > 2.4 * Math.min(width, d)) && wet > n * 0.12 ? "bridge"
+    : roof > 11 ? "hall" : long >= 11 && h < 9 ? "wall" : "thing";
+  return { blocks: seen, anchors: Uint32Array.from(queue), x: x0, z: z0, y: y0, w: width, d, h, n, kind };
 }
 export const CALLED: Record<Folly["kind"], string[]> = {
   tower: ["Lookout", "Finger", "Tall Thing", "Folly", "Beanpole"], bridge: ["Crossing", "Bridge", "Way Over", "Leap"], wall: ["Wall", "Great Fence", "Line", "Edge"], hall: ["Pavilion", "Roof", "Shelter", "Parlour"], pool: ["Bath", "Plunge", "Lido", "Splash"], thing: ["Folly", "Monument", "Whatsit", "Masterpiece", "Mistake"] };

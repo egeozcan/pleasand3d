@@ -38,6 +38,7 @@ Open **Map** to see all 320 × 320 tiles, including your own handiwork. North is
 | SPACE, C | lift and lower, or set the building height |
 | 1 to 0, [ ] | tools, brush size |
 | H, T | the building list, turn the building |
+| J | draw and stamp a blueprint |
 | Z | undo what you just dug or built |
 | G, V | the bag, roofs on or off |
 | TAB, B, P, M | next wish, the book, pause, sound |
@@ -48,6 +49,21 @@ The valley saves itself in the browser. Older 144 × 144 valleys open in the mid
 The game needs WebGL 2. It starts at **30 fps** with **Picture** set to **auto**. This keeps the valley at about 1.5 million pixels or fewer, even on a large display. The menus and text stay sharp. The village still gets 30 turns a second at normal speed.
 
 In **Options**, choose **low** to save more power, **high** for extra detail, or **60 fps** for smoother motion. You can also fix picture quality with `?q=low`, `?q=medium` or `?q=high`. Press **P** to pause. You can still look around and use tools, and the game stops drawing once the view settles. Switching tabs stops the clock as well.
+
+## Blueprints
+
+Open **BUILD → Blueprints** or press **J**. Try the duck bath for a head start, or draw your own. The clock waits while you draw and place copies. A blueprint uses your material brushes. The peasants keep their wood, stone and other building orders.
+
+- **Draw** one layer from above. Drag to paint, pick **Erase** or right-drag to remove blocks. Use **+**, **−**, **Pan** and **Fit** to get around the grid. On a phone, switch between **Draw**, **Materials** and **3D & files**.
+- **Go up a layer** to build higher. Faint squares show the floor below. A dot marks each layer with blocks in it. **Copy below** replaces the current layer. Turn the 3D preview to check the other side.
+- **Undo** and **Redo** work on whole strokes and layers in the current drawing. Use Ctrl or Cmd + Z, adding Shift to redo. With the grid focused, move with the arrows, paint with Space or Enter and erase with Delete.
+- **Place in valley** and tap or drag to aim. The bottom of your design starts one block above the spot you pick. Turn it with **T** or the turn button and adjust its height with **▲** and **▼**. Right-drag to look around or use two fingers to pan, twist and zoom.
+- **Stamp** makes a copy. Blank squares leave everything alone. Blocks can replace short grass and flowers. If the preview turns red, move or raise the whole design clear of buildings, people, animals and other obstacles. Pick another spot to stamp again, or **Edit** to keep drawing.
+- **Done** or **Esc** returns to the previous tool and speed. Sand falls and water flows when the clock runs. Each stamp takes one valley **Undo** or **Z**. Undo the whole copy before the clock runs to cancel its effects. Once time passes, undo can only put back blocks that are still where you left them.
+
+Each valley saves up to **32 named plans**, each up to **32 × 32 × 32** with **4,096 painted blocks**. Give a plan a name of up to 40 characters. **Export** downloads one plan as JSON. **Import** adds a separate copy from a file up to 256 KiB. If the valley is temporary, export your work before leaving.
+
+You can also import a version 1 blueprint from the original **Pleasand**. It stands upright, with its bottom row on the lowest layer. Every material needs a 3D equivalent. Locked materials stay visible in a drawing, but you must unlock or erase them before placing it. Only the 3D game reads the new files.
 
 ## Building it
 

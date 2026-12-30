@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PerspectiveCamera } from "three";
-import { Hand } from "../src/ui/hand.ts";
+import { Hand, type Hit } from "../src/ui/hand.ts";
+import { blank, brushes, SIDE } from "../src/game/blueprints.ts";
+import { stamp } from "../src/game/stamp.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
 import { D, W } from "../src/sim/world.ts";
@@ -42,6 +44,192 @@ function controls(reduced = true) {
   };
   return { h, v, page, canvas, mouse, finger, frame, captured };
 }
+
+test("aiming a blueprint takes over the primary pointer without painting or losing camera gestures", () => {
+  const { h, v, mouse, finger, captured, frame } = controls();
+  const hits: (Hit | null)[] = [];
+  h.blueprint = { aim(hit) { hits.push(hit); }, panel: h.el, rotate() {}, draw() {} };
+  h.plane = 35;
+  for (const tool of ["camera", "wood"] as const) {
+    h.tool = tool;
+    const { o, d } = h.ray(400, 300), expected = h.cast(o, d);
+    assert.ok(expected);
+    finger("down"); frame(); h.turnOf(); finger("up");
+    assert.deepEqual(hits.at(-1), expected);
+    const n = hits.length, yaw = h.tyaw;
+    mouse("move", 440, 310);
+    mouse("down", 400, 300, false, 2);
+    mouse("move", 480, 300); frame(); mouse("up", 480, 300);
+    assert.notEqual(h.tyaw, yaw);
+    assert.equal(hits.length, n, "hovering and turning leave the anchor alone");
+    const dist = h.tdist;
+    finger("down", 1, 320, 300); finger("down", 2, 480, 300);
+    finger("move", 2, 520, 300); frame(); h.turnOf();
+    finger("up", 2, 520, 300); finger("move", 1, 360, 310); finger("up");
+    assert.ok(h.tdist < dist);
+    assert.equal(hits.at(-1), null, "a pinch leaves no stray aim under the first finger");
+    for (const end of ["cancel", "lost"]) {
+      finger("down"); assert.ok(hits.at(-1));
+      finger(end); assert.equal(hits.at(-1), null);
+    }
+    assert.equal(h.occupied || h.navigating, false);
+    assert.equal(captured.size, 0);
+    assert.equal(h.tool, tool);
+    assert.equal(h.plane, 35);
+    assert.equal(h.undos, 0);
+    assert.equal(h.wishes.acts.length, 0);
+    assert.equal(v.notes.length, 0);
+  }
+});
+
+test("a paused building order checks its plot again after stamping a blueprint", t => {
+  t.mock.method(Math, "random", mulberry(8191));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h, v, frame, finger } = controls();
+  h.frozen = true; h.home(); frame();
+  const house = { kind: "house", look: 0, turn: 0 } as const;
+  h.placing = { ...house };
+  finger("down"); t.mock.timers.tick(130); frame();
+  const fit = h.spot!, hit = h.hit!;
+  assert.ok(fit.ok);
+  finger("cancel"); h.placing = null;
+  // Open the editor and stamp in the middle of the previously valid plot.
+  h.cancel();
+  const p = blank("Post");
+  p.cells[0] = M.PLANK;
+  const x = fit.x + 3, z = fit.z + 3, y = v.w.ground(x, z) + 1;
+  const result = stamp(v, h.wishes, p, { x, y, z, turns: 0 });
+  assert.equal(result.error, "");
+  const fresh = v.nearest("house", hit.px + 0.5, hit.pz + 0.5, 0, 0);
+  assert.notDeepEqual([fresh.x, fresh.z], [fit.x, fit.z]);
+  h.placing = { ...house };
+  finger("down"); finger("up");
+  const placed = v.sites.at(-1)!;
+  assert.deepEqual([placed.kind, placed.x, placed.z], ["house", fresh.x, fresh.z]);
+  assert.equal(v.tick, 0);
+});
+
+test("each blueprint is one valley undo and leaves later changes alone", () => {
+  const { h, v } = controls(), p = blank("Bridge");
+  p.cells[0] = p.cells[2] = M.PLANK;
+  h.blueprint = { aim() {}, panel: h.el, rotate() {}, draw() {} };
+  const y = 52, z = 20;
+  v.w.set(19, y, z, M.FLOWER);
+  for (const x of [20, 40]) {
+    const result = stamp(v, h.wishes, p, { x, y, z, turns: 0 });
+    assert.equal(result.error, "");
+    h.remember(result.undo, result.cancel);
+  }
+  h.blueprint = null;
+  assert.equal(h.undos, 2);
+  assert.ok(h.undoStamp);
+  assert.equal(v.seenOf.painted, 4);
+  assert.ok(h.undo());
+  assert.equal(v.seenOf.painted, 2);
+  assert.deepEqual(v.notes.filter(n => n.k === "painted").map(n => n.x), [19]);
+  assert.deepEqual(h.wishes.acts.map(a => a.x), [19]);
+  for (const dx of [-1, 1]) {
+    assert.equal(v.w.get(40 + dx, y, z), M.EMPTY);
+    assert.equal(v.w.get(20 + dx, y, z), M.PLANK);
+  }
+  v.w.set(21, y, z, M.GLASS);
+  assert.ok(h.undo());
+  assert.equal(v.w.get(19, y, z), M.FLOWER);
+  assert.equal(v.w.get(21, y, z), M.GLASS);
+  assert.equal(v.seenOf.painted, 2, "a partial undo cannot retract the whole stamp");
+  assert.equal(h.undoStamp, false);
+  assert.equal(h.undos, 0);
+});
+
+test("undoing a stamp before the clock runs does not claim a nearby roof", () => {
+  const { h, v } = controls(), p = blank("Post");
+  p.cells[0] = M.PLANK;
+  for (let x = 34; x <= 40; x++) for (let z = 32; z <= 38; z++) v.w.set(x, 52, z, M.BRICK);
+  const result = stamp(v, h.wishes, p, { x: 32, y: 52, z: 32, turns: 0 });
+  assert.equal(result.error, "");
+  h.remember(result.undo, result.cancel);
+  assert.ok(h.undo());
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) h.wishes.step();
+  assert.equal(v.follies.length, 0);
+});
+
+test("lava undone before the clock runs cannot light the rocket", () => {
+  const { h, v } = controls(), p = blank("Fuse");
+  const w = h.wishes = new Wishes(v);
+  v.raise("rocket", 46, 289, 0, true, 0, 35);
+  const { makers } = w as unknown as { makers: { id: string; make(): Parameters<Wishes["add"]>[0] }[] };
+  w.add(makers.find(m => m.id === "rocket")!.make(), "rocket");
+  w.unlocked.add("lava");
+  p.cells[0] = M.LAVA;
+  const aim = { x: 45, y: 36, z: 295, turns: 0 };
+  const result = stamp(v, w, p, aim);
+  assert.equal(result.error, "");
+  h.remember(result.undo, result.cancel);
+  assert.ok(h.undo());
+  assert.equal(v.w.get(45, 36, 295), M.EMPTY);
+  v.step(); w.step();
+  assert.equal(!!v.ship, false);
+  assert.ok(v.sites.some(s => s.kind === "rocket"));
+  assert.equal(stamp(v, w, p, aim).error, "");
+  v.step(); w.step();
+  assert.ok(v.ship);
+});
+
+test("undoing a batch with every material restores the earlier building inspection", () => {
+  const { h, v } = controls(), w = h.wishes;
+  const hall = blank("Hall"), row = blank("Sampler");
+  for (let z = 0; z < 7; z++) hall.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  assert.equal(stamp(v, w, hall, { x: 30, y: 42, z: 299, turns: 0 }).error, "");
+  const before = w.acts.slice();
+  row.cells.set([...brushes.values()]);
+  for (let i = 0; i < 8; i++) {
+    const r = stamp(v, w, row, { x: 58 + i * 32, y: 50, z: 299, turns: 0 });
+    assert.equal(r.error, "");
+    h.remember(r.undo, r.cancel);
+  }
+  assert.equal(w.acts.length, 160);
+  for (let i = 0; i < 8; i++) assert.ok(h.undo());
+  assert.deepEqual(w.acts, before);
+  assert.equal(v.seenOf.painted, 49);
+  for (v.tick = 60; v.tick <= 300; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => f.n), [49]);
+});
+
+test("a pour between stamping and undo keeps the newest 160 actions in order", () => {
+  const { h, v, mouse, frame } = controls(), w = h.wishes;
+  const hall = blank("Hall"), drop = blank("Drop");
+  w.act("seed", 3, 5);
+  for (let z = 0; z < 7; z++) hall.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  assert.equal(stamp(v, w, hall, { x: 30, y: 42, z: 299, turns: 0 }).error, "");
+  for (let i = 0; i < 158; i++) w.act("water", i * 10 % 300, 30);
+  assert.equal(w.acts.length, 160);
+  const keep = w.acts.slice(1);
+  drop.cells[0] = M.WATER;
+  const r = stamp(v, w, drop, { x: 80, y: 42, z: 299, turns: 0 });
+  assert.equal(r.error, "");
+  h.remember(r.undo, r.cancel);
+  h.tool = "sand"; h.frozen = true;
+  mouse("down"); frame(); h.turnOf(); mouse("up");
+  const pour = w.acts.at(-1)!;
+  assert.equal(pour.k, "sand");
+  assert.ok(h.undo());
+  assert.deepEqual(w.acts, [...keep, pour]);
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => f.n), [49]);
+});
+
+test("undoing blocks after a turn keeps the action the village already saw", () => {
+  const { h, v } = controls(), p = blank("Plank");
+  p.cells[0] = M.PLANK;
+  const result = stamp(v, h.wishes, p, { x: 32, y: 52, z: 32, turns: 0 });
+  assert.equal(result.error, "");
+  h.remember(result.undo, result.cancel);
+  v.step(); h.wishes.step();
+  assert.ok(h.undo());
+  assert.equal(v.w.get(32, 52, 32), M.EMPTY);
+  assert.equal(v.seenOf.painted, 1);
+  assert.equal(h.wishes.acts.length, 1);
+});
 
 test("the paused camera finishes a glide and goes idle until the next interaction", () => {
   const { h, frame, mouse } = controls(false);
