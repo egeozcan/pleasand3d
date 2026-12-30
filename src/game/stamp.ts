@@ -4,7 +4,7 @@ import type { Body } from "./body.ts";
 import { M } from "../sim/mats.ts";
 import { at, W } from "../sim/world.ts";
 import type { Giant, Valley } from "./valley.ts";
-import type { ToolId, Wishes } from "./wishes.ts";
+import { ACTION_LIMIT, type ToolId, type Wishes } from "./wishes.ts";
 
 export interface Aim { x: number; y: number; z: number; turns: number }
 export interface Preview { blocks: Block[]; error: string }
@@ -135,6 +135,7 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
   // materials. Group by connected pieces for the village's inspection.
   for (const part of surveyStarts(building)) groups.get(v.w.m[part[0]])!.starts.push(part);
   const tick = v.tick, firstNote = v.notes.length;
+  const displaced = wishes.acts.slice(0, Math.max(0, wishes.acts.length + groups.size - ACTION_LIMIT));
   for (const [m, { first, columns, count, starts }] of groups) {
     const { x, y, z } = first;
     wishes.act(brushFor.get(m)!, x, z, { columns: Uint32Array.from(columns), starts });
@@ -145,7 +146,8 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
   const actions = wishes.acts.slice(-groups.size), notes = v.notes.slice(firstNote);
   function cancel() {
     if (v.tick !== tick) return; // The simulation already saw the stamp.
-    wishes.acts = wishes.acts.filter(a => !actions.includes(a));
+    const remaining = wishes.acts.filter(a => !actions.includes(a));
+    wishes.acts = displaced.concat(remaining).slice(-ACTION_LIMIT);
     for (const note of notes) {
       const i = v.notes.indexOf(note);
       if (i < 0) continue;

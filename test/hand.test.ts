@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PerspectiveCamera } from "three";
 import { Hand, type Hit } from "../src/ui/hand.ts";
-import { blank } from "../src/game/blueprints.ts";
+import { blank, brushes, SIDE } from "../src/game/blueprints.ts";
 import { stamp } from "../src/game/stamp.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
@@ -173,6 +173,26 @@ test("lava undone before the clock runs cannot light the rocket", () => {
   assert.equal(stamp(v, w, p, aim).error, "");
   v.step(); w.step();
   assert.ok(v.ship);
+});
+
+test("undoing a batch with every material restores the earlier building inspection", () => {
+  const { h, v } = controls(), w = h.wishes;
+  const hall = blank("Hall"), row = blank("Sampler");
+  for (let z = 0; z < 7; z++) hall.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  assert.equal(stamp(v, w, hall, { x: 30, y: 42, z: 299, turns: 0 }).error, "");
+  const before = w.acts.slice();
+  row.cells.set([...brushes.values()]);
+  for (let i = 0; i < 8; i++) {
+    const r = stamp(v, w, row, { x: 58 + i * 32, y: 50, z: 299, turns: 0 });
+    assert.equal(r.error, "");
+    h.remember(r.undo, r.cancel);
+  }
+  assert.equal(w.acts.length, 160);
+  for (let i = 0; i < 8; i++) assert.ok(h.undo());
+  assert.deepEqual(w.acts, before);
+  assert.equal(v.seenOf.painted, 49);
+  for (v.tick = 60; v.tick <= 300; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => f.n), [49]);
 });
 
 test("undoing blocks after a turn keeps the action the village already saw", () => {

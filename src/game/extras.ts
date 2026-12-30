@@ -1,7 +1,7 @@
 /* things that go bump: a fire coming through the grass, and visitors at night. and what people make of whatever the big
    hand has put up. all of it is plain data in the valley, stepped from there. */
 import type { Valley, Folk } from "./valley.ts";
-import { at, W, D, YS, SX, xOf, yOf, zOf } from "../sim/world.ts";
+import { at, W, D, H, YS, SX, xOf, yOf, zOf } from "../sim/world.ts";
 import { LIQUID, M } from "../sim/mats.ts";
 import { clamp, irnd, pick } from "../sim/util.ts";
 import { altered } from "./ahead.ts";
@@ -167,27 +167,31 @@ export function surveyAt(v: Valley, starts: Iterable<number>, enough = FOLLY_SIZ
   return null;
 }
 
+// A building saved before blueprints only has bounds. Check the original
+// volume, even if a different roof now covers every column above it.
+function* inBuilding(v: Valley, q: Folly) {
+  for (let y = Math.max(0, q.y); y < Math.min(H, q.y + q.h); y++)
+    for (let z = Math.max(0, q.z); z < Math.min(D, q.z + q.d); z++)
+      for (let x = Math.max(0, q.x); x < Math.min(W, q.x + q.w); x++) {
+        const i = at(x, y, z);
+        if (MADE.has(v.w.m[i])) yield i;
+      }
+}
+
 export function stillStanding(v: Valley, q: Folly) {
-  const enough = q.n * 0.35;
   if (q.anchors) {
-    if (surveyAt(v, q.anchors, enough)) return true;
+    if (surveyAt(v, q.anchors, q.n * 0.35)) return true;
     if (q.kind !== "wall") return false;
   }
   // Old saves have no anchors. A named wall can include separate stretches.
-  const found = (x: number, z: number) => {
-    const s = survey(v, x, z);
-    if (!s || s.n < enough) return false;
-    // The surface search can reach a neighbour, even on a different floor.
-    for (const i of s.blocks) {
-      const x = xOf(i), y = yOf(i), z = zOf(i);
-      if (x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h && z >= q.z && z < q.z + q.d) return true;
-    }
-    return false;
-  };
-  if (found(q.x + q.w / 2, q.z + q.d / 2)) return true;
-  for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++)
-    if (found(q.x + q.w * a / 4, q.z + q.d * b / 4)) return true;
-  return false;
+  return recoverAnchors(v, q);
+}
+
+export function recoverAnchors(v: Valley, q: Folly) {
+  const s = surveyAt(v, inBuilding(v, q), q.n * 0.35);
+  if (!s) return false;
+  q.anchors = s.anchors;
+  return true;
 }
 
 // Copies that touch can form one building. Allow room to join all the

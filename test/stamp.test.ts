@@ -211,6 +211,30 @@ test("reloading a paused valley keeps unfinished inspections, but never repeats 
   assert.equal(again.w.bag.some(e => e.k === "folly"), false);
 });
 
+test("a roof saved before blueprints keeps its name and visits under a new floor", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  for (let x = 27; x <= 33; x++) for (let z = 296; z <= 302; z++) v.w.set(x, 42, z, M.PLANK);
+  w.act("wood", 30, 299);
+  for (const tick of [60, 120, 180, 240]) { v.tick = tick; w.step(); }
+  const roof = v.follies[0];
+  roof.picnics = 7;
+  delete roof.anchors;
+  const legacy = structuredClone(pack(v, w, {}));
+  delete legacy.valley.blueprints;
+  Reflect.deleteProperty(legacy.wishes, "acts");
+  const opened = unpack(legacy);
+  assert.equal(opened.v.follies[0].anchors?.length, 49);
+  const p = blank("New floor");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  assert.equal(stamp(opened.v, opened.w, p, { x: 30, y: 49, z: 299, turns: 0 }).error, "");
+  for (let t = 270; t <= 900; t += 30) { opened.v.tick = t; opened.w.step(); }
+  assert.deepEqual(opened.v.follies.map(f => f.y), [42, 49]);
+  const lower = opened.v.follies[0];
+  assert.equal(lower.name, roof.name);
+  assert.equal(lower.picnics, 7);
+  assert.equal(lower.anchors?.length, 49);
+});
+
 test("each stacked wall can be identified on its own level", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Wall");

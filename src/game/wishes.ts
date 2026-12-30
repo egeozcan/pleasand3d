@@ -11,7 +11,7 @@ import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 import { LAKE_Y } from "../sim/gen.ts";
 import { PERKS, type PerkId } from "./perks.ts";
 import { waits } from "./tasks.ts";
-import { AWAY, burst, CALLED, FOLLY_LIMIT, FOLLY_SIZE, grassy, launch, raiseSpooks, rollBall, startBlaze, stepBalls, stepBlaze, stepSpooks, stillStanding, survey, surveyAt, WHAT } from "./extras.ts";
+import { AWAY, burst, CALLED, FOLLY_LIMIT, FOLLY_SIZE, grassy, launch, raiseSpooks, recoverAnchors, rollBall, startBlaze, stepBalls, stepBlaze, stepSpooks, stillStanding, survey, surveyAt, WHAT } from "./extras.ts";
 import { across, COMING, helps, lampBy, round, type Help, type Line } from "./ahead.ts";
 import type { SiteKind } from "./plans.ts";
 import type { IdeaId } from "./ideas.ts";
@@ -82,6 +82,7 @@ export function exposedGold(m: Uint8Array, width: number, depth: number) {
   return n;
 }
 
+export const ACTION_LIMIT = 160;
 interface Stamp { columns: Uint32Array; starts: Uint32Array[] }
 interface Action { x: number; z: number; k: string; t: number; stamp?: Stamp }
 
@@ -113,7 +114,7 @@ export class Wishes {
     if (!stamp) for (let q = a.length - 1; q >= 0 && q > a.length - 6; q--) {
       if (!a[q].stamp && a[q].k === k && Math.hypot(a[q].x - x, a[q].z - z) < 5) { a[q].t = t; return; }
     }
-    a.push({ k, x, z, t, stamp }); if (a.length > 160) a.shift();
+    a.push({ k, x, z, t, stamp }); if (a.length > ACTION_LIMIT) a.shift();
   }
   near(x: number, z: number, r: number, secs: number, ...kinds: string[]) {
     const t = this.v.tick - secs * TPS;
@@ -303,9 +304,10 @@ export class Wishes {
     const acts = live ? [] : this.acts.filter(a => a.stamp);
     return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live, acts, dropped: this.dropped, once: this.once, side: this.side, ask: this.ask, askT: this.askT, asked: this.asked, dare: this.dare, daring: this.daring, truce: this.truce, soaked: this.soaked,
     open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
-  private living() { const l = this.live, w = l && this.open.find(q => q.id === l.id && !q.done && !q.verdict); return w ? { ...l, w: { have: w.have, stars: w.stars, born: w.born, title: w.title }, before: this.before, worst: this.worst, burnt: this.burnt, own: this.own, set: this.set, early: this.early, acts: this.acts.slice(-160) } : null; }
+  private living() { const l = this.live, w = l && this.open.find(q => q.id === l.id && !q.done && !q.verdict); return w ? { ...l, w: { have: w.have, stars: w.stars, born: w.born, title: w.title }, before: this.before, worst: this.worst, burnt: this.burnt, own: this.own, set: this.set, early: this.early, acts: this.acts.slice(-ACTION_LIMIT) } : null; }
   restore(d: ReturnType<Wishes["keep"]>) {
     const { open, live, ...rest } = d; Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.stars = this.stars; this.v.gusty = false; if (!live) { this.v.vent = null; this.v.giant = null; this.v.shut.clear(); this.v.blaze = []; this.v.spooks = []; this.v.balls = []; this.v.ducks = this.v.ducks.filter(d => !d.goose); this.v.clouds = this.v.clouds.filter(c => c.kind !== "storm"); this.v.meteors.length = 0; } this.v.follies ??= []; this.dropped ??= []; this.once ??= new Set(); this.v.w.damp = this.soaked ? 0.15 : this.v.perks.has("damp") ? 0.5 : 1; this.nowKind = -1; this.said = null;
+    for (const q of this.v.follies) if (!q.anchors) recoverAnchors(this.v, q);
     /* going away in the middle of it does not make it go away: it goes on from where it was. (an older book only says which one it was, and that one starts again) */
     if (live) { this.again = -1; Object.assign(this, { before: live.before, worst: live.worst, burnt: live.burnt, own: live.own, set: live.set, early: live.early, acts: live.acts }); this.live = { id: live.id, kind: live.kind, hard: live.hard, s: live.s, w: live.w }; this.goOn(); }
     else if (this.again >= 0) { this.troubleT = 1; this.resume = this.sandbox; }
