@@ -307,12 +307,15 @@ export class Wishes {
     const live = this.living();
     const acts = live ? [] : this.acts.filter(a => a.stamp);
     return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live, acts, dropped: this.dropped, once: this.once, side: this.side, ask: this.ask, askT: this.askT, asked: this.asked, dare: this.dare, daring: this.daring, truce: this.truce, soaked: this.soaked,
+    // Nonzero counts already imply a measurement. Only a measured zero
+    // needs distinguishing from an untouched valley in an older save.
+    ...(this.gold0 === 0 && this.goldMeasured ? { goldMeasured: true } : {}),
     open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
   private living() { const l = this.live, w = l && this.open.find(q => q.id === l.id && !q.done && !q.verdict); return w ? { ...l, w: { have: w.have, stars: w.stars, born: w.born, title: w.title }, before: this.before, worst: this.worst, burnt: this.burnt, own: this.own, set: this.set, early: this.early, acts: this.acts.slice(-ACTION_LIMIT) } : null; }
   restore(d: ReturnType<Wishes["keep"]>) {
-    // Older saves also used zero for a baseline that had yet to be measured.
-    this.goldMeasured = !!d.gold0;
-    const { open, live, ...rest } = d; Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.stars = this.stars; this.v.gusty = false; if (!live) { this.v.vent = null; this.v.giant = null; this.v.shut.clear(); this.v.blaze = []; this.v.spooks = []; this.v.balls = []; this.v.ducks = this.v.ducks.filter(d => !d.goose); this.v.clouds = this.v.clouds.filter(c => c.kind !== "storm"); this.v.meteors.length = 0; } this.v.follies ??= []; this.dropped ??= []; this.once ??= new Set(); this.v.w.damp = this.soaked ? 0.15 : this.v.perks.has("damp") ? 0.5 : 1; this.nowKind = -1; this.said = null;
+    const { open, live, goldMeasured, ...rest } = d;
+    this.goldMeasured = !!d.gold0 || goldMeasured === true;
+    Object.assign(this, rest); this.open = []; if (!this.sandbox) this.v.room = Math.min(26, 6 + Math.floor(this.stars * 0.55)); this.v.stars = this.stars; this.v.gusty = false; if (!live) { this.v.vent = null; this.v.giant = null; this.v.shut.clear(); this.v.blaze = []; this.v.spooks = []; this.v.balls = []; this.v.ducks = this.v.ducks.filter(d => !d.goose); this.v.clouds = this.v.clouds.filter(c => c.kind !== "storm"); this.v.meteors.length = 0; } this.v.follies ??= []; this.dropped ??= []; this.once ??= new Set(); this.v.w.damp = this.soaked ? 0.15 : this.v.perks.has("damp") ? 0.5 : 1; this.nowKind = -1; this.said = null;
     for (const q of this.v.follies) if (!q.anchors) recoverAnchors(this.v, q);
     /* going away in the middle of it does not make it go away: it goes on from where it was. (an older book only says which one it was, and that one starts again) */
     if (live) { this.again = -1; Object.assign(this, { before: live.before, worst: live.worst, burnt: live.burnt, own: live.own, set: live.set, early: live.early, acts: live.acts }); this.live = { id: live.id, kind: live.kind, hard: live.hard, s: live.s, w: live.w }; this.goOn(); }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Nav } from "../src/game/nav.ts";
 import { Valley } from "../src/game/valley.ts";
 import { exposedGold, Wishes } from "../src/game/wishes.ts";
+import { pack, unpack } from "../src/save.ts";
 import { M } from "../src/sim/mats.ts";
 import { mulberry } from "../src/sim/util.ts";
 import { D, H, W, World, at } from "../src/sim/world.ts";
@@ -76,26 +77,40 @@ test("a busy turn needs one island search and one gold scan, including the disco
   assert.equal(w.open.find(o => o.id === "gold")?.have, 4);
 });
 
-test("no visible gold is a valid baseline, including after loading an old zero count", t => {
+test("a measured zero survives saving between exposing gold and the next discovery check", t => {
   const v = new Valley(7), w = new Wishes(v, true);
   const m = v.w.m;
   for (let i = m.indexOf(M.GOLD); i >= 0; i = m.indexOf(M.GOLD, i + 1)) m[i] = M.STONE;
   v.tick = 320;
-  const saved = structuredClone(w.keep());
-  w.restore(structuredClone(saved));
   const scans = t.mock.method(w, "goldOpen");
-  for (; v.tick < 360; v.tick++) w.step();
+  for (; v.tick < 359; v.tick++) w.step();
   assert.equal(scans.mock.callCount(), 1);
+  assert.equal(w.keep().gold0, 0);
   for (let x = 20; x < 23; x++) v.w.set(x, 57, 20, M.GOLD);
-  w.act("dig", 20, 20); w.step();
-  assert.ok(w.found.has("gold"));
+  const restored = unpack(structuredClone(pack(v, w, {})), "sandbox");
+  for (const game of [{ v, w }, restored]) {
+    assert.equal(game.v.tick, 359);
+    game.v.tick++;
+    game.w.act("dig", 20, 20); game.w.step();
+    assert.ok(game.w.found.has("gold"));
+    assert.equal(game.w.keep().gold0, 0);
+  }
   assert.equal(scans.mock.callCount(), 2);
+});
 
-  // Loading an uninitialized legacy baseline must not credit existing gold.
-  const loaded = new Wishes(v, true);
-  loaded.restore(saved);
-  loaded.act("dig", 20, 20); loaded.step();
-  assert.ok(!loaded.found.has("gold"));
+test("older saves without the measurement flag keep nonzero baselines and recheck zero", () => {
+  const v = new Valley(7), w = new Wishes(v, true);
+  v.tick = 360;
+  assert.ok(w.goldOpen() > 3);
+  for (const gold0 of [0, 1]) {
+    const saved = structuredClone(w.keep());
+    Reflect.deleteProperty(saved, "goldMeasured");
+    const loaded = new Wishes(v, true);
+    loaded.restore({ ...saved, gold0 });
+    loaded.act("dig", 20, 20); loaded.step();
+    assert.equal(loaded.found.has("gold"), gold0 !== 0);
+    assert.equal(loaded.keep().gold0, gold0 || w.goldOpen());
+  }
 });
 
 test("gold counts exclude the padded rim and only check sides and the top for air", () => {
