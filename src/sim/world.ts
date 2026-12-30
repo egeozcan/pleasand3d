@@ -51,6 +51,7 @@ function sinks(c: number, d: number) {
   return LIQUID[d] === 1 && DENS[c] > DENS[d];
 }
 const SUPPORTS_SAND = Uint8Array.from(DEF, (_, c) => sinks(M.SAND, c) ? 0 : 1);
+const LIQUID_SETTLE_TURNS = 46;
 
 export const MAXBITS = 6000;
 
@@ -483,7 +484,7 @@ export class World {
          the diagonals. Keep the same direction and diagonal rolls. */
       if (m[i - YS] === c && m[i - 1] === c && m[i + 1] === c && m[i - SX] === c && m[i + SX] === c) {
         if (LIQUID[m[i + YS]]) { irnd(4); return; }
-        if (m[i + YS] === M.EMPTY && this.a[i] >= 46 &&
+        if (m[i + YS] === M.EMPTY && this.a[i] >= LIQUID_SETTLE_TURNS &&
             m[i - SX - 1] && m[i - SX + 1] && m[i + SX - 1] && m[i + SX + 1]) {
           irnd(4); irnd(2); return;
         }
@@ -529,7 +530,7 @@ export class World {
       }
     }
     const still = this.a[i];
-    if (still < 46) {
+    if (still < LIQUID_SETTLE_TURNS) {
       this.a[i] = still + 1; this.stay(i);
       if (still < 34) { const j = i + SIDE[irnd(4)]; if (m[j] === M.EMPTY) this.swap(i, j); }
       else if (still === 40 && c !== M.LAVA && c !== M.HONEY) this.level(i);
