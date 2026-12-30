@@ -47,15 +47,18 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
     const i = at(b.x, b.y, b.z);
     undo.push(i, v.w.m[i], b.m);
     v.w.put(i, b.m);
+    // Discoveries check for nearby brush use. Cover the whole footprint
+    // without filling the action history with every block of a wall.
+    const tool = brushFor.get(b.m)!;
+    if (!wishes.near(b.x, b.z, 8, 0, tool)) wishes.act(tool, b.x, b.z);
+    if (b.m !== M.PLANK && b.m !== M.BRICK && b.m !== M.ICE && b.m !== M.GLASS) continue;
     const group = groups.get(b.m);
     if (group) group.count++;
     else groups.set(b.m, { first: b, count: 1 });
   }
   for (const [m, { first, count }] of groups) {
     const { x, y, z } = first;
-    wishes.act(brushFor.get(m)!, x, z);
-    if (m === M.PLANK || m === M.BRICK || m === M.ICE || m === M.GLASS)
-      v.note("painted", x, y, z, count, undefined, String(m));
+    v.note("painted", x, y, z, count, undefined, String(m));
   }
   return { error, undo };
 }

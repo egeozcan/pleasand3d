@@ -45,6 +45,29 @@ test("the same asymmetric, even-width plan previews and lands exactly after each
   assert.ok(w.near(spot.x, spot.z, 3, 1, "sand"));
 });
 
+test("discovery credit covers both ends of a wide blueprint and skips the gap", t => {
+  t.mock.method(Math, "random", mulberry(13));
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Two orchards");
+  v.tick = 10;
+  v.w.set(spot.x - 15, spot.y - 1, spot.z, M.PLANK);
+  v.w.set(spot.x + 16, spot.y - 1, spot.z, M.TURF);
+  for (const i of [0, SIDE - 1]) {
+    layer(p, 0)[i] = M.SEED;
+    layer(p, 1)[i] = M.WATER;
+  }
+  for (let y = 2; y <= 8; y++) layer(p, y)[0] = M.WATER;
+  assert.equal(stamp(v, w, p, spot).error, "");
+  const tree = (x: number) => w.mine({ k: "tree", x, z: spot.z });
+  assert.ok(tree(spot.x - 15) && tree(spot.x + 16));
+  assert.equal(tree(spot.x), false);
+  assert.equal(w.acts.length, 4, "stacked water counts once at each end");
+  v.step();
+  assert.ok(v.notes.some(n => n.k === "tree" && n.x === spot.x + 16.5));
+  w.step();
+  assert.ok(w.found.has("tree"), "the tree grew at the far end of the stamp");
+});
+
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
