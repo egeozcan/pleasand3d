@@ -2,7 +2,7 @@ import { brushFor, shape, validCells, type Block, type Blueprint } from "./bluep
 import { MADE, surveyStarts } from "./extras.ts";
 import type { Body } from "./body.ts";
 import { M } from "../sim/mats.ts";
-import { at } from "../sim/world.ts";
+import { at, W } from "../sim/world.ts";
 import type { Giant, Valley } from "./valley.ts";
 import type { ToolId, Wishes } from "./wishes.ts";
 
@@ -75,7 +75,7 @@ function inGiant(g: Giant, x: number, y: number, z: number) {
   if (dy < 10.5 && side < 5.5 && forward > -8.5 && forward < 6.5) return true;
   const wingsOut = g.fly > 0 || g.scared > 0 || g.oy - g.y > 0.3;
   if (wingsOut && dy < 14.5 && side < 11.5 && Math.abs(forward) < 5.5) return true;
-  if (side >= 3.5 || forward <= (g.scared ? -2.5 : -0.5)) return false;
+  if (side >= 3.75 || forward <= (g.scared ? -2.5 : -0.5)) return false;
   return g.peck > 0 ? dy > 1 && forward < 14 : dy > 5.5 && forward < 10.5;
 }
 
@@ -115,27 +115,28 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
   const undo: number[] = [];
   if (error) return { error, undo };
   const building = new Set<number>();
-  const groups = new Map<number, { spots: Block[]; count: number; starts: number[][] }>();
+  const groups = new Map<number, { first: Block; columns: Set<number>; count: number; starts: Uint32Array[] }>();
   for (const b of blocks) {
     const i = at(b.x, b.y, b.z);
     undo.push(i, v.w.m[i], b.m);
     v.w.put(i, b.m);
     let group = groups.get(b.m);
     if (!group) {
-      group = { spots: [], count: 0, starts: [] };
+      group = { first: b, columns: new Set(), count: 0, starts: [] };
       groups.set(b.m, group);
     }
     group.count++;
     if (MADE.has(b.m)) building.add(i);
-    // Sample actual ink more closely than the smallest discovery radius.
-    if (!group.spots.some(p => Math.hypot(p.x - b.x, p.z - b.z) <= 8)) group.spots.push(b);
+    // Keep every occupied column. Even adjacent blocks can be on opposite
+    // sides of a wish's range, and rotation must not change who gets credit.
+    group.columns.add(b.x + W * b.z);
   }
   // Nearby buildings can be separate, and one building can use several
   // materials. Schedule one inspection per connected piece.
   for (const part of surveyStarts(building)) groups.get(v.w.m[part[0]])!.starts.push(part);
-  for (const [m, { spots, count, starts }] of groups) {
-    const [{ x, y, z }, ...rest] = spots;
-    wishes.act(brushFor.get(m)!, x, z, { alsoAt: rest.map(({ x, z }) => ({ x, z })), starts });
+  for (const [m, { first, columns, count, starts }] of groups) {
+    const { x, y, z } = first;
+    wishes.act(brushFor.get(m)!, x, z, { columns: Uint32Array.from(columns), starts });
     if (MADE.has(m)) v.note("painted", x, y, z, count, undefined, String(m));
   }
   return { error, undo };

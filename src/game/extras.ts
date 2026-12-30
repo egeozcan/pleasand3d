@@ -15,7 +15,7 @@ export interface Ball { x: number; y: number; z: number; ox: number; oy: number;
 /* on its way to the moon, with a few of them in it. what it is made of, one voxel at a time */
 export interface Ship { x: number; y: number; z: number; oy: number; vy: number; t: number; cells: [number, number, number, number][]; crew: Folk[]; trip: number; }
 /* something the hand has built, big enough for people to have opinions about */
-export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "pool" | "thing"; picnics: number; t: number; anchors?: number[]; }
+export interface Folly { x: number; z: number; y: number; w: number; d: number; h: number; n: number; name: string; kind: "tower" | "bridge" | "wall" | "hall" | "pool" | "thing"; picnics: number; t: number; anchors?: Uint32Array; }
 
 export const DRY = new Set<number>([M.TURF, M.TUFT, M.FLOWER, M.STEM, M.WOOD, M.LEAF, M.PINE, M.BLOSSOM, M.PLANK, M.THATCH, M.DIRT, M.SOIL, M.CROP, M.WHEAT, M.PATH, M.REED, M.BERRY]);
 /* in the dunes there is dry scrub between the stones, and that goes up too. only sand that somebody has put there, or dug, is in the way */
@@ -122,9 +122,6 @@ export function follyAt(v: Valley, { x, y, z }: { x: number; y: number; z: numbe
 }
 
 const neighbors = [1, -1, SX, -SX, YS, -YS];
-// Save a few real blocks along the flood fill. The first might melt, and
-// a layer of sand or water can hide all of them from a surface search.
-const anchors = (part: number[]) => part.length <= 3 ? part : [part[0], part[part.length >> 1], part[part.length - 1]];
 
 // Consume only the newly stamped building blocks. The village will check
 // the actual structure (including earlier work) once the hand has moved on.
@@ -136,30 +133,37 @@ export function surveyStarts(ink: Set<number>) {
     for (const i of part) for (const step of neighbors) if (ink.delete(i + step)) part.push(i + step);
     parts.push(part);
   }
-  // On a very scattered plan, look at the largest pieces first.
-  return parts.sort((a, b) => b.length - a.length).slice(0, FOLLY_LIMIT).map(anchors);
+  // Keep the actual positions until inspection. Any selection of just a
+  // few blocks might melt away. A full plan takes at most 16 KiB here.
+  return parts.sort((a, b) => b.length - a.length).slice(0, FOLLY_LIMIT).map(part => Uint32Array.from(part));
 }
 
-// The full set is transient. Only the small sample of anchors goes in a save.
+// Only the packed indices go in a save. The lookup set is transient.
 type Survey = Omit<Folly, "name" | "picnics" | "t"> & { blocks: Set<number> };
 export function survey(v: Valley, x: number, z: number): Survey | null {
   const w = v.w; let s0 = -1; for (let r = 0; r < 5 && s0 < 0; r++) for (let q = -r; q <= r && s0 < 0; q++) for (let p = -r; p <= r; p++) { const X = Math.round(x) + p, Z = Math.round(z) + q; if (!w.inside(X, 1, Z)) continue; const y = w.top(X, Z), i = at(X, y, Z); if (MADE.has(w.m[i]) && !v.owned(i)) { s0 = i; break; } }
   return s0 < 0 ? null : measure(v, s0);
 }
 
-export function surveyAt(v: Valley, starts: number[], enough = FOLLY_SIZE) {
+export function surveyAt(v: Valley, starts: Iterable<number>, enough = FOLLY_SIZE) {
+  const checked = new Set<number>();
   for (const i of starts) {
-    if (!MADE.has(v.w.m[i]) || v.owned(i)) continue;
+    if (checked.has(i) || !MADE.has(v.w.m[i]) || v.owned(i)) continue;
     const s = measure(v, i);
     if (s.n >= enough) return s;
+    // A demolished structure may have broken into several small pieces.
+    for (const j of s.blocks) checked.add(j);
   }
   return null;
 }
 
 export function stillStanding(v: Valley, q: Folly) {
   const enough = q.n * 0.35;
-  if (q.anchors && surveyAt(v, q.anchors, enough)) return true;
-  // Old saves have no anchors. Also look around if the building has changed.
+  if (q.anchors) {
+    if (surveyAt(v, q.anchors, enough)) return true;
+    if (q.kind !== "wall") return false;
+  }
+  // Old saves have no anchors. A named wall can include separate stretches.
   const found = (x: number, z: number) => {
     const s = survey(v, x, z);
     if (!s || s.n < enough) return false;
@@ -205,7 +209,7 @@ function measure(v: Valley, s0: number): Survey {
     : h >= 11 && h > long * 0.8 ? "tower"
     : wet > 7 && (h < 5 || long > 2.4 * Math.min(width, d)) && wet > n * 0.12 ? "bridge"
     : roof > 11 ? "hall" : long >= 11 && h < 9 ? "wall" : "thing";
-  return { blocks: seen, anchors: anchors(queue), x: x0, z: z0, y: y0, w: width, d, h, n, kind };
+  return { blocks: seen, anchors: Uint32Array.from(queue), x: x0, z: z0, y: y0, w: width, d, h, n, kind };
 }
 export const CALLED: Record<Folly["kind"], string[]> = {
   tower: ["Lookout", "Finger", "Tall Thing", "Folly", "Beanpole"], bridge: ["Crossing", "Bridge", "Way Over", "Leap"], wall: ["Wall", "Great Fence", "Line", "Edge"], hall: ["Pavilion", "Roof", "Shelter", "Parlour"], pool: ["Bath", "Plunge", "Lido", "Splash"], thing: ["Folly", "Monument", "Whatsit", "Masterpiece", "Mistake"] };

@@ -15,6 +15,11 @@ import { CX, CZ, D, H, W, at } from "../src/sim/world.ts";
 
 const spot: Aim = { x: 32, y: 54, z: 32, turns: 0 };
 
+function request(w: Wishes, id: string) {
+  const { makers } = w as unknown as { makers: { id: string; make(): Parameters<Wishes["add"]>[0] }[] };
+  w.add(makers.find(m => m.id === id)!.make(), id);
+}
+
 test("the same asymmetric, even-width plan previews and lands exactly after each turn", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Three high");
@@ -77,24 +82,33 @@ test("discovery credit covers both ends of a wide blueprint and skips the gap", 
   }
 });
 
-test("ice painted while paused still counts towards the skating wish once after reload", () => {
+test("ice painted while paused still counts towards the skating wish once after reload", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
   const v = new Valley(7), w = new Wishes(v);
   w.unlocked.add("ice");
-  const makers = (w as unknown as { makers: { id: string; make(): object }[] }).makers;
-  w.add(makers.find(m => m.id === "rink")!.make() as never, "rink");
+  request(w, "rink");
   const p = blank("Skating rink");
   for (let z = 0; z < 6; z++) p.cells.fill(M.ICE, z * SIDE, z * SIDE + 10);
   assert.equal(stamp(v, w, p, spot).error, "");
-  const first = unpack(structuredClone(pack(v, w, {})));
-  first.v.step(); first.w.step();
-  assert.equal(first.w.open.find(o => o.id === "rink")?.have, 60);
-  assert.equal(first.w.stars, 2);
-  const next = unpack(structuredClone(pack(first.v, first.w, {})));
-  assert.equal(next.v.notes.length, 0);
-  next.v.step(); next.w.step();
-  assert.equal(next.v.seenOf.painted, 60);
-  assert.equal(next.w.stars, 2);
-  assert.equal(next.w.granted.filter(id => id === "rink").length, 1);
+  const saved = pack(v, w, {});
+  const rewards = (w: Wishes) => w.bag.filter(e => e.k === "wish" && e.s === "rink").map(e => e.n);
+  // Ice can also earn a separate Meltwater discovery on either turn.
+  for (const seed of [1, 3, 5]) {
+    Math.random = mulberry(seed);
+    const first = unpack(structuredClone(saved));
+    first.v.step(); first.w.step();
+    assert.equal(first.w.open.find(o => o.id === "rink")?.have, 60);
+    assert.deepEqual(rewards(first.w), [2]);
+    const next = unpack(structuredClone(pack(first.v, first.w, {})));
+    assert.equal(next.v.notes.length, 0);
+    next.v.step(); next.w.step();
+    assert.equal(next.v.seenOf.painted, 60);
+    assert.deepEqual(rewards(next.w), []);
+    assert.equal(next.w.granted.filter(id => id === "rink").length, 1);
+    assert.equal(next.w.stars, 2 + Number(next.w.found.has("melt")));
+  }
 });
 
 test("a single mixed stamp cannot exhaust the village's recent brush history", () => {
@@ -117,14 +131,29 @@ test("a single mixed stamp cannot exhaust the village's recent brush history", (
   assert.equal(w.near(spot.x + 15, spot.z + 15, 2, 1, "honey"), false);
 });
 
+test("the same two lava spots light the rocket from either orientation", () => {
+  const p = blank("Two sparks");
+  p.cells[0] = p.cells[8] = M.LAVA;
+  for (const turns of [0, 2]) {
+    const v = new Valley(7), w = new Wishes(v);
+    v.raise("rocket", 46, 289, 0, true, 0, 35);
+    request(w, "rocket");
+    w.unlocked.add("lava");
+    assert.equal(stamp(v, w, p, { x: 41, y: 36, z: 295, turns }).error, "");
+    for (const x of [37, 45]) assert.ok(w.near(x, 295, 0, 1, "lava"));
+    assert.equal(w.near(41, 295, 0, 1, "lava"), false);
+    v.step(); w.step();
+    assert.ok(v.ship);
+  }
+});
+
 test("the flower wish notices seeds at the far end of a wide plan", t => {
   const random = Math.random;
   Math.random = mulberry(8191);
   t.after(() => { Math.random = random; });
   const v = new Valley(7), w = new Wishes(v);
   w.troubleT = 1e9;
-  const makers = (w as unknown as { makers: { id: string; make(): object }[] }).makers;
-  w.add(makers.find(m => m.id === "meadow2")!.make() as never, "meadow2");
+  request(w, "meadow2");
   const wish = w.open.find(q => q.id === "meadow2")!;
   const p = blank("Flower beds");
   p.cells[0] = p.cells[SIDE - 1] = M.SEED;
@@ -288,6 +317,38 @@ test("a melted first block does not hide the rest of a structure", t => {
   }
   assert.notEqual(v.w.get(43, 25, 296), M.ICE);
   assert.deepEqual(v.follies.map(f => f.n), [49]);
+});
+
+test("a roof survives losing the first, middle and last blocks of its inspection", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
+  const v = new Valley(7), w = new Wishes(v, true);
+  const p = blank("Roof");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.BRICK, z * SIDE, z * SIDE + 7);
+  for (const k of [0, 3, 6]) {
+    p.cells[k * SIDE + k] = M.ICE;
+    layer(p, 1)[k * SIDE + k] = M.LAVA;
+  }
+  assert.equal(stamp(v, w, p, { x: 46, y: 34, z: 299, turns: 0 }).error, "");
+  for (let i = 0; i < 540; i++) {
+    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  }
+  assert.deepEqual(v.follies.map(f => f.n), [46]);
+});
+
+test("an extension keeps a roof's name when several old blocks are gone", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Roof");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  assert.equal(stamp(v, w, p, { x: 46, y: 42, z: 299, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 480; v.tick += 60) w.step();
+  const name = v.follies[0].name;
+  for (const k of [0, 3, 6]) v.w.clear(at(43 + k, 42, 296 + k));
+  p.cells.fill(M.EMPTY, 1);
+  assert.equal(stamp(v, w, p, { x: 50, y: 42, z: 299, turns: 0 }).error, "");
+  for (; v.tick <= 960; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => [f.name, f.n]), [[name, 47]]);
 });
 
 test("stacked structures keep distinct names without awarding growth for each inspection", t => {
@@ -512,6 +573,13 @@ test("ink must clear the giant duck as well as the ordinary flock", () => {
   assert.match(preview(v, w, p, { ...head, z, x: x + 4 }).error, /duck/i);
   giant.x += 16;
   assert.equal(stamp(v, w, p, spot).error, "");
+  Object.assign(giant, { x: 40.5, y: 40, oy: 40, z: 40.5, yaw: Math.PI / 4, gait: Math.PI / 2 });
+  p.cells[10] = M.EMPTY;
+  for (const [x, z] of [[42, 47], [47, 42]]) {
+    const eye = { x, y: 54, z, turns: 0 };
+    assert.match(preview(v, w, p, eye).error, /duck/i);
+    assert.match(stamp(v, w, p, eye).error, /duck/i);
+  }
 });
 
 test("a stamp wakes resting chunks, invalidates the terrain cache and releases water and sand", t => {
