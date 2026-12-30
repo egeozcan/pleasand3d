@@ -33,24 +33,30 @@ function actorCells(v: Valley) {
   };
   for (const f of v.folk) {
     const lying = f.anim === "sleep" && f.mode === "ground", k = f.kid ? 0.62 : 1;
+    const striding = f.moved || f.mode !== "ground" || f.anim === "swim";
+    const hop = f.anim === "cheer" ? 0.4 : 0; // Half the height of the jump.
     const part = pose(f, (lying ? 0.6 : 2.4) * k, lying && Math.abs(f.roll) < 0.1 ? 1.45 : f.roll,
       lying ? 0.35 : f.anim === "sit" ? -0.75 : f.anim === "swim" ? -0.5 : 0);
     // Feet can reach a whole block ahead of the walking column.
     if (f.anim === "sit") part(1.2 * k, 0.65 * k, 0.7 * k, 0.5 * k, 0.8 * k);
-    else part(0.7 * k, 0, 0.7 * k, 0.7 * k, (f.moved || f.mode !== "ground" ? 1.45 : 0.55) * k);
-    part(2.1 * k, 0, 1.2 * k, 0.85 * k, 0.6 * k);
-    part(3.7 * k, 0, 0.85 * k, k, 0.85 * k);
+    else part(0.7 * k, 0, 0.7 * k, 0.7 * k, (striding ? 1.45 : 0.55) * k);
+    // Leave room for the sweep of the arms about the shoulders while
+    // working or carrying something, including when a worker sits down.
+    const reaching = f.carry || striding || (f.anim !== "stand" && !lying);
+    part(2.65 * k + hop, 0, 1.35 * k, 1.55 * k + hop, (reaching ? 1.5 : 0.6) * k);
+    part(3.7 * k + hop, 0, 0.85 * k, k + hop, 0.85 * k);
   }
   const goat = pose(v.goat, 1.5);
   goat(0.7, 0, 0.65, 0.7, v.goat.moved || v.goat.mode !== "ground" ? 2.1 : 1.15);
   goat(1.85, 0, 0.7, 0.63, 1.3);
-  goat(v.goat.chew ? 2.3 : 3, v.goat.chew ? 2.2 : 1.75, 0.55, 1.2, 0.75);
+  goat(v.goat.chew ? 2.3 : 3, v.goat.chew ? 2.2 : 1.75, 0.9, 1.2, 0.95);
   for (const d of v.ducks) {
     if (d.dead) continue;
     const k = d.goose ? 1.45 : d.kid ? 0.55 : 1, part = pose(d, 0.9 * k);
     const wings = d.flap || d.mode !== "ground" || d.goose?.gone;
     part(0.25 * k, 0, 0.4 * k, 0.25 * k, 0.5 * k);
-    part(k, -0.12 * k, (wings ? d.goose ? 2.8 : 1.8 : 1.1) * k, 0.55 * k, 1.2 * k);
+    part(k, -0.2 * k, 1.1 * k, 0.65 * k, (d.goose ? 1.4 : 1.2) * k);
+    if (wings) part(1.35 * k, -0.1 * k, (d.goose ? 2.8 : 1.8) * k, (d.goose ? 2.1 : 1.1) * k, 0.8 * k);
     if (d.goose) {
       const lunging = d.quack <= 130 && !d.goose.scared;
       part(lunging ? 3.2 : 3.7, lunging ? 3 : 1.9, 0.6, 1.55, 1.2);

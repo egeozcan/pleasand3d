@@ -295,7 +295,12 @@ export class Wishes {
   private gold0 = 0; private pond0 = -1;
   private blasting() { const t = this.v.tick - TPS * 25; return this.acts.some(a => a.t >= t && /dig|gunpowder|lightning|meteor|nuke|thermite|acid|popseed|gas|lava/.test(a.k)); }
   /* the wishes hold on to all sorts of things, so what is kept is only which they were, and how far along */
-  keep() { return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live: this.living(), dropped: this.dropped, once: this.once, side: this.side, ask: this.ask, askT: this.askT, asked: this.asked, dare: this.dare, daring: this.daring, truce: this.truce, soaked: this.soaked,
+  keep() {
+    // A player can quit while time is stopped just after stamping. Keep
+    // pending inspections until they run. A live trouble saves all actions.
+    const live = this.living();
+    const acts = live ? [] : this.acts.filter(a => a.stamp?.starts.length && this.v.tick - a.t < TPS * 90);
+    return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live, acts, dropped: this.dropped, once: this.once, side: this.side, ask: this.ask, askT: this.askT, asked: this.asked, dare: this.dare, daring: this.daring, truce: this.truce, soaked: this.soaked,
     open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
   private living() { const l = this.live, w = l && this.open.find(q => q.id === l.id && !q.done && !q.verdict); return w ? { ...l, w: { have: w.have, stars: w.stars, born: w.born, title: w.title }, before: this.before, worst: this.worst, burnt: this.burnt, own: this.own, set: this.set, early: this.early, acts: this.acts.slice(-160) } : null; }
   restore(d: ReturnType<Wishes["keep"]>) {
@@ -601,7 +606,11 @@ export class Wishes {
       while (stamp?.starts.length) {
         if (!remaining--) return null;
         const s = surveyAt(this.v, stamp.starts.shift()!);
-        if (s) return s;
+        if (!s) continue;
+        // Adjacent copies may already be part of this same structure.
+        for (const other of made) if (other.stamp?.starts.length)
+          other.stamp.starts = other.stamp.starts.filter(part => !part.some(i => s.blocks.has(i)));
+        return s;
       }
     }
     const brush = made.find(a => !a.stamp);
@@ -635,12 +644,13 @@ export class Wishes {
       v.follies.find(q => !q.anchors && by(3)(q) && s.y < q.y + q.h && s.y + s.h > q.y);
     /* another length of the same fence, a gap further on, is still the same fence */
     const wall = s.kind === "wall" && (!old || old.kind === "wall")
-      ? old ?? v.follies.find(q => q.kind === "wall" && by(14)(q)) : null;
+      ? old ?? v.follies.find(q => q.kind === "wall" && by(14)(q) && s.y < q.y + q.h && s.y + s.h > q.y) : null;
     if (wall) {
-      const x = Math.min(wall.x, s.x), z = Math.min(wall.z, s.z);
+      const x = Math.min(wall.x, s.x), y = Math.min(wall.y, s.y), z = Math.min(wall.z, s.z);
       wall.w = Math.max(wall.x + wall.w, s.x + s.w) - x;
       wall.d = Math.max(wall.z + wall.d, s.z + s.d) - z;
-      wall.x = x; wall.z = z; wall.h = Math.max(wall.h, s.h);
+      wall.h = Math.max(wall.y + wall.h, s.y + s.h) - y;
+      wall.x = x; wall.y = y; wall.z = z;
       if (s.n >= wall.n) { wall.n = s.n; wall.anchors = s.anchors; }
       return;
     }
