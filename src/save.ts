@@ -15,6 +15,10 @@ const SKIP = new Set(["firm", "w", "nav", "cues", "notes", "hand", "claimed", "l
 export function pack(v: Valley, w: Wishes, view: object) {
   const o: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) if (!SKIP.has(k)) o[k] = x;
+  // Construction can happen while the clock is stopped. Wishes haven't
+  // counted those blocks yet. Only the next turn consumes these notes.
+  const painted = v.notes.filter(n => n.k === "painted");
+  if (painted.length) o.notes = painted;
   o.folk = v.folk.map(f => ({ ...f, task: null, job: "", mode: f.mode === "held" ? "air" : f.mode, inside: false, anim: "stand" }));
   if (v.ship) o.ship = { ...v.ship, crew: v.ship.crew.map(f => ({ ...f, task: null })) };
   o.goat = { ...v.goat, mode: v.goat.mode === "held" ? "air" : v.goat.mode }; o.ducks = v.ducks.map(d => ({ ...d, mode: d.mode === "held" ? "air" : d.mode }));

@@ -67,10 +67,34 @@ test("discovery credit covers both ends of a wide blueprint and skips the gap", 
   assert.ok(tree(spot.x - 15) && tree(spot.x + 16));
   assert.equal(tree(spot.x), false);
   assert.equal(w.acts.length, 2, "one action each for seeds and water");
-  v.step();
-  assert.ok(v.notes.some(n => n.k === "tree" && n.x === spot.x + 16.5));
-  w.step();
-  assert.ok(w.found.has("tree"), "the tree grew at the far end of the stamp");
+  const saved = unpack(structuredClone(pack(v, w, {})));
+  for (const { v: valley, w: wishes } of [{ v, w }, saved]) {
+    valley.step();
+    assert.ok(valley.notes.some(n => n.k === "tree" && n.x === spot.x + 16.5));
+    wishes.step();
+    assert.ok(wishes.found.has("tree"), "the tree grew at the far end of the stamp");
+    assert.equal(wishes.stars, 1);
+  }
+});
+
+test("ice painted while paused still counts towards the skating wish once after reload", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  w.unlocked.add("ice");
+  const makers = (w as unknown as { makers: { id: string; make(): object }[] }).makers;
+  w.add(makers.find(m => m.id === "rink")!.make() as never, "rink");
+  const p = blank("Skating rink");
+  for (let z = 0; z < 6; z++) p.cells.fill(M.ICE, z * SIDE, z * SIDE + 10);
+  assert.equal(stamp(v, w, p, spot).error, "");
+  const first = unpack(structuredClone(pack(v, w, {})));
+  first.v.step(); first.w.step();
+  assert.equal(first.w.open.find(o => o.id === "rink")?.have, 60);
+  assert.equal(first.w.stars, 2);
+  const next = unpack(structuredClone(pack(first.v, first.w, {})));
+  assert.equal(next.v.notes.length, 0);
+  next.v.step(); next.w.step();
+  assert.equal(next.v.seenOf.painted, 60);
+  assert.equal(next.w.stars, 2);
+  assert.equal(next.w.granted.filter(id => id === "rink").length, 1);
 });
 
 test("a single mixed stamp cannot exhaust the village's recent brush history", () => {
@@ -173,6 +197,22 @@ test("several full-size copies that form one continuous roof get one name", () =
   for (const x of [45, 109, 77]) assert.equal(stamp(v, w, p, { x, y: 50, z: 180, turns: 0 }).error, "");
   for (v.tick = 60; v.tick <= 480; v.tick += 60) w.step();
   assert.deepEqual(v.follies.map(f => [f.w, f.n]), [[96, MAX_INK * 3]]);
+});
+
+test("joining named halls keeps one name and the visits to both halls", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Twin halls");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.PLANK, z * SIDE, z * SIDE + 7);
+  for (const x of [40, 50]) assert.equal(stamp(v, w, p, { x, y: 42, z: 299, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 480; v.tick += 60) w.step();
+  assert.equal(v.follies.length, 2);
+  const first = v.follies[0].name;
+  v.follies[0].picnics = 3; v.follies[1].picnics = 5;
+  p.cells.fill(M.EMPTY, 3);
+  assert.equal(stamp(v, w, p, { x: 45, y: 42, z: 299, turns: 0 }).error, "");
+  for (; v.tick <= 3000; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => [f.name, f.n, f.picnics]), [[first, 101, 8]]);
+  assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0]);
 });
 
 test("a nearby plank cannot hide a separate wooden tower from the village", () => {

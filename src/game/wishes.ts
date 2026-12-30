@@ -296,10 +296,10 @@ export class Wishes {
   private blasting() { const t = this.v.tick - TPS * 25; return this.acts.some(a => a.t >= t && /dig|gunpowder|lightning|meteor|nuke|thermite|acid|popseed|gas|lava/.test(a.k)); }
   /* the wishes hold on to all sorts of things, so what is kept is only which they were, and how far along */
   keep() {
-    // A player can quit while time is stopped just after stamping. Keep
-    // pending inspections until they run. A live trouble saves all actions.
+    // Effects can happen later, from naming a hall to a tree growing from
+    // a stamped seed. A live trouble already keeps the whole action list.
     const live = this.living();
-    const acts = live ? [] : this.acts.filter(a => a.stamp?.starts.length && this.v.tick - a.t < TPS * 90);
+    const acts = live ? [] : this.acts.filter(a => a.stamp);
     return { stars: this.stars, granted: this.granted, found: this.found, unlocked: this.unlocked, sandbox: this.sandbox, won: this.won, looked: this.looked, troubleT: Math.max(this.troubleT, TPS * 40), troubles: this.troubles, level: this.level, winterDeaths: this.winterDeaths, gold0: this.gold0, pond0: this.pond0, bar: this.bar, spare: this.spare, record: this.record, story: this.story, seenOff: this.seenOff, gifts: this.gifts, offer: this.offer, passed: this.passed, lucky: this.lucky, kinds: this.kinds, glint: this.glint, yearNo: this.yearNo, roofs: this.roofs, streak: this.streak, again: this.nowKind, live, acts, dropped: this.dropped, once: this.once, side: this.side, ask: this.ask, askT: this.askT, asked: this.asked, dare: this.dare, daring: this.daring, truce: this.truce, soaked: this.soaked,
     open: this.open.filter(w => !w.trouble && !w.done).map(w => ({ id: w.id, who: w.who, folk: w.folk, text: w.text, have: w.have, born: w.born })) }; }
   private living() { const l = this.live, w = l && this.open.find(q => q.id === l.id && !q.done && !q.verdict); return w ? { ...l, w: { have: w.have, stars: w.stars, born: w.born, title: w.title }, before: this.before, worst: this.worst, burnt: this.burnt, own: this.own, set: this.set, early: this.early, acts: this.acts.slice(-160) } : null; }
@@ -640,8 +640,15 @@ export class Wishes {
       s.x < q.x + q.w + r && s.x + s.w > q.x - r && s.z < q.z + q.d + r && s.z + s.d > q.z - r;
     // A hall and a tower can stand over the same plot. A shared block
     // identifies an extension. Only older structures lack these anchors.
-    const old = v.follies.find(q => q.anchors?.some(i => blocks.has(i))) ??
+    const joined = v.follies.filter(q => q.anchors?.some(i => blocks.has(i)));
+    const old = joined.find(q => q.kind === s.kind) ?? joined[0] ??
       v.follies.find(q => !q.anchors && by(3)(q) && s.y < q.y + q.h && s.y + s.h > q.y);
+    // Linking two named structures leaves one building. Keep its visits
+    // and prefer a name of the same kind to avoid a second growth reward.
+    if (old && joined.length > 1) {
+      old.picnics = joined.reduce((sum, q) => sum + q.picnics, 0);
+      v.follies = v.follies.filter(q => q === old || !joined.includes(q));
+    }
     /* another length of the same fence, a gap further on, is still the same fence */
     const wall = s.kind === "wall" && (!old || old.kind === "wall")
       ? old ?? v.follies.find(q => q.kind === "wall" && by(14)(q) && s.y < q.y + q.h && s.y + s.h > q.y) : null;
