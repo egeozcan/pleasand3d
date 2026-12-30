@@ -659,6 +659,28 @@ test("ink must clear the giant duck as well as the ordinary flock", () => {
   }
 });
 
+test("the full sweep of either giant wing is reserved until the duck folds it", () => {
+  const v = new Valley(7), w = new Wishes(v), g = v.hatch(), p = blank("Wingtip");
+  p.cells[0] = M.PLANK;
+  Object.assign(g, { x: 40.5, y: 40, z: 40.5, ox: 40.5, oy: 40, oz: 40.5, gait: 0 });
+  // At the bottom of the downstroke the wing covers the centre of a
+  // voxel twelve blocks out. The same point turns with the body.
+  for (const yaw of [0, Math.PI / 4, Math.PI / 2]) for (const side of [-1, 1]) {
+    g.yaw = yaw;
+    const tip = { x: Math.floor(g.x + side * 12 * Math.cos(yaw)), y: 42,
+      z: Math.floor(g.z - side * 12 * Math.sin(yaw)), turns: 0 };
+    v.w.clear(at(tip.x, tip.y, tip.z)); // Keep the treetops out of this check.
+    g.scared = 0;
+    assert.equal(preview(v, w, p, tip).error, "");
+    g.scared = 30;
+    assert.match(preview(v, w, p, tip).error, /duck/i);
+    assert.match(stamp(v, w, p, tip).error, /duck/i);
+    assert.equal(v.w.get(tip.x, tip.y, tip.z), M.EMPTY);
+    assert.equal(preview(v, w, p, { ...tip, y: 54 }).error, "");
+  }
+  assert.equal(w.acts.length, 0);
+});
+
 test("a stamp wakes resting chunks, invalidates the terrain cache and releases water and sand", t => {
   t.mock.method(Math, "random", mulberry(13));
   const v = new Valley(7), w = new Wishes(v), world = v.w;

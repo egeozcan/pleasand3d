@@ -69,14 +69,17 @@ function actorCells(v: Valley) {
 // in the direction it faces, including the bill when it bends to eat.
 function inGiant(g: Giant, x: number, y: number, z: number) {
   const dy = y - g.y;
-  if (dy <= -1 || dy >= 18.5) return false;
+  if (dy <= -1.25 || dy >= 19) return false;
   const dx = x + 0.5 - g.x, dz = z + 0.5 - g.z, s = Math.sin(g.yaw), c = Math.cos(g.yaw);
   const side = Math.abs(dx * c - dz * s), forward = dx * s + dz * c;
-  if (dy < 10.5 && side < 5.5 && forward > -8.5 && forward < 6.5) return true;
+  // Half a voxel projected onto either of the duck's horizontal axes.
+  const pad = (Math.abs(s) + Math.abs(c)) / 2;
+  if (dy < 11 && side < 4.8 + pad && forward > -8.2 - pad && forward < 6.2 + pad) return true;
   const wingsOut = g.fly > 0 || g.scared > 0 || g.oy - g.y > 0.3;
-  if (wingsOut && dy < 14.5 && side < 11.5 && Math.abs(forward) < 5.5) return true;
-  if (side >= 3.75 || forward <= (g.scared ? -2.5 : -0.5)) return false;
-  return g.peck > 0 ? dy > 1 && forward < 14 : dy > 5.5 && forward < 10.5;
+  // The downstroke reaches almost 13 blocks from the centre at full scale.
+  if (wingsOut && dy < 11.25 && side < 13 + pad && forward > -5.25 - pad && forward < 3.6 + pad) return true;
+  if (side >= 3 + pad || forward <= (g.scared ? -1 : 0) - pad) return false;
+  return g.peck > 0 ? dy > 1 && forward < 13.25 + pad : dy > 5.5 && forward < 10.6 + pad;
 }
 
 function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) {
