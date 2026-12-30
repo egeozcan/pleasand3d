@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { TPS, Valley, YEAR } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
 import { pack, unpack } from "../src/save.ts";
+import { W } from "../src/sim/world.ts";
 import { M } from "../src/sim/mats.ts";
 const run = (v: Valley, w: Wishes, s: number) => { for (let k = 0; k < s * TPS; k++) { v.step(); v.w.events.length = 0; v.w.hot.length = 0; v.cues.length = 0; w.step(); } };
 /* going away in the middle of it */
@@ -20,7 +21,7 @@ test("the king of the geese has to be thrown out twice", () => {
   const { v, o } = later(4, 25), g = v.geese.find(q => q.goose!.boss)!; assert.match(o.text, /KING/); assert.ok(g); for (let k = 0; k < 9; k++) v.swat(g, v.folk[0]); assert.ok(!g.goose!.gone); v.offWith(g); assert.ok(!g.goose!.gone); v.offWith(g); assert.ok(g.goose!.gone);
 });
 test("with a wind behind it, a fire jumps a ditch, but never a wall", () => {
-  const far = (wall: boolean) => { const { v, w } = later(5, 1), [vx, vz] = v.land.village; for (let a = 0; a < 6.284; a += 0.008) for (const r of [24, 24.5, 25, 25.5, 26]) { const x = Math.round(vx + Math.cos(a) * r), z = Math.round(vz + Math.sin(a) * r), g = v.w.ground(x, z); if (wall) { if (g === v.wasY[z * 144 + x]) for (let y = 1; y < 5; y++) v.w.set(x, g + y, z, M.STONE); } else if (g === v.wasY[z * 144 + x]) for (let y = 0; y < 3; y++) v.w.set(x, g - y, z, 0); } if (!wall) for (const b of v.blaze) b.leap = 6; const L = v.blaze.filter(b => Math.hypot(b.x - vx, b.z - vz) > 28); /* (one or two may have started on this side of it) */ assert.ok(L.length > 2); let near = 99, over = 0; const had = new Map(L.map(b => [b, b.leap])); /* (over it is over it, even if there is a house or a wheat field on the other side, and that is as far as it gets) */ for (let s = 0; s < 120 && v.blaze.length; s++) { run(v, w, 1); for (const b of L) { const r = Math.hypot(b.x - vx, b.z - vz); near = Math.min(near, r); if (r < 25 && b.leap !== had.get(b)) over++; } } return { near, over }; };
+  const far = (wall: boolean) => { const { v, w } = later(5, 1), [vx, vz] = v.land.village; for (let a = 0; a < 6.284; a += 0.008) for (const r of [24, 24.5, 25, 25.5, 26]) { const x = Math.round(vx + Math.cos(a) * r), z = Math.round(vz + Math.sin(a) * r), g = v.w.ground(x, z); if (wall) { if (g === v.wasY[z * W + x]) for (let y = 1; y < 5; y++) v.w.set(x, g + y, z, M.STONE); } else if (g === v.wasY[z * W + x]) for (let y = 0; y < 3; y++) v.w.set(x, g - y, z, 0); } if (!wall) for (const b of v.blaze) b.leap = 6; const L = v.blaze.filter(b => Math.hypot(b.x - vx, b.z - vz) > 28); /* (one or two may have started on this side of it) */ assert.ok(L.length > 2); let near = 99, over = 0; const had = new Map(L.map(b => [b, b.leap])); /* (over it is over it, even if there is a house or a wheat field on the other side, and that is as far as it gets) */ for (let s = 0; s < 120 && v.blaze.length; s++) { run(v, w, 1); for (const b of L) { const r = Math.hypot(b.x - vx, b.z - vz); near = Math.min(near, r); if (r < 25 && b.leap !== had.get(b)) over++; } } return { near, over }; };
   const W1 = far(true), D1 = far(false); assert.ok(W1.near > 22, "it got over a wall"); assert.ok(D1.over > 0 && D1.near < 25, `it did not jump: ${D1.near}`);
 });
 test("nightcaps blow lanterns out, and big stars take two", () => {

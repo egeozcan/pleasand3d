@@ -12,20 +12,25 @@ import type { Boxes } from "../render/boxes.ts";
 import { rgb } from "../render/boxes.ts";
 import type { Actors } from "../render/actors.ts";
 import { clamp, irnd, lerp, rnd, TAU } from "../sim/util.ts";
+import { boundX, boundZ, CLOSE, deltaAngle, FAR, groundOffset, HIGH, lowPitch, viewOf } from "./view.ts";
 import { TOOL } from "./tools.ts";
 import { play } from "./audio.ts";
 
 export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
 type Prey = { b: Body; kind: "folk" | "duck" | "goat" };
+type Pin = { x: number; y: number; height: number; lift: number; back: number; focusY: number; startDist: number };
+type Span = { d: number; a: number; x: number; y: number; dx: number; dy: number };
+type Pinch = { startSpan: number; panFrom: Span; last: Span; yaw: number; dist: number; pitch: number };
+const aimRise = (lift: number, back: number) => lift * 0.4 + back * 0.35;
 const V = () => new THREE.Vector3();
 
 export class Hand {
   v!: Valley; wishes!: Wishes; cam: THREE.PerspectiveCamera; el: HTMLElement; actors: Actors;
   tool: ToolId = "hand"; size = 2;
   /* the eye: where it looks, from where, and where both are going */
-  f = new THREE.Vector3(72, 24, 72); yaw = 0.5; pitch = 0.62; dist = 96; tf = new THREE.Vector3(72, 24, 72); tyaw = 0.5; tpitch = 0.62; tdist = 96; follow = 0;
+  f = new THREE.Vector3(W / 2, 24, D / 2); yaw = 0.5; pitch = 0.62; dist = 96; tf = new THREE.Vector3(W / 2, 24, D / 2); tyaw = 0.5; tpitch = 0.62; tdist = 96; follow = 0;
   mx = -1; my = -1; inside = false; hit: Hit | null = null; prey: Prey | null = null; held: Prey | null = null; scoop: number[] = []; scoopAt = V();
-  down = false; private turning = false; private panning = false; private ptr = new Map<number, { x: number; y: number }>(); private pinch: { d: number; a: number; x: number; y: number } | null = null; private touchWait: ReturnType<typeof setTimeout> | 0 = 0;
+  down = false; private turning = false; private panning = false; private ptr = new Map<number, { x: number; y: number }>(); private pinch: Pinch | null = null; private touchWait: ReturnType<typeof setTimeout> | 0 = 0;
   keys = new Set<string>(); private grabP = V(); private vel = V(); private lift = 5; private lastP = V(); private still = 0; private strokeY = 0; private strokeFrom: [number, number, number] | null = null; private last: [number, number, number] | null = null; private cool = 0; private pressT = 0;
   used = new Set<string>(); on = false; reach = 0; private ox = 0; private oy = 0; touch = false; downAt = 0; tapped: Folk | null = null; private lastTap = 0; private poked = 0; private back = 0; private fling: { x: number; y: number; t: number }[] = [];
   /* a cloud in the fist; and where the eye was before it went to see how far somebody flew */
@@ -42,26 +47,174 @@ export class Hand {
   /* an eye kept at a certain height, and not on the ground */
   sky = 0; bare: Set<number> | null = null;
   onTool: () => void = () => {};
+  /* A pointer belongs to the canvas from its down through its up. In
+     particular, a finger on the lift button cannot release a passenger. */
+  blocked = () => false;
+  private get enabled() { return this.on && !this.blocked() && !this.orbit; }
+  private get carrying() { return !!(this.held || this.cloud || this.scoop.length); }
+  get navigating() { return this.panning || this.turning || !!this.pinch; }
+  get occupied() { return this.down || this.carrying || this.ptr.size > 0 || !!this.orbit; }
+  get reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  private pivot: (Pin & { groundX: number; groundZ: number; time: number }) | null = null;
+  private clearance = 0; private zoomLift: number | null = null;
   constructor(cam: THREE.PerspectiveCamera, el: HTMLElement, actors: Actors) {
     this.cam = cam; this.el = el; this.actors = actors;
-    el.addEventListener("pointerdown", e => this.pd(e)); addEventListener("pointermove", e => this.pm(e)); addEventListener("pointerup", e => this.pu(e)); addEventListener("pointercancel", e => this.pu(e));
-    el.addEventListener("wheel", e => { e.preventDefault(); const k = e.deltaMode ? 18 : 1, d = clamp(e.deltaY * k, -160, 160); if (this.held) this.lift = clamp(this.lift - d * 0.05, 3, 70); /* (they got away: that is no reason to dive into the grass) */ else if (this.down && this.tool === "hand") return; else if (e.shiftKey || e.altKey) this.setSize(this.size - Math.sign(d || e.deltaX)); else this.toward(Math.exp(d * 0.0014)); }, { passive: false });
-    el.addEventListener("contextmenu", e => e.preventDefault()); el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !this.down) this.inside = false; });
-    addEventListener("keydown", e => { if ((e.target as HTMLElement).tagName !== "INPUT") { this.keys.add(e.code); /* (a quick tap counts, however busy everybody is) */ if (!e.repeat && this.on && !this.held && !this.scoop.length && (e.code === "Space" || e.code === "KeyC")) { this.level(e.code === "Space" ? 1 : -1); this.heldFor = 1; } } }); addEventListener("keyup", e => this.keys.delete(e.code)); addEventListener("blur", () => { this.keys.clear(); this.release(true); });
+    el.addEventListener("pointerdown", e => this.pd(e));
+    addEventListener("pointermove", e => this.pm(e));
+    addEventListener("pointerup", e => this.pu(e));
+    const cancel = (e: PointerEvent) => { if (this.ptr.has(e.pointerId)) this.cancel(); };
+    el.addEventListener("lostpointercapture", cancel); addEventListener("pointercancel", cancel);
+    el.addEventListener("wheel", e => {
+      if (!this.enabled) return;
+      e.preventDefault();
+      const k = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1, d = clamp(e.deltaY * k, -160, 160);
+      if (this.held || this.scoop.length) this.lift = clamp(this.lift - d * 0.05, 3, 70);
+      else if (this.down && this.tool === "hand") return;
+      else if (e.shiftKey || e.altKey) this.setSize(this.size - Math.sign(d || e.deltaX));
+      else if (d) {
+        this.mx = e.clientX; this.my = e.clientY; this.inside = true;
+        this.manual(false);
+        if (!this.follow && (!this.pivot || Math.hypot(this.pivot.x - this.mx, this.pivot.y - this.my) > 3)) this.pin(this.mx, this.my);
+        this.zoom(Math.exp(d * 0.0016), true);
+      }
+    }, { passive: false });
+    el.addEventListener("contextmenu", e => e.preventDefault());
+    el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !this.occupied) this.inside = false; });
+    addEventListener("keydown", e => {
+      if (!this.enabled || e.metaKey || e.ctrlKey && e.code !== "ControlLeft" || (e.target as HTMLElement).matches?.("input,textarea,select,[contenteditable=true]")) return;
+      if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
+      if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
+      this.keys.add(e.code);
+      if (!e.repeat && !this.carrying && (e.code === "Space" || e.code === "KeyC")) {
+        this.level(e.code === "Space" ? 1 : -1); this.heldFor = 1;
+      }
+    });
+    addEventListener("keyup", e => this.keys.delete(e.code));
+    addEventListener("blur", () => this.cancel());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.cancel(); });
   }
-  /* closer to what the pointer is on, and not to the middle of nowhere in particular */
-  private toward(k: number) {
-    const d0 = this.tdist; this.zoom(k); if (this.follow || this.sky || this.flight || !this.inside) return; const h = this.hit, q = 1 - this.tdist / d0; if (!h || Math.abs(q) < 1e-4) return;
-    const m = q > 0 ? 1 : 0.5; this.tf.x = clamp(this.tf.x + clamp(h.x + 0.5 - this.tf.x, -60, 60) * q * m, -6, W + 6); this.tf.z = clamp(this.tf.z + clamp(h.z + 0.5 - this.tf.z, -60, 60) * q * m, -6, D + 6); this.sight = null;
+
+  private manual(detach: boolean) {
+    this.zoomLift = null;
+    if (detach || this.flight) this.follow = 0;
+    this.sight = null; this.flight = null; this.sky = 0;
+  }
+  /* Use the actual intersection, not the centre of its voxel or the last
+     tool hit (digging, for instance, deliberately looks through water). */
+  private pin(x: number, y: number) {
+    const { o, d } = this.ray(x, y), h = this.cast(o, d);
+    const t = h?.t ?? (d.y < -0.035 ? (this.f.y - o.y) / d.y : -1);
+    const a = { x, y, height: this.f.y - (o.y + d.y * t), lift: this.clearance, back: this.back, focusY: this.f.y, startDist: this.dist };
+    const q = t > 0 && t < this.dist * 4 ? this.offset(a) : null;
+    this.pivot = q ? { ...a, groundX: this.f.x + q.x, groundZ: this.f.z + q.z, time: 0.65 } : null;
+  }
+  /* Use the actual inclination above a hillside. Keep the same reference
+     plane for the gesture so that crossing a terrain step cannot feed a
+     change of altitude back into a second, unintended horizontal move. */
+  private offset(a: Pin, dy = 0) {
+    const r = this.el.getBoundingClientRect(), k = Math.tan(this.cam.fov * Math.PI / 360);
+    const u = ((a.x - r.left) * 2 / r.width - 1) * k * this.cam.aspect, v = (1 - (a.y - r.top) * 2 / r.height) * k;
+    const dist = this.dist + a.back, rise = aimRise(a.lift, a.back);
+    const up = Math.sin(this.pitch) * dist + a.lift - rise, flat = Math.cos(this.pitch) * dist;
+    return groundOffset(u, v, a.height + dy + rise, this.yaw, Math.atan2(up, flat), Math.hypot(up, flat));
+  }
+  private keepPoint(dt: number) {
+    const a = this.pivot;
+    if (!a || this.follow) return;
+    if (!this.panning && !this.pinch && (a.time -= dt) <= 0) { this.pivot = null; return; }
+    /* Zoom towards the picked point in all three dimensions. Sampling the
+       ground anew under the screen centre would move the pointer off a slope. */
+    const y = clamp(a.focusY + a.height * Math.min(0, this.dist / a.startDist - 1), 6, H - 2);
+    const q = this.offset(a, y - a.focusY);
+    if (!q) { this.pivot = null; return; }
+    this.f.x = this.tf.x = boundX(a.groundX - q.x);
+    this.f.z = this.tf.z = boundZ(a.groundZ - q.z);
+    const zooming = Math.abs(this.dist - a.startDist) > 0.0001;
+    if (zooming || this.panning || this.pinch) this.f.y = this.tf.y = y;
+    if (zooming) {
+      this.over0 = [this.tf.x, this.tf.z, y];
+      this.zoomLift = a.lift;
+    }
+  }
+  private dragPoint(x: number, y: number, dx: number, dy: number) {
+    if (!dx && !dy) return;
+    this.manual(true);
+    if (this.pivot) {
+      this.pivot.x = x; this.pivot.y = y; this.pivot.time = 0.65;
+      this.wishes.looked += Math.hypot(dx, dy) * 0.0007;
+    } else {
+      const k = 2 * this.dist * Math.tan(this.cam.fov * Math.PI / 360) / this.el.clientHeight;
+      this.pan(dx * k, dy * k / Math.max(0.35, Math.sin(this.pitch)));
+    }
   }
   setSize(n: number) { this.size = clamp(Math.round(n), 0, 6); this.onTool(); }
-  zoom(k: number) { const d = this.tdist; this.tdist = clamp(this.tdist * k, 22, 215); this.tpitch = Math.max(this.tpitch, this.low()); const q = Math.abs(Math.log(this.tdist / d)); this.wishes.looked += q * 0.9; this.wishes.zoomed += q; }
-  /* close by, the eye may lie in the grass. from far off it stays up, or all it would see is the edge of the world */
-  private low() { return 0.09 + 0.42 * clamp((this.tdist - 60) / 110, 0, 1); }
-  turn(dx: number, dy: number) { this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, this.low(), 1.45); const q = Math.abs(dx) + Math.abs(dy); this.wishes.looked += q * 0.7; this.wishes.turned += q; }
+  private looked(turned: number, zoomed: number) {
+    this.wishes.looked += turned * 0.7 + zoomed * 0.9;
+    this.wishes.turned += turned; this.wishes.zoomed += zoomed;
+  }
+  zoom(k: number, pinned = false) {
+    this.manual(false);
+    if (!pinned) this.pivot = null;
+    else if (this.pivot) this.pivot.time = 0.65;
+    const d = this.tdist;
+    this.tdist = clamp(d * k, CLOSE, FAR);
+    this.tpitch = Math.max(this.tpitch, lowPitch(this.tdist));
+    if (!this.pinch) this.looked(0, Math.abs(Math.log(this.tdist / d)));
+  }
+  turn(dx: number, dy: number, pinned = false) {
+    this.manual(false);
+    if (!pinned) this.pivot = null;
+    this.tyaw -= dx; this.tpitch = clamp(this.tpitch + dy, lowPitch(this.tdist), HIGH);
+    if (!this.pinch) this.looked(Math.abs(dx) + Math.abs(dy), 0);
+  }
   pan(dx: number, dy: number) {
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tf.x += -dx * c - dy * s; this.tf.z += dx * s - dy * c; this.follow = 0; this.flight = null; this.sky = 0;
-    this.tf.x = clamp(this.tf.x, -6, W + 6); this.tf.z = clamp(this.tf.z, -6, D + 6); this.wishes.looked += (Math.abs(dx) + Math.abs(dy)) * 0.006;
+    this.manual(true); this.pivot = null;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    this.tf.x = boundX(this.tf.x - dx * c - dy * s); this.tf.z = boundZ(this.tf.z + dx * s - dy * c);
+    this.wishes.looked += Math.hypot(dx, dy) * 0.006;
+  }
+  private ground(x: number, z: number) {
+    const w = this.v.w;
+    for (let y = H - 1; y > 0; y--) {
+      const m = w.get(x | 0, y, z | 0);
+      if (m === M.LEAF || m === M.BLOSSOM || m === M.PINE || m === M.WOOD) continue;
+      if (FLOOR[m] || LIQUID[m]) return clamp(y + 2, 6, H - 2);
+    }
+    return 6;
+  }
+  private snap() {
+    this.f.copy(this.tf); this.dist = this.tdist; this.pitch = this.tpitch; this.yaw = this.tyaw;
+    this.clearance = this.hoist = this.back = 0;
+  }
+  restoreView(view: Record<string, number>) {
+    const q = viewOf(view, this.v.land.village);
+    this.cancel(); this.manual(true); this.orbit = 0;
+    this.tf.set(q.x, this.ground(q.x, q.z), q.z);
+    this.over0 = [q.x, q.z, this.tf.y];
+    this.tdist = q.dist; this.tpitch = q.pitch; this.tyaw = q.yaw;
+    this.plane = null; this.spot = null; this.asked = ""; this.peek.w = this.near = 0;
+    this.snap();
+  }
+  travel(x: number, z: number, home = false) {
+    if (this.occupied) return;
+    const far = Math.hypot(this.f.x - x, this.f.z - z) > 60;
+    this.jump(x, this.ground(boundX(x), boundZ(z)), z, home ? 78 : 92);
+    this.tpitch = home ? 0.62 : 0.84;
+    this.tyaw = home ? this.yaw - deltaAngle(this.yaw) : this.yaw;
+    if (far || this.reduced) this.snap();
+  }
+  home() { const h = this.v.hearth(); this.travel(h.x + h.w / 2, h.z + h.d / 2, true); }
+  north() {
+    if (this.occupied) return;
+    this.manual(false); this.pivot = null;
+    this.tyaw = this.yaw - deltaAngle(this.yaw);
+    if (this.reduced) this.yaw = this.tyaw;
+  }
+  tilt() {
+    if (this.occupied) return;
+    this.manual(false); this.pivot = null;
+    this.tpitch = this.tpitch > 1.1 ? Math.max(lowPitch(this.tdist), 0.62) : 1.34;
+    if (this.reduced) this.pitch = this.tpitch;
   }
   /* a way of looking at a spot with no roof, tree or hill in between: as near as may be to how it is looked at now */
   private clearest(x: number, y: number, z: number, dist: number, pitch: number) {
@@ -74,7 +227,8 @@ export class Hand {
     return out;
   }
   /* go and look at something, properly */
-  show(x: number, y: number, z: number, dist: number, pitch: number, up = false) { this.jump(x, y, z, dist); const [a, p] = this.clearest(this.tf.x, this.tf.y, this.tf.z, dist, pitch); this.tyaw = a; this.tpitch = Math.min(1.3, p); this.sky = up ? y : 0; }
+  show(x: number, y: number, z: number, dist: number, pitch: number, up = false) { this.jump(x, y, z, dist); const [a, p] = this.clearest(this.tf.x, this.tf.y, this.tf.z, dist, pitch); this.tyaw = this.yaw + deltaAngle(a - this.yaw); this.tpitch = clamp(p, lowPitch(this.tdist), 1.3); this.sky = up ? y : 0;
+    if (this.reduced || this.f.distanceTo(this.tf) > 110) this.snap(); }
   /* what it is all about has to end up in the clear, and not under a card or the edge of the sky */
   sight: [number, number, number, number] | null = null; private seen_ = V();
   private centre(dt: number) {
@@ -82,43 +236,122 @@ export class Hand {
     const p = this.seen_.set(s[0], s[1], s[2]).project(this.cam), off = p.z > 1 || p.x < -0.42 || p.x > 0.5 || p.y > 0.42 || p.y < -0.5; if (!off) return;
     this.tf.x += (s[0] - this.tf.x) * Math.min(1, dt * 1.6); this.tf.z += (s[2] - this.tf.z) * Math.min(1, dt * 1.6); if (p.y > 0.42 && Math.hypot(s[0] - this.tf.x, s[2] - this.tf.z) < 12) { this.sky = clamp((this.sky || this.tf.y) + (s[1] - this.tf.y) * Math.min(1, dt * 1.2), 6, 60); this.tf.y = this.sky; }
   }
-  jump(x: number, y: number, z: number, dist?: number) { this.follow = 0; this.sight = null; this.flight = null; this.sky = 0; this.tf.set(clamp(x, 0, W), clamp(y, 6, 60), clamp(z, 0, D)); this.tdist = dist ?? Math.min(this.tdist, 74); }
+  jump(x: number, y: number, z: number, dist?: number) {
+    this.manual(true); this.pivot = null; this.near_.t = -1e9;
+    this.tf.set(boundX(x), clamp(y, 6, H - 2), boundZ(z));
+    this.tdist = clamp(dist ?? Math.min(this.tdist, 74), CLOSE, FAR);
+    this.tpitch = clamp(this.tpitch, lowPitch(this.tdist), HIGH);
+    this.over0 = [-99, -99, this.tf.y];
+  }
 
+  private clearWait() {
+    if (this.touchWait) clearTimeout(this.touchWait);
+    this.touchWait = 0;
+  }
+  cancel() {
+    this.clearWait();
+    const ids = [...this.ptr.keys()]; this.ptr.clear();
+    for (const id of ids) if (this.el.hasPointerCapture(id)) this.el.releasePointerCapture(id);
+    this.heldFor = this.edge = 0; this.keys.clear();
+    this.pinch = this.pivot = null;
+    this.release(true);
+    this.turning = this.inside = false;
+    this.hit = this.prey = this.overCloud = this.tapped = null;
+    this.near_.t = -1e9; this.fling = [];
+  }
   private pd(e: PointerEvent) {
-    if (!this.on) return; this.downT = this.upT = e.timeStamp;
-    this.touch = e.pointerType === "touch"; this.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { this.el.setPointerCapture(e.pointerId); } catch { /* it has gone already */ }
-    this.mx = e.clientX; this.my = e.clientY; this.inside = true; this.ox = e.clientX; this.oy = e.clientY;
-    if (this.touch) {
-      if (this.ptr.size === 2) { if (this.touchWait) clearTimeout(this.touchWait); this.touchWait = 0; if (!this.held) { this.release(true); this.pinch = this.span(); } return; }
-      if (this.ptr.size > 2) return;
-      /* a moment, in case a second finger is on its way */
-      this.touchWait = setTimeout(() => { this.touchWait = 0; if (this.ptr.size === 1) this.press(); }, 70);
+    if (!this.enabled || e.button > 2) return;
+    const touch = e.pointerType === "touch";
+    if (this.ptr.size && (!touch || !this.touch || this.ptr.size > 1 || this.carrying)) return;
+    this.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { this.el.setPointerCapture(e.pointerId); } catch { /* the pointer has already gone */ }
+    if (this.ptr.size === 2) {
+      this.clearWait();
+      if (this.down) this.release(true);
+      this.turning = this.inside = false;
+      const span = this.span();
+      this.pinch = { startSpan: span.d, panFrom: span, last: span, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
+      this.pin(span.x, span.y);
       return;
     }
-    if (e.button === 2 || e.button === 1) { if (e.shiftKey) this.panning = true; else this.turning = true; return; }
-    if (e.button === 0) this.press();
+    this.touch = touch; this.downT = this.upT = e.timeStamp;
+    this.mx = this.ox = e.clientX; this.my = this.oy = e.clientY; this.inside = true;
+    if (touch) {
+      /* A quick tap commits once on up. A hold starts here only if the
+         second finger didn't turn this into navigation. */
+      this.touchWait = setTimeout(() => {
+        this.touchWait = 0;
+        if (this.enabled && this.ptr.has(e.pointerId) && !this.pinch) this.press();
+      }, 110);
+    } else if (e.button === 2 || e.button === 1) {
+      if (e.shiftKey) { this.panning = true; this.pin(this.mx, this.my); }
+      else this.turning = true;
+    } else if (e.button === 0) this.press();
   }
-  private span() { const [a, b] = [...this.ptr.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
-  private pm(e: PointerEvent) {
-    if (e.pointerType !== "touch" && e.target instanceof Element && !this.down && !this.turning && !this.panning) this.inside = e.target === this.el;
-    const dx = e.clientX - this.ox, dy = e.clientY - this.oy, p = this.ptr.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; } else if (e.pointerType === "touch") return;
-    if (this.pinch && this.ptr.size >= 2) {
-      const q = this.span(); this.zoom(this.pinch.d / Math.max(20, q.d)); let a = q.a - this.pinch.a; a = Math.atan2(Math.sin(a), Math.cos(a)); this.tyaw += a * 1.1; this.turn((q.x - this.pinch.x) * 0.005, (q.y - this.pinch.y) * 0.005); this.pinch = q; return;
+  private span(): Span {
+    const [a, b] = [...this.ptr.values()];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    return { dx, dy, d: Math.max(16, Math.hypot(dx, dy)), a: Math.atan2(dy, dx), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+  /* Use the starting span so a finger briefly hitting a zoom limit cannot
+     change the final distance or tilt of a parallel pan. */
+  private gesture() {
+    const p = this.pinch;
+    if (!p || this.ptr.size !== 2) return;
+    const { panFrom, last: a } = p, b = this.span();
+    if (this.follow && !this.flight) {
+      /* With just one finger updated, the centre moves exactly half as far
+         as the span vector changes. Opposing moves complete a pinch or
+         twist, so the next slide can begin right there without lifting. */
+      const dx = b.x - panFrom.x, dy = b.y - panFrom.y, pan = Math.hypot(dx, dy);
+      const stretch = Math.hypot(b.dx - panFrom.dx, b.dy - panFrom.dy) / 2;
+      if (stretch > pan + 0.1) p.panFrom = b;
+      else if (pan > stretch + 3) {
+        this.pin(panFrom.x, panFrom.y);
+        this.dragPoint(b.x, b.y, dx, dy);
+      }
+    } else this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
+    if (b.d !== a.d) {
+      this.zoom((p.dist * p.startSpan / b.d) / this.tdist, true);
+      this.tpitch = Math.max(p.pitch, lowPitch(this.tdist));
     }
+    if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);
+    p.last = b;
+  }
+  private pm(e: PointerEvent) {
+    if (!this.enabled) return;
+    const p = this.ptr.get(e.pointerId);
+    if (!p && (e.pointerType === "touch" || this.ptr.size)) return;
+    if (p) { p.x = e.clientX; p.y = e.clientY; }
+    /* The last finger of a pinch owns no tool, even after the other lifts. */
+    if (this.pinch) return;
+    if (!p) { this.touch = false; this.inside = e.target === this.el; }
+    const dx = e.clientX - this.ox, dy = e.clientY - this.oy;
     this.shake(e.clientX);
-    if (this.touch && this.ptr.size > 1 && p !== [...this.ptr.values()][0]) return;
-    this.mx = e.clientX; this.my = e.clientY; this.ox = e.clientX; this.oy = e.clientY;
+    this.mx = this.ox = e.clientX; this.my = this.oy = e.clientY;
     if (this.turning) this.turn(dx * 0.0052, dy * 0.0052);
-    else if (this.panning) this.pan(dx * this.dist * 0.0011, dy * this.dist * 0.0014);
+    else if (this.panning) this.dragPoint(this.mx, this.my, dx, dy);
     if (this.held || this.scoop.length) { this.fling.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (this.fling.length > 40) this.fling.shift(); }
   }
   private pu(e: PointerEvent) {
+    if (!this.ptr.has(e.pointerId)) return;
+    if (!this.enabled) { this.cancel(); return; }
+    this.gesture(); this.ptr.delete(e.pointerId);
+    if (this.pinch) {
+      /* Fingers can report on opposite sides of a frame. Only the net
+         rotation and zoom as the gesture ends count for Look Around. */
+      if (this.ptr.size === 1) {
+        const turn = Math.abs(this.tyaw - this.pinch.yaw), zoom = Math.abs(Math.log(this.tdist / this.pinch.dist));
+        this.looked(turn > 0.04 ? turn : 0, zoom > 0.04 ? zoom : 0);
+      }
+      if (!this.ptr.size) { this.pinch = null; this.inside = false; }
+      return;
+    }
     this.upT = e.timeStamp;
-    this.ptr.delete(e.pointerId);
-    if (this.pinch) { if (this.ptr.size < 2) this.pinch = null; if (this.ptr.size) { const p = [...this.ptr.values()][0]; this.ox = p.x; this.oy = p.y; } return; }
-    if (this.touchWait) { clearTimeout(this.touchWait); this.touchWait = 0; this.press(); setTimeout(() => this.release(), 60); return; }
-    if (e.pointerType === "touch" && this.ptr.size) return;
-    if (e.button === 2 || e.button === 1) { this.turning = this.panning = false; return; }
+    this.mx = e.clientX; this.my = e.clientY;
+    if (this.touchWait) { this.clearWait(); this.press(); }
+    else if (this.touch && this.placing) this.aim();
+    if (this.turning || !this.down) { this.turning = this.panning = false; return; }
     this.release();
   }
 
@@ -159,17 +392,25 @@ export class Hand {
     const e = this.cam.position, ax = this.f.x - e.x, ay = this.f.y - e.y, az = this.f.z - e.z, L = Math.hypot(ax, ay, az), px = x + 0.5 - e.x, py = y + 0.5 - e.y, pz = z + 0.5 - e.z, t = (px * ax + py * ay + pz * az) / (L * L);
     return L < 110 && t < 0.86 && Math.hypot(px - ax * t, py - ay * t, pz - az * t) / Math.max(1, L * t * 0.75 + 3) < 0.27;
   }
-  cast(o: THREE.Vector3, d: THREE.Vector3, wet = true, max = 520): Hit | null {
-    let t = 0; const lo = [0, 0, 0], hi = [W, H, D], O = [o.x, o.y, o.z], q = [d.x, d.y, d.z]; let end = max, side = -1;
+  cast(o: THREE.Vector3, d: THREE.Vector3, wet = true, max = this.cam.far): Hit | null {
+    /* A trunk behind the near plane isn't visible or pickable. Off centre,
+       the ray travels a little farther before it reaches that plane. */
+    const m = this.cam.matrixWorld.elements, depth = -(d.x * m[8] + d.y * m[9] + d.z * m[10]);
+    let t = this.cam.near / depth;
+    const lo = [0, 0, 0], hi = [W, H, D], O = [o.x, o.y, o.z], q = [d.x, d.y, d.z]; let end = max, side = -1;
     for (let k = 0; k < 3; k++) { if (Math.abs(q[k]) < 1e-7) { if (O[k] < lo[k] || O[k] > hi[k]) return null; continue; } let a = (lo[k] - O[k]) / q[k], b = (hi[k] - O[k]) / q[k]; if (a > b) [a, b] = [b, a]; if (a > t) { t = a; side = k; } if (b < end) end = b; }
     if (t > end) return null; t += 1e-4;
     let x = clamp(Math.floor(o.x + d.x * t), 0, W - 1), y = clamp(Math.floor(o.y + d.y * t), 0, H - 1), z = clamp(Math.floor(o.z + d.z * t), 0, D - 1);
     const sx = Math.sign(d.x), sy = Math.sign(d.y), sz = Math.sign(d.z), inv = [1 / Math.abs(d.x || 1e-9), 1 / Math.abs(d.y || 1e-9), 1 / Math.abs(d.z || 1e-9)];
     const f = (p: number, c: number, s: number, i: number) => (s > 0 ? c + 1 - p : p - c) * i; let tx = t + f(o.x + d.x * t, x, sx, inv[0]), ty = t + f(o.y + d.y * t, y, sy, inv[1]), tz = t + f(o.z + d.z * t, z, sz, inv[2]);
     let px = x, py = y, pz = z, nx = 0, ny = side === 1 || side < 0 ? 1 : 0, nz = 0; if (side === 0) nx = -sx; if (side === 2) nz = -sz;
-    for (let k = 0; k < 620; k++) {
+    /* If the near plane cuts into a solid, its front face has already
+       been clipped. Look for the next visible surface. */
+    let clipped = side < 0;
+    for (let k = 0; k < W + H + D; k++) {
       const m = this.v.w.get(x, y, z);
-      if (m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z)) && !(this.near > 0.5 && this.wall(m) && this.loomed(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
+      if (!FLOOR[m]) clipped = false;
+      if (!clipped && m && m !== M.FIRE && m !== M.GAS && !(this.bare && this.bare.has(at(x, y, z))) && !DEF[m].thin && (wet || !LIQUID[m]) && !((m === M.LEAF || m === M.PINE || m === M.BLOSSOM) && this.parted(x, y, z)) && !(this.peek.w > 0.5 && this.wall(m) && this.through(x, y, z)) && !(this.near > 0.5 && this.wall(m) && this.loomed(x, y, z))) return { x, y, z, px, py, pz, nx, ny, nz, t, m };
       px = x; py = y; pz = z; nx = ny = nz = 0;
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += inv[0]; nx = -sx; } else if (ty < tz) { y += sy; t = ty; ty += inv[1]; ny = -sy; } else { z += sz; t = tz; tz += inv[2]; nz = -sz; }
       if (t > end || x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return null;
@@ -182,7 +423,7 @@ export class Hand {
     let best = 1, out: Prey | null = null; const p = V();
     const test = (b: Body, kind: Prey["kind"], h: number, w: number) => {
       p.set(b.x, b.y + h, b.z).sub(o); const t = p.dot(d); if (t < 2 || t > far + 9) return;
-      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, t * 0.046) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : "goose" in b && b.goose ? 1.8 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
+      /* (somebody a wish is about is easier to get hold of than the rest of the crowd) */ const lim = Math.max(w, Math.min(5.5, t * 0.046)) * ("name" in b && (b as Folk).id === this.wanted ? 1.5 : "goose" in b && b.goose ? 1.8 : 1), q = p.addScaledVector(d, -t), e = Math.hypot(q.x, q.z, Math.max(0, Math.abs(q.y) - h * 0.8)) / lim; if (e < best) { best = e; out = { b, kind }; }
     };
     for (const f of this.v.folk) if (!f.dead && !(f.inside && f.anim === "sleep")) test(f, "folk", 2.5, 1.5);
     for (const k of this.v.ducks) if (!k.dead) test(k, "duck", 1.2, 1.4); test(this.v.goat, "goat", 2.2, 3.2);
@@ -198,7 +439,7 @@ export class Hand {
 
   /* ---- pressing, holding, letting go ---- */
   private press() {
-    if (!this.on || this.orbit) return; this.aim();
+    if (!this.enabled) return; this.aim();
     this.down = true; this.downAt = performance.now(); this.last = null; this.strokeFrom = null; this.rest = null; this.strayed = false; this.cool = 0; this.pressT = 0; this.fling = []; this.px = this.mx; this.py = this.my; this.pressSite = this.tool === "hand" && !this.placing ? this.over_ : null; this.stroke_ = [];
     if (this.placing) { this.strokeFrom = null; if (!this.touch) this.put(); return; }
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
@@ -210,7 +451,7 @@ export class Hand {
       if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
       if (this.close()) { this.fishing = true; return; }
-      this.panning = true; return;
+      this.panning = true; this.pin(this.mx, this.my); return;
     }
     if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; this.bent = false; }
     this.snowy = this.tool === "dig" && this.hit?.m === M.SNOW;
@@ -249,7 +490,7 @@ export class Hand {
   }
   private cloudUnder(o: THREE.Vector3, d: THREE.Vector3): Cloud | null {
     if (Math.abs(d.y) < 0.02) return null;
-    for (const c of this.v.clouds) { const t = ((c.kind === "storm" ? c.y + 5 : c.y) - o.y) / d.y, R = c.kind === "storm" ? (c.wee ? 12.5 : 19) : 11; if (t > 0 && t < (this.hit?.t ?? 400) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
+    for (const c of this.v.clouds) { const t = ((c.kind === "storm" ? c.y + 5 : c.y) - o.y) / d.y, R = c.kind === "storm" ? (c.wee ? 12.5 : 19) : 11; if (t > 0 && t < (this.hit?.t ?? this.cam.far) && Math.hypot(o.x + d.x * t - c.x, (o.z + d.z * t - c.z) / 0.8) < R) return c; }
     return null;
   }
   private loose(m: number) { return (KINDS[m] === KIND.POWDER || (LIQUID[m] && m !== M.LAVA && m !== M.ACID)) && m !== M.THERMITE; }
@@ -286,24 +527,35 @@ export class Hand {
   }
   private swung = -1e9; private upT = 0; private downT = 0; frameMs = 16; private px = 0; private py = 0; private pressSite: Site | null = null;
   release(quiet = false) {
+    if (quiet) {
+      this.vel.set(0, 0, 0);
+      if (this.held) {
+        const { b } = this.held;
+        this.v.toss(b, 0, 0, 0); b.thrown = false; b.roll = 0;
+        this.held = null; this.arc = null;
+      }
+      if (this.cloud) { this.cloud.held = false; this.cloud.pushed = undefined; this.cloud = null; }
+    }
     if (this.placing && this.touch && this.down && !quiet) this.put();
     if (this.cloud) { const c = this.cloud, l = this.vel.length(), k = Math.min(1, 0.95 / Math.max(0.01, l)); c.held = false; c.dx = this.vel.x * k; c.dz = this.vel.z * k; c.pushed = this.v.tick; if (c.full) c.dx = c.dz = 0; this.cloud = null; if (l > 0.3) play("whoosh");
-      /* let go of near enough to the edge, it goes over: nobody should have to aim at a weather system */
-      const e = Math.min(c.x, c.z, W - c.x, D - c.z); if (c.kind === "storm" && e < 27 && !c.full) { const X = c.x === e ? -1 : W - c.x === e ? 1 : 0, Z = X ? 0 : c.z === e ? -1 : 1; c.dx = X * 0.95 || c.dx; c.dz = Z * 0.95 || c.dz; } if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.dx = c.dx; q.dz = c.dz; q.pushed = this.v.tick; } }
+      /* A flick outwards from just beyond the houses catches the wind. */
+      const x = c.x - this.v.land.village[0], z = c.z - this.v.land.village[1], r = Math.hypot(x, z);
+      if (c.kind === "storm" && !c.full && r > 50 && c.dx * x + c.dz * z > 0) { c.dx = x * 0.95 / r; c.dz = z * 0.95 / r; }
+      if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.dx = c.dx; q.dz = c.dz; q.pushed = this.v.tick; } }
     if (this.held) {
-      const { b, kind } = this.held; this.held = null; if (!quiet) { this.guess0(b); this.flick(); } else this.vel.set(0, 0, 0); const [vx, vy, vz, h] = this.away(kind);
-      if (!quiet && h < 0.3 && this.swung > performance.now() - 1600 && kind === "folk") this.telling = "Too late: let go WHILE the hand is still moving, and they fly.";
-      if (!quiet && kind === "folk") this.wishes.howTo = () => this.how;
-      if (!quiet && kind === "folk") this.how = h < 1.2 ? "Swing FASTER, and let go in the middle of the swing" : vy < 0.75 ? "That one went flat. SPACE lifts them first, and from higher up they go further" : "That was all your arm has got. SPACE lifts them higher first, or throw from up a hill";
+      const { b, kind } = this.held; this.held = null; this.guess0(b); this.flick(); const [vx, vy, vz, h] = this.away(kind);
+      if (h < 0.3 && this.swung > performance.now() - 1600 && kind === "folk") this.telling = "Too late: let go WHILE the hand is still moving, and they fly.";
+      if (kind === "folk") this.wishes.howTo = () => this.how;
+      if (kind === "folk") this.how = h < 1.2 ? "Swing FASTER, and let go in the middle of the swing" : vy < 0.75 ? "That one went flat. SPACE lifts them first, and from higher up they go further" : "That was all your arm has got. SPACE lifts them higher first, or throw from up a hill";
       this.v.toss(b, vx, vy, vz); b.thrown = true; b.handT = this.v.tick; this.wishes.act("hand", b.x, b.z);
-      if (h > 0.62 && kind === "folk" && !quiet) { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
+      if (h > 0.62 && kind === "folk") { this.flight = { id: b.id, back: this.tf.clone(), t: 0 }; this.follow = b.id; }
       if (h > 0.5) { play("throw"); if (kind === "folk") { this.v.say(b as Folk, "thrown", true); this.sfx("scream", b, 300 + ((b.id * 37) % 160)); } if (kind === "duck") this.sfx("quack", b, 2); this.used.add("throw"); } else b.spin = 0;
       if (kind === "duck") (b as Duck).flap = 60;
     }
     if (this.scoop.length) {
       if (!quiet) this.flick(); const v = this.vel, s = Math.min(1, 1.6 / Math.max(0.01, v.length())), h = Math.hypot(v.x, v.z) * s, n = this.scoop.length, r = Math.cbrt(n) * 0.6;
       for (const m of this.scoop) this.v.w.throwBit(this.scoopAt.x + rnd(-r, r), clamp(this.scoopAt.y + rnd(-r, r), 1, 100), this.scoopAt.z + rnd(-r, r), v.x * s + rnd(-0.05, 0.05), h * 0.5 + rnd(-0.05, 0.1), v.z * s + rnd(-0.05, 0.05), m);
-      this.scoop = []; play("whoosh");
+      this.scoop = []; if (!quiet) play("whoosh");
     }
     /* pressed and let go again without going anywhere, however slowly: that is a click */
     if (this.pressSite && this.down && !quiet && (this.panning || this.fishing) && Math.hypot(this.mx - this.px, this.my - this.py) < 7 && this.upT - this.downT < 1200) this.onSite(this.pressSite);
@@ -326,13 +578,13 @@ export class Hand {
   aim() {
     this.newPic = true;
     this.over_ = null;
-    if (!this.inside) { this.hit = null; this.prey = null; return; }
+    if (!this.inside) { this.hit = this.prey = this.overCloud = null; return; }
     const { o, d } = this.ray(); this.hit = this.cast(o, d, true); if (this.tool === "match" && !this.placing) this.hit = this.logs(o, d) ?? this.hit;
     /* the spoon goes through deep water, but mops up a puddle */
     if (this.tool === "dig" && this.hit && this.hit.m === M.WATER && this.v.w.get(this.hit.x, this.hit.y - 2, this.hit.z) === M.WATER) this.hit = this.cast(o, d, false);
     if (this.placing) { this.prey = null; this.overCloud = null; const h = this.cast(o, d, true); this.hit = h; const P = this.placing, key = h ? `${P.kind},${h.px},${h.pz},${P.turn},${P.look},${(this.v.tick / 20) | 0}` : ""; if (key !== this.asked) { this.asked = key; this.spot = h ? this.v.nearest(P.kind, h.px + 0.5, h.pz + 0.5, P.turn, P.look) : null; } return; }
-    if (this.plane !== null) { const how = TOOL[this.tool].how; if (how !== "paint") this.plane = null; else { const Y = this.plane, t = (Y + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.02 && t > 0 && t < 400) { const x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); this.hit = x < 0 || z < 0 || x >= W || z >= D ? null : { x, y: Y, z, px: x, py: Y, pz: z, nx: 0, ny: 1, nz: 0, t, m: M.BRICK }; } } }
-    this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : 400)); if (this.prey && !this.held && this.tool === "hand" && !this.touch) (this.prey.b as Folk).eyed = this.v.tick;
+    if (this.plane !== null) { const how = TOOL[this.tool].how; if (how !== "paint") this.plane = null; else { const Y = this.plane, t = (Y + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.02 && t > 0 && t < this.cam.far) { const x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); this.hit = x < 0 || z < 0 || x >= W || z >= D ? null : { x, y: Y, z, px: x, py: Y, pz: z, nx: 0, ny: 1, nz: 0, t, m: M.BRICK }; } } }
+    this.prey = this.held ?? (this.scoop.length ? null : this.pick(o, d, this.hit ? this.hit.t : this.cam.far)); if (this.prey && !this.held && this.tool === "hand" && !this.touch) (this.prey.b as Folk).eyed = this.v.tick;
     /* (a storm hangs over everybody's heads: take hold of that first) */
     if (this.tool === "hand" && this.prey && !this.held) { const s = this.cloudUnder(o, d); if (s && (s.kind === "storm" || this.wanted < 0 || (this.prey.b as Folk).id !== this.wanted)) this.prey = null; }
     this.overCloud = this.tool === "hand" && !this.prey && !this.down ? this.cloudUnder(o, d) : this.cloud;
@@ -353,7 +605,7 @@ export class Hand {
     if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s && !(this.frozen && this.spent)) { this.panning = false; if (!this.late()) this.swat(s); } }
     if (this.cloud) {
       const { o, d } = this.ray(), c = this.cloud, t = (c.y - o.y) / d.y; if (!this.v.clouds.includes(c)) { this.cloud = null; return; }
-      if (t > 0 && t < 500) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = c.full ? 0.32 : c.kind === "storm" ? 2 : 2.6, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; /* the little ones hold hands */ if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.x += mx; q.z += mz; q.dx = q.dz = 0; q.pushed = this.v.tick; } this.vel.lerp(V().set(mx, 0, mz), 0.3); }
+      if (t > 0 && t < this.cam.far) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = c.full ? 0.32 : c.kind === "storm" ? 2 : 2.6, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; /* the little ones hold hands */ if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.x += mx; q.z += mz; q.dx = q.dz = 0; q.pushed = this.v.tick; } this.vel.lerp(V().set(mx, 0, mz), 0.3); }
       this.wishes.act("cloud", c.x, c.z); return;
     }
     /* bodies: carried over the ground under the pointer */
@@ -373,10 +625,11 @@ export class Hand {
     }
     if (this.overCloud && !this.v.clouds.includes(this.overCloud)) this.overCloud = null;
     this.count(); this.lifting();
-    if (!this.down || !this.hit || this.placing) return; this.work();
+    if (!this.down || !this.hit || this.placing || this.tool === "hand") return; this.work();
   }
   private work() {
-    if (!this.hit) return; const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool); this.wishes.act(this.tool, h.x, h.z);
+    if (!this.hit) return; const T = TOOL[this.tool], h = this.hit; this.pressT++; this.used.add(this.tool);
+    if (T.how !== "paint") this.wishes.act(this.tool, h.x, h.z);
     if (T.how === "pour") this.pour(h, T.mat!, T.rate ?? 1);
     else if (T.how === "dig") this.dig(h);
     else if (T.how === "paint") this.paint(h, T.mat!);
@@ -460,18 +713,26 @@ export class Hand {
   private paint(h: Hit, m: number) {
     const w = this.v.w, { o, d } = this.ray(); if (!this.strokeFrom) return; const [fx, base, fz] = this.strokeFrom, now = performance.now(), L = this.last, A = this.rest;
     /* a stroke is a wall, standing on whatever ground there is, and a bridge where there is none. (a hand that stays where it is stacks) */
-    if (this.shape === "wall") {
-      let X = h.px, Z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0 && t < 400) { X = Math.floor(o.x + d.x * t); Z = Math.floor(o.z + d.z * t); } X = clamp(X, Math.max(0, fx - 60), Math.min(W - 1, fx + 60)); Z = clamp(Z, Math.max(0, fz - 60), Math.min(D - 1, fz + 60)); const p = Math.abs(X - fx), q = Math.abs(Z - fz), a = Math.min(p, q), b = Math.max(p, q);
+    const t = (base + 0.5 - o.y) / d.y, onPlane = Math.abs(d.y) > 0.03 && t > 0;
+    let x = onPlane ? Math.floor(o.x + d.x * t) : h.px, z = onPlane ? Math.floor(o.z + d.z * t) : h.pz;
+    if (this.shape !== "free") {
+      const limit = this.shape === "wall" ? 60 : 31;
+      let X = clamp(t < this.cam.far ? x : h.px, Math.max(0, fx - limit), Math.min(W - 1, fx + limit));
+      let Z = clamp(t < this.cam.far ? z : h.pz, Math.max(0, fz - limit), Math.min(D - 1, fz + limit));
+      if (this.shape !== "wall") {
+        this.rect = [Math.min(X, fx), Math.min(Z, fz), Math.max(X, fx), Math.max(Z, fz), base];
+        return;
+      }
+      const p = Math.abs(X - fx), q = Math.abs(Z - fz), a = Math.min(p, q), b = Math.max(p, q);
       if (b > 1 && Math.hypot(this.mx - this.px, this.my - this.py) > 7) { if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || a <= 1 + b * 0.08) { if (p < q) X = fx; else Z = fz; } /* (what was stacked while it was still thinking is taken back) */ if (this.stroke_.length) { const l = this.stroke_; for (let k = l.length - 3; k >= 0; k -= 3) if (w.m[l[k]] === l[k + 2]) w.put(l[k], l[k + 1]); this.stroke_ = []; } this.seg = this.course(fx, fz, X, Z, base); return; }
       if (this.seg || now - this.downAt < 480) return;
     }
-    if (this.shape !== "free" && this.shape !== "wall") { let X = h.px, Z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0 && t < 400) { X = Math.floor(o.x + d.x * t); Z = Math.floor(o.z + d.z * t); } X = clamp(X, Math.max(0, fx - 31), Math.min(W - 1, fx + 31)); Z = clamp(Z, Math.max(0, fz - 31), Math.min(D - 1, fz + 31)); this.rect = [Math.min(X, fx), Math.min(Z, fz), Math.max(X, fx), Math.max(Z, fz), base]; return; }
-    let x: number, z: number;
     /* a pointer that has not stirred stays over the same spot, however high the stack under it has grown */
     if (L && A && Math.hypot(this.mx - A.mx, this.my - A.my) < 7 && Math.abs(this.yaw - A.yaw) < 0.02) { x = L[0]; z = L[2]; /* (a height that was asked for is kept) */ for (let q = 0; q < 2 && this.plane === null && !this.strayed && now - A.t > 700 && this.strokeY < H - 2; q++) { this.lay(x, this.strokeY, z, h, m); this.strokeY++; A.t += 250; } }
     else {
       /* on the move again: back down to the level the stroke began on, so that a bridge is a bridge */
-      this.strokeY = base; this.rest = { mx: this.mx, my: this.my, t: now, yaw: this.yaw }; x = h.px; z = h.pz; const t = (base + 0.5 - o.y) / d.y; if (Math.abs(d.y) > 0.03 && t > 0) { x = Math.floor(o.x + d.x * t); z = Math.floor(o.z + d.z * t); } if (Math.hypot(x - fx, z - fz) > 80) return;
+      this.strokeY = base; this.rest = { mx: this.mx, my: this.my, t: now, yaw: this.yaw };
+      if (Math.hypot(x - fx, z - fz) > 80) return;
       if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) { if (Math.abs(x - fx) > Math.abs(z - fz)) z = fz; else x = fx; }
       /* nobody draws a straight line with a mouse. what is nearly one is one, until it clearly isn't */
       else if (!this.bent) { const p = Math.abs(x - fx), q = Math.abs(z - fz), a = Math.min(p, q), b = Math.max(p, q); if (a > 2.5 + b * 0.09) this.bent = true; else if (b > 3) { if (p < q) x = fx; else z = fz; } }
@@ -518,7 +779,7 @@ export class Hand {
         this.was(at(X, Y, Z), m); w.put(at(X, Y, Z), m); n++; if (Math.random() < 0.1) this.actors.puff(X + 0.5, Y + 1, Z + 0.5, rnd(-1.5, 1.5), rnd(1, 3), rnd(-1.5, 1.5), 0.4, 0.3, rgb(DEF[m].cols[2] ?? DEF[m].cols[0]), 0, 9);
       }
     });
-    if (n) { this.sfx("build", { x, y: Y0, z }); this.v.note("painted", x, Y0, z, n, undefined, String(m)); }
+    if (n) { this.sfx("build", { x, y: Y0, z }); this.v.note("painted", x, Y0, z, n, undefined, String(m)); this.wishes.act(this.tool, x, z); }
   }
   private rest: { mx: number; my: number; t: number; yaw: number } | null = null;
   private skin(h: Hit, m: number) {
@@ -548,31 +809,71 @@ export class Hand {
   }
 
   /* ---- every frame ---- */
+  /* At grass level the intended eye position can land on a tree trunk or a
+     cliff. Give up a little zoom along the same sight line before resorting
+     to lifting the eye straight up and losing the point under the cursor. */
+  private easeBack(c: THREE.Vector3, lift: number) {
+    const a = this.pivot;
+    if (!a || this.dist === a.startDist) return false;
+    const line = V().set(c.x - a.groundX, c.y + lift - (a.focusY - a.height), c.z - a.groundZ);
+    const limit = Math.min(7, line.length() - 2, Math.abs(this.dist - a.startDist) * 2);
+    if (limit <= 0) return false;
+    line.normalize().multiplyScalar(Math.sign(a.startDist - this.dist));
+    for (let k = 1; k <= 24; k++) {
+      const t = k * limit / 24, x = c.x + t * line.x, z = c.z + t * line.z;
+      if (c.y + lift + t * line.y < Math.max(3, this.v.w.ground(Math.floor(x), Math.floor(z)) + 2.5)) continue;
+      const f = this.f.clone().addScaledVector(line, t);
+      if (f.x !== boundX(f.x) || f.z !== boundZ(f.z) || f.y < 6 || f.y > H - 2) return false;
+      c.addScaledVector(line, t); this.f.copy(f); this.tf.copy(f); this.over0 = [f.x, f.z, f.y];
+      return true;
+    }
+    return false;
+  }
+  private hillLift(c: THREE.Vector3, dt: number) {
+    const w = this.v.w, ground = w.ground(Math.floor(c.x), Math.floor(c.z));
+    /* During a drag or zoom, maintain the elevation we picked from.
+       Only the camera's own safety clearance can override that plane. */
+    const lift = (this.panning || this.pinch) && this.pivot ? this.pivot.lift : this.zoomLift;
+    if (lift !== null && !this.follow && !this.carrying) {
+      const needed = Math.max(ground + 2.5, 3) - c.y;
+      return this.hoist = needed <= lift || this.easeBack(c, lift) ? lift : needed;
+    }
+    const floor = Math.max(0, ground + 3.5 - c.y, 3 - c.y);
+    let want = floor;
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, x = Math.round(c.x + Math.cos(a) * 4), z = Math.round(c.z + Math.sin(a) * 4);
+      want = Math.max(want, w.ground(x, z) + 2.5 - c.y);
+    }
+    this.hoist += (want - this.hoist) * Math.min(1, dt * 9);
+    return Math.max(floor, this.hoist);
+  }
   private edge = 0;
   look(dt: number) {
-    if (this.on) {
-      const k = this.keys, sp = this.dist * dt * 0.75; let mx = 0, my = 0;
+    if (this.enabled) {
+      this.gesture();
+      const k = this.keys, sp = this.dist * dt * 0.75 * (k.has("ShiftLeft") || k.has("ShiftRight") ? 2.2 : 1); let mx = 0, my = 0;
       if (k.has("KeyW") || k.has("ArrowUp")) my += 1; if (k.has("KeyS") || k.has("ArrowDown")) my -= 1; if (k.has("KeyA") || k.has("ArrowLeft")) mx += 1; if (k.has("KeyD") || k.has("ArrowRight")) mx -= 1;
-      if (mx || my) this.pan(mx * sp, my * sp); if (k.has("KeyQ")) this.turn(dt * 1.7, 0); if (k.has("KeyE")) this.turn(-dt * 1.7, 0); if (k.has("KeyR")) this.turn(0, dt); if (k.has("KeyF")) this.turn(0, -dt);
+      if (mx || my) { const step = sp / Math.hypot(mx, my); this.pan(mx * step, my * step); }
+      if (k.has("KeyQ")) this.turn(dt * 1.7, 0); if (k.has("KeyE")) this.turn(-dt * 1.7, 0); if (k.has("KeyR")) this.turn(0, dt); if (k.has("KeyF")) this.turn(0, -dt);
       /* with something in the hand, the edge of the picture is a way of going further */
       const full = this.held || this.scoop.length || this.placing && (!this.touch || this.down), R = this.el.getBoundingClientRect(), E = this.touch ? 46 : 38, ex = this.mx - R.left < E ? 1 : R.right - this.mx < E ? -1 : 0, ey = this.my - R.top < E ? 1 : R.bottom - this.my < E ? -1 : 0;
-      this.edge = full && this.inside && (ex || ey) ? this.edge + dt : 0; if (this.edge > 0.22) { const q = Math.min(1, (this.edge - 0.22) * 2.5) * sp; this.pan(ex * q, ey * q); if (this.held) this.follow = 0; }
+      this.edge = full && !this.navigating && this.inside && (ex || ey) ? this.edge + dt : 0; if (this.edge > 0.22) { const q = Math.min(1, (this.edge - 0.22) * 2.5) * sp; this.pan(ex * q, ey * q); if (this.held) this.follow = 0; }
       if (k.has("Equal") || k.has("NumpadAdd")) this.zoom(1 - dt * 1.2); if (k.has("Minus") || k.has("NumpadSubtract")) this.zoom(1 + dt * 1.2);
     }
     if (this.follow) { const f = this.v.folk.find(q => q.id === this.follow); if (f) this.tf.set(f.x, f.y + 3, f.z); else this.follow = 0;
       const F = this.flight; if (F && this.follow && f && f.mode === "ground") { F.t += dt; if (F.t > 1.5) { this.follow = 0; this.tf.copy(F.back); this.flight = null; } } else if (!this.follow) this.flight = null; }
     else if (this.sky) this.tf.y = this.sky;
     else if (this.on && !this.poked) { /* (it goes by the ground as it was when the eye last moved, or it would sink into every hole it digs) */
-      const x = clamp(this.tf.x | 0, 0, W - 1), z = clamp(this.tf.z | 0, 0, D - 1); if (Math.hypot(this.tf.x - this.over0[0], this.tf.z - this.over0[1]) > 0.6) this.over0 = [this.tf.x, this.tf.z, clamp(this.v.w.ground(x, z), 12, 58) + 2]; this.tf.y += (this.over0[2] - this.tf.y) * Math.min(1, dt * 2.4); }
-    this.centre(dt); const e = 1 - Math.exp(-dt * 11); this.f.lerp(this.tf, e); this.yaw += (this.tyaw - this.yaw) * e; this.pitch += (this.tpitch - this.pitch) * e; this.dist += (this.tdist - this.dist) * e;
+      const x = clamp(this.tf.x | 0, 0, W - 1), z = clamp(this.tf.z | 0, 0, D - 1); if (Math.hypot(this.tf.x - this.over0[0], this.tf.z - this.over0[1]) > 0.6) this.over0 = [this.tf.x, this.tf.z, this.ground(x, z)]; this.tf.y += (this.over0[2] - this.tf.y) * Math.min(1, dt * 2.4); }
+    this.centre(dt); const e = this.reduced ? 1 : 1 - Math.exp(-dt * 13); this.f.lerp(this.tf, e); this.yaw += (this.tyaw - this.yaw) * e; this.pitch += (this.tpitch - this.pitch) * e; this.dist += (this.tdist - this.dist) * e;
+    this.keepPoint(dt);
     this.back += ((this.held || this.scoop.length ? Math.max(0, this.lift - 6) * 1.25 : 0) - this.back) * Math.min(1, dt * 3);
     const s = this.v.shake, t = this.v.tick * 0.9, cp = Math.cos(this.pitch), c = this.cam.position, dist = this.dist + this.back;
     c.set(this.f.x + Math.sin(this.yaw) * cp * dist, this.f.y + Math.sin(this.pitch) * dist, this.f.z + Math.cos(this.yaw) * cp * dist);
-    /* never inside a hill */
-    const gx = c.x | 0, gz = c.z | 0; let lift = 0; if (gx >= 0 && gz >= 0 && gx < W && gz < D) { const g = this.v.w.ground(gx, gz) + 3.5; if (c.y < g) lift = g - c.y; }
-    /* (nor with its nose against one) */ { let g = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, X = Math.round(c.x + Math.cos(a) * 4), Z = Math.round(c.z + Math.sin(a) * 4); if (X >= 0 && Z >= 0 && X < W && Z < D) g = Math.max(g, this.v.w.ground(X, Z) + 2.5); } const want = Math.max(lift, g - c.y, 0); this.hoist += (want - this.hoist) * Math.min(1, dt * 9); lift = Math.max(lift, this.hoist); } if (c.y + lift < 3) lift = 3 - c.y; c.y += lift;
-    if (s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
-    this.cam.lookAt(this.f.x, this.f.y + lift * 0.4 + this.back * 0.35, this.f.z); if (this.orbit) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
+    const lift = this.clearance = this.hillLift(c, dt);
+    c.y += lift;
+    if (!this.reduced && s > 0.02) { c.x += Math.sin(t * 7.1) * s * 0.4; c.y += Math.sin(t * 9.3) * s * 0.4; c.z += Math.cos(t * 8.2) * s * 0.3; }
+    this.cam.lookAt(this.f.x, this.f.y + aimRise(lift, this.back), this.f.z); if (this.orbit && !this.reduced) this.tyaw += this.orbit * dt; this.cam.updateMatrixWorld(); this.peeking(dt); this.looming(dt);
   }
   /* the ring on the ground, the plumb line, what is in the hand */
   /* the hand. it has been in charge all along, and it is time somebody saw it */

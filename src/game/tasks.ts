@@ -1,7 +1,7 @@
 /* what folk do with themselves. each job is a generator: it yields how many turns to wait, and may be dropped at any
    point (whatever it had claimed is given back in `finally`). */
 import type { Valley, Folk, Site } from "./valley.ts";
-import { at, xOf, yOf, zOf, YS, SX, W, D, type Tree } from "../sim/world.ts";
+import { at, xOf, yOf, zOf, YS, SX, W, D, resourceColumn, type Tree } from "../sim/world.ts";
 import { AU, PER } from "./plans.ts";
 import { FLOOR, LIQUID, M, HURTS, SOFT, tiled } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd, TAU } from "../sim/util.ts";
@@ -101,7 +101,7 @@ export function think(v: Valley, f: Folk): Task {
   if (v.stock.food < pop * (on.has("food") || own("farmer") ? 5 : 1.6) && v.bushes.length && busy("pick") < (on.has("food") ? 5 : 2)) jobs.push([(v.stock.food < 4 ? 5 : 2) * up("food"), () => pickBerries(v, f), "farmer"]);
   if (v.ideas.has("fishing") && busy("fish") < 1 + (v.stock.food < pop || on.has("food") ? 1 : 0) && v.sites.some(s => s.kind === "jetty" && s.once)) jobs.push([2 * up("food"), () => fish(v, f), "farmer"]);
   /* (once the hills begin to look bald anybody can see it) */
-  const bald = w.trees.length < 30; if ((v.ideas.has("forestry") || own("woodcutter") || w.trees.length < 24) && w.trees.length < (own("woodcutter") ? 60 : 44) && w.warmth > 0 && busy("plant") < (bald ? 1 + pop / 9 : 1)) jobs.push([bald ? 5 : 1.6, () => sapling(v, f), "woodcutter"]);
+  const trees = v.localTrees, bald = trees < 30; if ((v.ideas.has("forestry") || own("woodcutter") || trees < 24) && trees < (own("woodcutter") ? 60 : 44) && w.warmth > 0 && busy("plant") < (bald ? 1 + pop / 9 : 1)) jobs.push([bald ? 5 : 1.6, () => sapling(v, f), "woodcutter"]);
   /* the hand has said which one comes first, and that goes for anybody */
   { const u = sites.filter(s => s.urgent); if (u.length && trade !== "guard" && Math.random() < (trade && trade !== "builder" ? 0.35 : 0.8)) return build(v, f, pick(u)); }
   /* those with a trade stick to it, and only do somebody else's work when there is none of their own */
@@ -394,7 +394,8 @@ function* mine(v: Valley, f: Folk, gold: boolean): Task {
   f.job = "mine"; f.doing = gold ? "looking for gold" : "quarrying stone"; f.tool = 3;
   const w = v.w, [vx, vz] = v.land.village; let best = 1e9, spot: [number, number, number, number] | null = null;
   for (let k = 0; k < (gold ? 9000 : 500); k++) {
-    const x = 2 + irnd(W - 4), z = 2 + irnd(D - 4), y = gold ? 2 + irnd(50) : w.ground(x, z) - irnd(3), c = w.get(x, y, z);
+    const [x, z] = resourceColumn(k);
+    const y = gold ? 2 + irnd(50) : w.ground(x, z) - irnd(3), c = w.get(x, y, z);
     if (gold ? c !== M.GOLD : c !== M.STONE && c !== M.RUBBLE) continue;
     if (v.siteAt(x, z, 1) || v.graves.some(g => g.x === x && g.z === z)) continue;
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const dy of [0, 1, -1, -2, -3]) if (v.nav.stand(x + a, y + dy, z + b) === 1) { const d = Math.hypot(x - vx, z - vz) + Math.hypot(x - f.x, z - f.z) * 0.4 + (c === M.RUBBLE ? -20 : 0) + Math.random() * 8 + Math.max(0, y - 40) * 2; if (d < best && !v.claimed.has(at(x, y, z))) { best = d; spot = [x + a, y + dy, z + b, at(x, y, z)]; } }

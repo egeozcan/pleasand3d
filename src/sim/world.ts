@@ -10,7 +10,17 @@
 import { M, KIND, KINDS, DENS, RUN, BURN, LIFE, LEFT, FLOOR, LIQUID, PROOF, TOUGH, SOFT, DEF, HURTS } from "./mats.ts";
 import { clamp, irnd } from "./util.ts";
 
-export const W = 144, D = 144, H = 64, C = 16;
+export const W = 320, D = 320, H = 64, C = 16;
+/* The old valley is still at the heart of this one. Its size sets the pace of local
+   errands and the sampling rate for weather, which works on columns at random. */
+export const CORE = 144, WEST = (W - CORE) / 2, NORTH = (D - CORE) / 2;
+export const inCore = (x: number, z: number) => x >= WEST && x < WEST + CORE && z >= NORTH && z < NORTH + CORE;
+export const perArea = (samples: number) => Math.round(samples * W * D / (CORE * CORE));
+/* The village relies on nearby shores and mines. Explore beyond them on
+   every fifth attempt so people can still find new resources further out. */
+export const resourceColumn = (attempt: number): [number, number] => attempt % 5
+  ? [WEST + irnd(CORE), NORTH + irnd(CORE)]
+  : [2 + irnd(W - 4), 2 + irnd(D - 4)];
 export const SX = W + 2, SZ = D + 2, SY = H + 2, YS = SX * SZ, N = SX * SZ * SY;
 export const CX = W / C, CZ = D / C, CY = H / C, NCH = CX * CY * CZ;
 export const at = (x: number, y: number, z: number) => (y + 1) * YS + (z + 1) * SX + x + 1;
@@ -459,14 +469,15 @@ export class World {
   }
 
   /* the last look before it lies still: the whole of the surface it is on, for a hole to fill */
-  private seen = new Int32Array(N); private mark = 0; private queue = new Int32Array(900);
+  /* The search never leaves its horizontal slice. */
+  private seen = new Int32Array(YS); private mark = 0; private queue = new Int32Array(900);
   private level(i: number) {
-    const m = this.m, q = this.queue, seen = this.seen, k = ++this.mark;
-    let n = 1; q[0] = i; seen[i] = k;
+    const m = this.m, q = this.queue, seen = this.seen, k = ++this.mark, base = i - i % YS;
+    let n = 1; q[0] = i; seen[i - base] = k;
     for (let h = 0; h < n && n < 890; h++) for (const d of SIDE) {
       const j = q[h] + d;
-      if (seen[j] === k || m[j] !== M.EMPTY) continue;
-      seen[j] = k;
+      if (seen[j - base] === k || m[j] !== M.EMPTY) continue;
+      seen[j - base] = k;
       if (m[j - YS] === M.EMPTY) { this.a[i] = 0; this.swap(i, j - YS); return; }
       q[n++] = j;
     }
@@ -636,31 +647,31 @@ export class World {
   /* what comes up here, from a seed */
   wood: number[] | null = null;
   growing: { t: Tree; list: number[]; k: number }[] = [];
-  plantTree(x: number, y: number, z: number, kind: number, grown = false, size = 1) {
+  plantTree(x: number, y: number, z: number, kind: number, grown = false, size = 1, roll = Math.random) {
     const list: number[] = [], add = (X: number, Y: number, Z: number, mat: number) => {
       if (this.inside(X, Y, Z)) list.push(at(X, Y, Z) * 256 + mat);
     };
-    const h = kind === 3 ? Math.round((9 + irnd(5)) * size) : kind === 1 ? Math.round((13 + irnd(6)) * size) : Math.round((7 + irnd(4)) * size);
+    const h = kind === 3 ? Math.round((9 + Math.floor(roll() * 5)) * size) : kind === 1 ? Math.round((13 + Math.floor(roll() * 6)) * size) : Math.round((7 + Math.floor(roll() * 4)) * size);
     if (kind === 1) {
       for (let k = 0; k < h - 2; k++) add(x, y + k, z, M.WOOD);
       for (let k = 3; k <= h; k++) {
         const t = (h - k) / h, tier = (h - k) % 4, r = t * 3.6 * size + (tier / 3) * 1.25 + 0.1, R = Math.ceil(r);
         for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++)
-          if (Math.hypot(dx, dz) <= r + (Math.random() - 0.5) * 0.5 && (dx || dz || k >= h - 2)) add(x + dx, y + k, z + dz, M.PINE);
+          if (Math.hypot(dx, dz) <= r + (roll() - 0.5) * 0.5 && (dx || dz || k >= h - 2)) add(x + dx, y + k, z + dz, M.PINE);
       }
     } else if (kind === 3) {
       /* it leans, because of the view */
-      const a = Math.random() * 6.283, b = 1.5 + Math.random() * 2.5, X = x + Math.round(Math.cos(a) * b), Z = z + Math.round(Math.sin(a) * b); let px = x, pz = z; for (let k = 0; k < h; k++) { const u = (k / h) ** 1.6, qx = x + Math.round(Math.cos(a) * b * u), qz = z + Math.round(Math.sin(a) * b * u); if (qx !== px && qz !== pz) add(qx, y + k, pz, M.WOOD); if (qx !== px || qz !== pz) add(qx, y + k - 1, qz, M.WOOD); add(qx, y + k, qz, M.WOOD); px = qx; pz = qz; }
+      const a = roll() * 6.283, b = 1.5 + roll() * 2.5, X = x + Math.round(Math.cos(a) * b), Z = z + Math.round(Math.sin(a) * b); let px = x, pz = z; for (let k = 0; k < h; k++) { const u = (k / h) ** 1.6, qx = x + Math.round(Math.cos(a) * b * u), qz = z + Math.round(Math.sin(a) * b * u); if (qx !== px && qz !== pz) add(qx, y + k, pz, M.WOOD); if (qx !== px || qz !== pz) add(qx, y + k - 1, qz, M.WOOD); add(qx, y + k, qz, M.WOOD); px = qx; pz = qz; }
       add(X, y + h, Z, M.LEAF); for (let q = 0; q < 8; q++) { const c = (q / 8) * 6.283 + 0.2, L = 5 + (q & 1); for (let k = 0.5; k <= L; k += 0.5) { const Y = y + h + (k < 2 ? 1 : k < 3.6 ? 0 : k < 5 ? -1 : -2), P = Math.round(X + Math.cos(c) * k), Q = Math.round(Z + Math.sin(c) * k); add(P, Y, Q, M.LEAF); if (k < 4 && k > 1) add(P + (Math.abs(Math.cos(c)) > 0.7 ? 0 : 1), Y, Q + (Math.abs(Math.cos(c)) > 0.7 ? 1 : 0), M.LEAF); } }
     } else {
       const leaf = kind === 2 ? M.BLOSSOM : M.LEAF;
-      const lx = (Math.random() - 0.5) * 2, lz = (Math.random() - 0.5) * 2;
+      const lx = (roll() - 0.5) * 2, lz = (roll() - 0.5) * 2;
       for (let k = 0; k < h; k++) add(x + Math.round(lx * (k / h) ** 2), y + k, z + Math.round(lz * (k / h) ** 2), M.WOOD);
       const blobs = [[lx, h, lz, 3.4], [lx + 2, h - 2, lz + 1, 2.5], [lx - 2, h - 1.5, lz - 1, 2.6], [lx + 0.5, h - 2, lz - 2.4, 2.3], [lx - 1, h - 2.4, lz + 2.4, 2.2]];
       for (let dy = -5; dy <= 5; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
         for (const b of blobs) {
           const q = Math.hypot(dx - b[0], (h + dy - b[1]) * 1.25, dz - b[2]);
-          if (q < b[3] * size + (Math.random() - 0.5) * 0.7) { add(x + dx, y + h + dy, z + dz, leaf); break; }
+          if (q < b[3] * size + (roll() - 0.5) * 0.7) { add(x + dx, y + h + dy, z + dz, leaf); break; }
         }
       }
     }
@@ -704,7 +715,7 @@ export class World {
       if (g.k >= g.list.length) this.growing.splice(q, 1);
     }
     /* a few columns a turn see what the sky is doing to them */
-    for (let k = 0; k < 90; k++) {
+    for (let k = 0; k < perArea(90); k++) {
       const x = irnd(W), z = irnd(D), y = this.top(x, z);
       if (y < 0) continue;
       const i = at(x, y, z), c = m[i];

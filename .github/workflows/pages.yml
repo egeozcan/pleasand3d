@@ -1,6 +1,8 @@
 name: Deploy to GitHub Pages
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main, "claude/confident-babbage-vxs9s7"]
   workflow_dispatch:
@@ -25,12 +27,13 @@ jobs:
       - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: dist
 
   deploy:
     needs: build
-    # (only main may publish. the branch is just built and tested)
+    # Only main may publish.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

@@ -362,14 +362,14 @@ export class Voxels {
       this.solidScene.add(this.solid[k].mesh); this.clearScene.add(this.clear[k].mesh);
     }
   }
-  /* only what the camera can see (or, for the sun, everything) */
-  cull(vp: THREE.Matrix4 | null) {
-    if (vp) this.frustum.setFromProjectionMatrix(vp);
+  /* only what the camera or the sun can see */
+  cull(vp: THREE.Matrix4) {
+    this.frustum.setFromProjectionMatrix(vp);
     for (let k = 0; k < NCH; k++) {
       const a = this.solid[k], b = this.clear[k];
       if (!a.n && !b.n) continue;
-      let v = true;
-      if (vp) { const o = this.origins[k]; this.box.min.copy(o); this.box.max.set(o.x + C, o.y + C, o.z + C); v = this.frustum.intersectsBox(this.box); }
+      const o = this.origins[k]; this.box.min.copy(o); this.box.max.set(o.x + C, o.y + C, o.z + C);
+      const v = this.frustum.intersectsBox(this.box);
       a.mesh.visible = v && a.n > 0; b.mesh.visible = v && b.n > 0;
     }
   }
@@ -379,14 +379,23 @@ export class Voxels {
   }
 
   /* with the lid off: what is not to be drawn just now, though it is all still there */
-  cut: Set<number> | null = null; private open_: Uint8Array | null = null;
-  private lidOff(w: World) {
-    const V = (this.open_ ??= new Uint8Array(w.m.length)); V.set(w.m); for (const i of this.cut!) V[i] = 0;
+  cut: Set<number> | null = null;
+  private hidden = new Uint8Array(0);
+  /* Mask only the cut cells for this synchronous meshing pass. Restore them
+     before scanning lights or returning control to the simulation. */
+  withoutLids(w: World, draw: () => void) {
+    const cut = this.cut;
+    if (!cut) return draw();
+    if (this.hidden.length < cut.size) this.hidden = new Uint8Array(cut.size);
+    let n = 0;
+    for (const i of cut) { this.hidden[n++] = w.m[i]; w.m[i] = M.EMPTY; }
+    try { draw(); } finally {
+      n = 0;
+      for (const i of cut) w.m[i] = this.hidden[n++];
+    }
   }
-  stale = true;
   mesh(w: World, c: number) {
-    if (this.cut && this.stale) { this.stale = false; this.lidOff(w); }
-    const m = this.cut ? this.open_! : w.m, s = w.s, bs = this.bufS, bc = this.bufC;
+    const m = w.m, s = w.s, bs = this.bufS, bc = this.bufC;
     const cx = c % CX, cz = ((c / CX) | 0) % CZ, cy = (c / (CX * CZ)) | 0, y0 = cy * C, tops = this.tops;
     let ns = 0, nc = 0;
     for (let lz = 0; lz < C; lz++) for (let lx = 0; lx < C; lx++) {

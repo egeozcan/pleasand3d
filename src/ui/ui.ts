@@ -1,5 +1,6 @@
 /* everything flat: the bar of tools, what they wish for, what has happened, who is saying what, the book and the title. */
 import { M } from "../sim/mats.ts";
+import { W, D } from "../sim/world.ts";
 import { can, reply } from "../game/asks.ts";
 import * as THREE from "three";
 import type { Valley, Duck, Folk, Site } from "../game/valley.ts";
@@ -12,6 +13,7 @@ import type { SiteKind } from "../game/plans.ts";
 import type { IdeaId } from "../game/ideas.ts";
 import type { Want } from "../game/valley.ts";
 import { img } from "./icons.ts";
+import { fieldMap } from "./map.ts";
 import { PERKS } from "../game/perks.ts";
 import { GOOD, WHAT } from "../game/extras.ts";
 import { waits } from "../game/tasks.ts";
@@ -29,6 +31,7 @@ import skerries from "../../art/skerries.webp";
 import moor from "../../art/moor.webp";
 import { LOOKS } from "../sim/looks.ts";
 import "./style.css";
+import "./map.css";
 void fx;
 const IDEA_ICON: Record<string, string> = { farming: "wheat", buckets: "bucket", lanterns: "lamp", forestry: "tree", masonry: "brick", fishing: "fish", coats: "scarf", milling: "mill", watch: "bell", rockets: "firework", goldwork: "goldduck", baths: "baths", beacon: "light", moon: "rocket" };
 const FOUND_ICON: Record<string, string> = { tree: "tree", steam: "water", fly: "peasant", chute: "peasant", space: "star", duckfly: "duck", duckling: "duck", boom: "gunpowder", bounce: "moss", honey: "honey", glass: "glass", obsidian: "stone", pop: "popseed", freeze: "ice", melt: "match", gold: "gold", firework: "firework", bath: "soap", acid: "acid", gas: "gas", thermite: "thermite", clone: "cloner", moss: "moss", meteor: "meteor" };
@@ -41,9 +44,9 @@ const WORKS: { kind: SiteKind; name: string; icon: string; idea?: IdeaId; pop?: 
 ];
 /* a finger has no right button, and no space bar */
 const touchy = matchMedia("(pointer: coarse)").matches;
-const phrase = (s: string) => !touchy ? s : s.replace("Drag with the right mouse button to turn it, and scroll to get closer.", "Drag with two fingers to turn it, and pinch to get closer.").replace("WASD and Q, E work as well.", "One finger on the ground slides the view.").replace("Hold the mouse button down on them, and turn the WHEEL (or press SPACE) to go up.", "Hold a finger on them, and press HOLD TO LIFT with another.").replace(/swing the mouse/g, "swing your finger").replace(/hold, lift with SPACE,/g, "hold, use HOLD TO LIFT,").replace(/ · SPACE and C: [a-z ]+/g, " · ▲ ▼: higher or lower").replace(/WHEEL or SPACE lifts · P stops the clock/g, "flick to throw").replace(/T turns the house round\./g, "").replace(/Hold the button/g, "Hold").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
+const phrase = (s: string) => !touchy ? s : s.replace("Drag with the right mouse button to turn it, and scroll to get closer.", "Twist two fingers to turn it. Pinch to zoom.").replace("WASD moves. N opens the map. Home takes you back.", "Slide two fingers to move. Tap MAP to find home.").replace("Hold the mouse button down on them, and turn the WHEEL (or press SPACE) to go up.", "Hold a finger on them, and press HOLD TO LIFT with another.").replace(/swing the mouse/g, "swing your finger").replace(/hold, lift with SPACE,/g, "hold, use HOLD TO LIFT,").replace(/ · SPACE and C: [a-z ]+/g, " · ▲ ▼: higher or lower").replace(/WHEEL or SPACE lifts · P stops the clock/g, "flick to throw").replace(/T turns the house round\./g, "").replace(/Hold the button/g, "Hold").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
 export interface Settings { sfx: number; music: number; quality: string; bubbles: boolean; }
-export interface UIHost { v: Valley; wishes: Wishes; hand: Hand; settings: Settings; speed: number; setSpeed(n: number): void; start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look?: number): void; hasSave: () => Promise<{ valley: boolean; sandbox: boolean; looks: number[] }>; quit(): void; applySettings(): void; }
+export interface UIHost { temporary: boolean; v: Valley; wishes: Wishes; hand: Hand; settings: Settings; speed: number; setSpeed(n: number): void; start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look?: number): void; hasSave: () => Promise<{ valley: boolean; sandbox: boolean; looks: number[] }>; quit(): void; applySettings(): void; }
 const el = (tag: string, cls = "", html = "", id = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; if (html) e.innerHTML = html; return e; };
 const set = (e: Element, h: string) => { if ((e as unknown as { _h?: string })._h !== h) { (e as unknown as { _h?: string })._h = h; e.innerHTML = h; } };
 const esc = (s: string) => s.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"));
@@ -52,19 +55,37 @@ export class UI {
   h: UIHost; root: HTMLElement; cam: THREE.PerspectiveCamera; playing = false; sheet: HTMLElement | null = null; focus: string | null = null;
   private E: Record<string, HTMLElement> = {}; private says = new Map<number, HTMLElement>(); private marks = new Map<string, HTMLElement>(); private extra: HTMLElement[] = []; private cards = new Map<string, HTMLElement>(); private toastQ: (() => HTMLElement | null)[] = []; private toastN = 0; private toastAt = -9; private newsAt = 0; private t = 0; private stockWas = ""; private tagF: HTMLElement; private rest = [0, 0]; private restT = 0; private newInBook = 0; private hoverTool: ToolId | null = null; private p = new THREE.Vector3(); private newsN = 0; private lastNews: unknown = null; private tipT = 0;
   constructor(h: UIHost, root: HTMLElement, cam: THREE.PerspectiveCamera) {
+    h.hand.blocked = () => !!this.sheet;
     this.h = h; this.root = root; this.cam = cam; const E = this.E;
     root.append((E.over = el("div", "", "", "over")), (E.game = el("div", "hide")));
     E.game.append(
       (E.flash = el("div", "", "", "flash")),
-      (E.top = el("div", "", `<div class="box" id="town"></div><div class="box" id="when"></div><div id="right"><div class="box" id="speed"></div><button class="box sq hide" id="worldb" title="The world: season, weather and troubles">${img("world")}</button><button class="box sq" id="roofb" title="Roofs off, to see who is at home (V)" aria-label="Roofs off">${img("roofs")}</button><button class="box sq" id="bookb" title="The book (B)">${img("book")}</button><button class="box sq" id="gearb" title="Settings (Esc)">${img("gear")}</button></div>`, "top")),
+      (E.top = el("div", "", `<div class="box" id="town"></div><div class="box" id="when"></div><div id="right">
+        <nav class="box" id="nav" aria-label="View controls">
+          <button id="mapb" aria-haspopup="dialog" aria-keyshortcuts="N" title="Valley map (N)" aria-label="Valley map">${img("map")}<span>MAP</span><kbd>N</kbd></button>
+          <button id="homeb" aria-label="Return to the village" aria-keyshortcuts="Home" title="Return to the village (Home)">${img("home")}</button>
+          <button id="northb" aria-label="Face north" title="Face north">${img("needle")}</button>
+        </nav>
+        <div class="box" id="speed"></div><button class="box sq hide" id="worldb" aria-label="Sandbox world" title="The world: season, weather and troubles">${img("world")}</button><button class="box sq" id="roofb" title="Roofs off, to see who is at home (V)" aria-label="Roofs off">${img("roofs")}</button><button class="box sq" id="bookb" aria-label="The book" title="The book (B)">${img("book")}</button><button class="box sq" id="gearb" aria-label="Options" title="Settings (Esc)">${img("gear")}</button></div>`, "top")),
       (E.wishes = el("div", "", "", "wishes")), (E.side = el("div", "", "", "side")),
-      (E.dock = el("div", "", `<div class="box" id="tip"></div><div class="box" id="bar"><div id="stars"></div><div id="tools"></div><button id="rest" class="hide" aria-label="More tools">›</button><div id="size"><button title="Bigger ( ] or shift + wheel )" aria-label="Bigger brush">+</button><div class="dot"><i></i></div><button title="Smaller ( [ )" aria-label="Smaller brush">−</button></div><button id="undo" class="hide" title="Undo (Z)" aria-label="Undo">UNDO<small>Z</small></button></div>`, "dock")),
+      (E.dock = el("div", "", `<div class="box" id="tip"></div><div class="box" id="bar"><div id="stars"></div><div id="tools"></div><button id="rest" class="hide" aria-label="More tools">›</button><div id="size"><button title="Bigger ( ] or shift + wheel )" aria-label="Bigger brush">+</button><div class="dot"><i></i></div><button title="Smaller ( [ )" aria-label="Smaller brush">−</button></div><button id="undo" class="off" title="Undo (Z)" aria-label="Undo">${img("undo")}<small>Z</small></button></div>`, "dock")),
       (E.lift = el("button", "box hide", "HOLD<br>TO LIFT", "liftup")), (E.lvl = el("div", "box hide", `<small>SHAPE</small>${[["wall", "wall"], ["floor", "floor"], ["walls", "4 walls"], ["roof", "roof"], ["free", "by hand"]].map(([s, n]) => `<button class="shape" data-s="${s}" title="What a drag makes (X)"><i class="${s}"></i>${n}</button>`).join("")}<small>HEIGHT</small><button data-dn aria-label="Lower" title="Work lower (C)">▼</button><span></span><button data-up aria-label="Higher" title="Work higher (SPACE)">▲</button>`, "lvl")), (E.carry = el("div", "box hide", "", "carry")), (E.banner = el("div", "", "", "banner")),
     );
     E.side.append((E.ahead = el("button", "box hide", `<span data-i></span><div><small>COMING</small><b></b></div><div class="when"><span data-t></span><span data-n></span></div>`, "ahead")), (E.gift = el("button", "box hide", `${img("gift")}<div><b>A present for you</b><span></span></div>`, "gift")), (E.askb = el("button", "box hide", `<i></i><div><small></small><b></b><span></span></div>`, "askb")), (E.toasts = el("div", "", "", "toasts")), (E.news = el("div", "", "", "news")));
-    for (const id of ["town", "when", "speed", "tip", "stars", "tools", "size", "undo", "bookb", "gearb", "right", "roofb", "worldb"]) E[id] = root.querySelector("#" + id)!;
+    for (const id of ["town", "when", "speed", "tip", "stars", "tools", "rest", "size", "undo", "bookb", "gearb", "right", "roofb", "worldb", "nav", "mapb", "homeb", "northb"]) E[id] = root.querySelector("#" + id)!;
     this.tagF = el("div", "box tag hide"); E.over.append(this.tagF);
-    [[0, "pause", "Pause (P)"], [1, "play", "Normal speed"], [2, "fast", "Twice as fast"], [4, "fast", "Four times as fast"]].forEach(([n, i, t]) => { const b = el("button", "", n === 4 ? `<span style="display:flex">${img(i as string)}</span>` : img(i as string)); b.title = t as string; b.setAttribute("aria-label", t as string); b.dataset.n = String(n); if (n === 4) (b.querySelector(".px") as HTMLElement).style.cssText = "width:28px;height:22px"; b.onclick = () => { /* (on a narrow screen one button does for both of the fast ones) */ h.setSpeed(n === 2 && h.speed === 2 && this.root.clientWidth <= 460 ? 4 : n as number); play("click"); this.slowT = 0; }; E.speed.append(b); });
+    E.mapb.onclick = () => this.map(E.mapb);
+    E.homeb.onclick = () => { if (!h.hand.occupied) { h.hand.home(); play("click"); } };
+    E.northb.onclick = () => { if (!h.hand.occupied) { h.hand.north(); play("click"); } };
+    for (const [n, icon, label] of [[0, "pause", "Pause (P)"], [1, "play", "Normal speed"], [2, "fast", "Twice as fast"], [4, "faster", "Four times as fast"]] as const) {
+      const b = el("button", "", img(icon));
+      b.title = label; b.setAttribute("aria-label", label); b.dataset.n = String(n);
+      b.onclick = () => {
+        h.setSpeed(n === 2 && h.speed === 2 && this.root.clientWidth <= 460 ? 4 : n);
+        play("click"); this.slowT = 0;
+      };
+      E.speed.append(b);
+    }
     const [up, , dn] = [...E.size.children] as HTMLElement[]; up.onclick = () => { h.hand.setSize(h.hand.size + 1); play("click"); }; dn.onclick = () => { h.hand.setSize(h.hand.size - 1); play("click"); };
     E.ahead.onclick = () => this.look_();
     E.town.onclick = e => { if ((e.target as HTMLElement).closest("[data-c=people]")) { this.village(); return; } const b = (e.target as HTMLElement).closest<HTMLElement>("[data-w]"); if (b) this.first(b.dataset.w as Want); };
@@ -75,17 +96,39 @@ export class UI {
     root.querySelector("#bar")!.before(E.lvl); for (const b of E.lvl.querySelectorAll<HTMLElement>("[data-s]")) b.onclick = () => { if (h.hand.shape !== b.dataset.s) this.reshape(b.dataset.s as "free"); }; E.lvl.querySelector<HTMLElement>("[data-up]")!.onclick = () => h.hand.level(1); E.lvl.querySelector<HTMLElement>("[data-dn]")!.onclick = () => h.hand.level(-1);
     E.lift.onpointerdown = e => { e.preventDefault(); h.hand.keys.add("Space"); }; E.lift.onpointerup = E.lift.onpointercancel = E.lift.onpointerleave = () => h.hand.keys.delete("Space");
     addEventListener("keydown", e => {
-      if (e.repeat || !this.playing && !this.sheet) return;
-      if (e.code === "Escape") { if (h.hand.placing) this.stopPlacing(); else if (this.siteE) this.site(null); else if (this.workE) this.works(false); else if (this.bagE) this.bag(false); else if (this.sheet) this.shut(); else if (h.hand.tool !== "hand") this.pick("hand"); else if (e.timeStamp - this.escAsk < 3500) { this.escAsk = -9999; this.options(); } else if (e.timeStamp - this.escAt > 900) { this.escAsk = e.timeStamp; this.said("<b>ESC</b> once more for the options.", 3.5); } this.escAt = e.timeStamp; return; }
-      if (this.sheet) return;
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (this.sheet) {
+        if (e.code === "Escape" || this.sheet.id === "map" && e.code === "KeyN") this.shut();
+        return;
+      }
+      if (!this.playing) return;
+      if (e.code === "KeyN") { this.map(); return; }
+      if (e.code === "Home") { e.preventDefault(); h.hand.home(); return; }
+      if (e.code === "Escape") { if (h.hand.placing) this.stopPlacing(); else if (this.siteE) this.site(null); else if (this.workE) this.works(false); else if (this.bagE) this.bag(false); else if (h.hand.tool !== "hand") this.pick("hand"); else if (e.timeStamp - this.escAsk < 3500) { this.escAsk = -9999; this.options(); } else if (e.timeStamp - this.escAt > 900) { this.escAsk = e.timeStamp; this.said("<b>ESC</b> once more for the options.", 3.5); } this.escAt = e.timeStamp; return; }
       if (e.code === "KeyB") this.book(); else if (e.code === "KeyP") h.setSpeed(h.speed ? 0 : 1); else if (e.code === "BracketRight") h.hand.setSize(h.hand.size + 1); else if (e.code === "BracketLeft") h.hand.setSize(h.hand.size - 1);
       else if (e.code === "Tab") { e.preventDefault(); this.nextWish(); } else if (e.code === "KeyM") { const on = vol.sfx > 0 || vol.music > 0; h.settings.sfx = on ? 0 : 0.8; h.settings.music = on ? 0 : 0.6; h.applySettings(); }
       else if (/^Digit\d$/.test(e.code)) { const k = (+e.code[5] + 9) % 10, w = this.h.wishes, o = this.hoverTool; if (this.bagE && o && w.unlocked.has(w.bar[k])) { const was = w.bar[k], q = w.bar.indexOf(o); if (q >= 0) w.bar[q] = was; w.bar[k] = o; w.spare = w.spare.filter(t => t !== o); this.hoverTool = null; this.bag(true); play("tool"); } else if (w.unlocked.has(w.bar[k])) this.pick(w.bar[k]); }
       else if (e.code === "KeyZ") this.undo(); else if (e.code === "KeyG") this.bag(); else if (e.code === "KeyH") this.works(); else if (e.code === "KeyV") this.lid(); else if (e.code === "KeyX" && TOOL[h.hand.tool].how === "paint") this.reshape(); else if (e.code === "KeyT" && h.hand.placing) { h.hand.placing.turn++; play("click"); }
     });
-    /* a button that has been clicked is done with: the next SPACE is for the valley */ addEventListener("click", e => { if (e.detail > 0) setTimeout(() => { const a = document.activeElement; if (a instanceof HTMLButtonElement) a.blur(); }, 0); }, { capture: true });
+    /* a button that has been clicked is done with: the next SPACE is for the valley */ addEventListener("click", e => { if (e.detail > 0 && e.target instanceof Element) { const b = e.target.closest("button"); if (b && !b.closest(".sheet")) b.blur(); } }, { capture: true });
     addEventListener("wheel", e => { const q = (e.target as HTMLElement).closest?.("#tools"); if (q) q.scrollLeft += e.deltaY; }, { passive: true });
+    E.tools.onscroll = () => this.toolEdge();
+    E.rest.onclick = () => {
+      const t = E.tools, end = t.scrollWidth - t.clientWidth - t.scrollLeft <= 8;
+      const view = t.getBoundingClientRect().right - t.querySelector("[data-build]")!.getBoundingClientRect().right;
+      t.scrollTo({ left: end ? 0 : t.scrollLeft + Math.max(48, view - 48), behavior: h.hand.reduced ? "instant" : "smooth" });
+    };
     h.hand.onTool = () => this.tools(); h.hand.onSite = q => this.site(q === this.siteS ? null : q); E.undo.onclick = () => this.undo();
+  }
+  private mapOpener: HTMLElement | null = null;
+  private map(opener = document.activeElement) {
+    if (this.sheet || !this.playing || this.h.hand.occupied) return;
+    this.mapOpener = opener instanceof HTMLElement ? opener : null;
+    const sheet = fieldMap(this.h.hand, () => this.shut());
+    this.open(sheet);
+    this.E.game.inert = this.E.over.inert = true;
+    sheet.querySelector<HTMLButtonElement>(".chart")!.focus({ preventScroll: true });
+    play("click");
   }
   private escAt = -9999; private escAsk = -9999; private passing = 0;
   /* everybody: this first */
@@ -97,7 +140,7 @@ export class UI {
   private pin: { x: number; y: number; z: number; t: number } | null = null;
   private nugget() {
     const v = this.h.v, w = v.w, H = this.h.hand, [vx, vz] = v.land.village; let best = 1e9, p: [number, number, number] | null = null, shown = false;
-    for (let z = 2; z < 142; z++) for (let x = 2; x < 142; x++) { const g = w.ground(x, z); for (let y = g; y > 2; y--) if (w.get(x, y, z) === M.GOLD) { if (v.siteAt(x, z, 1)) break; const open = y === g || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !w.get(x + a, y, z + b)), s = Math.hypot(x - vx, z - vz) + (open ? 0 : 400 + (g - y) * 12); if (s < best) { best = s; p = [x + 0.5, g + 1, z + 0.5]; shown = open; } break; } }
+    for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) { const g = w.ground(x, z); for (let y = g; y > 2; y--) if (w.get(x, y, z) === M.GOLD) { if (v.siteAt(x, z, 1)) break; const open = y === g || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !w.get(x + a, y, z + b)), s = Math.hypot(x - vx, z - vz) + (open ? 0 : 400 + (g - y) * 12); if (s < best) { best = s; p = [x + 0.5, g + 1, z + 0.5]; shown = open; } break; } }
     this.site(null); if (!p) { this.said("There is no gold left in the ground. A METEOR brings some, and so does seeing off a trouble.", 6); return; }
     this.pin = { x: p[0], y: p[1] + 1, z: p[2], t: this.t + 40 }; H.show(p[0], p[1], p[2], 48, 0.8); H.sight = [p[0], p[1], p[2], 4]; this.pick("dig"); this.said(shown ? "<b>Gold</b>, under the arrow. DIG it out: it goes straight to the village." : "<b>Gold</b>, somewhere under the arrow. DIG straight down.", 6);
   }
@@ -196,7 +239,7 @@ export class UI {
     const e = el("div", "box person", "", "site"); this.siteE = e; this.root.querySelector("#dock")!.prepend(e); play("click"); this.E.tip.classList.add("hide");
     e.innerHTML = `<header><div><b>${esc(f.name + (f.title ? " " + f.title : ""))}</b><span data-s></span></div><div class="acts"><button class="btn" data-all>Everybody</button><button class="btn" data-f>Follow</button><button class="sq" data-x aria-label="Close">${img("close")}</button></div></header>${f.kid ? `<p>Too small for a job. Their job is ducks.</p>` : `<div class="trades">${TRADES.map(t => `<button data-t="${t.id}">${img(t.icon)}<b>${t.name}</b></button>`).join("")}</div><p data-p></p>`}`;
     const Q = (k: string) => e.querySelector<HTMLElement>(k), about = (id?: string) => { const t = TRADES.find(q => q.id === id), n = t ? v.folk.filter(q => q.trade === t.id).length : 0, p = Q("[data-p]"); if (p) set(p, t ? `<b>${t.name}</b>: ${t.text} <span>${n ? `${n} of them so far.` : "Nobody does that yet."}${f.trade === t.id ? " " + this.feats(f) : ""}</span>` : `What should ${f.name} do all day? Without a trade they help wherever they are needed. <span>${this.feats(f)}</span>`); };
-    const draw = () => { if (this.folkS !== f) return; if (f.dead || !v.folk.includes(f)) { this.site(null); return; } set(Q("[data-s]")!, `${esc(f.doing || "having a think")}${this.about(f) ? " · " + esc(this.about(f)) : ""}`); for (const b of e.querySelectorAll<HTMLElement>("[data-t]")) b.classList.toggle("on", b.dataset.t === f.trade); };
+    const draw = () => { if (this.folkS !== f) return; if (f.dead || !v.folk.includes(f)) { this.site(null); return; } set(Q("[data-s]")!, `${esc(f.doing || "having a think")}${this.about(f) ? " · " + esc(this.about(f)) : ""}`); for (const b of e.querySelectorAll<HTMLElement>("[data-t]")) b.setAttribute("aria-pressed", String(b.classList.toggle("on", b.dataset.t === f.trade))); };
     for (const b of e.querySelectorAll<HTMLElement>("[data-t]")) { const id = b.dataset.t as Folk["trade"]; b.onclick = () => { this.hire(f, id); about(f.trade); draw(); }; b.onpointerenter = () => about(id); b.onpointerleave = () => about(f.trade); }
     Q("[data-all]")!.onclick = () => this.village(true); Q("[data-f]")!.onclick = () => { this.h.hand.show(f.x, f.y + 2, f.z, 42, 0.6); this.h.hand.follow = f.id; play("click"); }; Q("[data-x]")!.onclick = () => { this.site(null); play("click"); };
     about(f.trade); draw(); this.siteDraw = draw;
@@ -210,21 +253,60 @@ export class UI {
 
   tools() {
     const w = this.h.wishes, g: string[] = [], on = this.h.hand.tool, want = new Set(w.open.filter(q => !q.done && q.tool && (q.trouble || q.id === this.focus || w.open.length < 2)).map(q => q.tool));
-    const cell = (id: ToolId, key: string) => `<button class="tool ${id === on && !this.workE && !this.h.hand.placing ? "on" : ""} ${[...w.fresh].at(-1) === id ? "fresh" : ""} ${want.has(id) && id !== on ? "want" : ""}" data-t="${id}" aria-label="${TOOL[id].name}">${key ? `<span class="key">${key}</span>` : ""}${img(TOOL[id].icon)}</button>`;
-    w.bar.forEach((id, k) => g.push(w.unlocked.has(id) ? cell(id, String((k + 1) % 10)) : `<button class="tool lock" data-l="${id}" aria-label="locked"><span class="key">${(k + 1) % 10}</span>${img("lock")}<small>★${UNLOCKS.find(u => u[0] === id)![1]}</small></button>`));
-    const more = TOOLS.filter(t => w.unlocked.has(t.id) && !w.bar.includes(t.id)); w.spare = w.spare.filter(id => !w.bar.includes(id));
-    if (more.length) { g.push(`<div class="sep"></div>`); for (const id of w.spare) g.push(cell(id, "")); const nw = more.filter(t => w.fresh.has(t.id)).length, wb = more.some(t => want.has(t.id) && !w.spare.includes(t.id)); g.push(`<button class="tool bag ${this.bagE ? "on" : ""} ${wb ? "want" : ""}" data-bag aria-label="All the other tools" title="All the other tools (G)"><span class="key">G</span>${img("bag")}<small>${more.length}</small>${nw ? `<em>${nw > 1 ? "NEW" : 1}</em>` : ""}</button>`); }
-    if (!w.sandbox || w.stars >= 0) g.splice(1, 0, `<button class="tool build ${this.workE || this.h.hand.placing ? "on" : ""} ${this.newWork ? "fresh" : ""} ${(this.h.v.asking && w.granted.includes("plot") || w.open.some(q => /^(plot|market|hall|mill|tower1|duck1|baths1|light1|rocket1)$/.test(q.id) && !q.done && q.have < 1)) && !this.workE && !this.h.hand.placing ? "want" : ""}" data-build aria-label="Build" title="Tell them what to build (H)"><span class="key">H</span>${img("home")}<small>BUILD</small></button>`);
-    const T = this.E.tools; if ((T as unknown as { _h?: string })._h !== g.join("")) { set(T, g.join("")); this.wire(T); const b = T.querySelector<HTMLElement>("[data-bag]"); if (b) b.onclick = () => { this.works(false); this.bag(); }; T.querySelector<HTMLElement>("[data-build]")!.onclick = () => this.works(); if (T.scrollWidth > T.clientWidth + 4 && this.shownTool !== on) { this.shownTool = on; T.querySelector<HTMLElement>(".tool.on")?.scrollIntoView({ inline: "center", block: "nearest" }); } }
-    T.classList.toggle("more", T.scrollWidth - T.clientWidth - T.scrollLeft > 8); T.classList.toggle("less", T.scrollLeft > 8); { const q = this.root.querySelector<HTMLElement>("#rest")!, end = T.scrollWidth - T.clientWidth - T.scrollLeft <= 8; q.classList.toggle("hide", T.scrollWidth - T.clientWidth < 8); set(q, end ? "‹" : "›"); q.onclick = () => { T.scrollTo({ left: end ? 0 : T.scrollLeft + T.clientWidth * 0.8, behavior: "smooth" }); setTimeout(() => this.tools(), 420); }; }
-    this.E.size.classList.toggle("idle", !["paint", "dig", "skin", "pour"].includes(TOOL[on].how));
+    const newest = [...w.fresh].at(-1);
+    const cell = (id: ToolId, key: string) => {
+      const selected = id === on && !this.workE && !this.h.hand.placing;
+      const tool = TOOL[id], classes = [selected && "on", newest === id && "fresh", want.has(id) && id !== on && "want"].filter(Boolean);
+      return `<button class="tool ${classes.join(" ")}" data-t="${id}" aria-pressed="${selected}" aria-label="${tool.name}" title="${tool.name}">${key ? `<span class="key">${key}</span>` : ""}${img(tool.icon)}</button>`;
+    };
+    w.bar.forEach((id, k) => {
+      const key = String((k + 1) % 10);
+      if (w.unlocked.has(id)) { g.push(cell(id, key)); return; }
+      const stars = UNLOCKS.find(u => u[0] === id)![1];
+      g.push(`<button class="tool lock" data-l="${id}" aria-label="${TOOL[id].name}, locked, ${stars} stars"><span class="key">${key}</span>${img("lock")}<small>★${stars}</small></button>`);
+    });
+    // Digit shortcuts are reassignable. Keep Hand within reach even if
+    // someone has given its key to a tool from the bag.
+    if (!w.bar.includes("hand")) g.unshift(cell("hand", ""));
+    const more = TOOLS.filter(t => w.unlocked.has(t.id) && !w.bar.includes(t.id));
+    w.spare = w.spare.filter(id => id !== "hand" && !w.bar.includes(id));
+    if (more.length) { g.push(`<div class="sep"></div>`); for (const id of w.spare) g.push(cell(id, "")); const nw = more.filter(t => w.fresh.has(t.id)).length, wb = more.some(t => want.has(t.id) && !w.spare.includes(t.id)); g.push(`<button class="tool bag ${this.bagE ? "on" : ""} ${wb ? "want" : ""}" data-bag aria-expanded="${!!this.bagE}" aria-label="All the other tools" title="All the other tools (G)"><span class="key">G</span>${img("bag")}<small>${more.length}</small>${nw ? `<em>${nw > 1 ? "NEW" : 1}</em>` : ""}</button>`); }
+    if (!w.sandbox || w.stars >= 0) g.splice(1, 0, `<button class="tool build ${this.workE || this.h.hand.placing ? "on" : ""} ${this.newWork ? "fresh" : ""} ${(this.h.v.asking && w.granted.includes("plot") || w.open.some(q => /^(plot|market|hall|mill|tower1|duck1|baths1|light1|rocket1)$/.test(q.id) && !q.done && q.have < 1)) && !this.workE && !this.h.hand.placing ? "want" : ""}" data-build aria-pressed="${!!this.workE || !!this.h.hand.placing}" aria-label="Build" title="Tell them what to build (H)"><span class="key">H</span>${img("build")}<small>BUILD</small></button>`);
+    const T = this.E.tools, html = g.join("");
+    if ((T as unknown as { _h?: string })._h !== html) {
+      set(T, html); this.wire(T);
+      const bag = T.querySelector<HTMLElement>("[data-bag]");
+      if (bag) bag.onclick = () => { this.works(false); this.bag(); };
+      T.querySelector<HTMLElement>("[data-build]")!.onclick = () => this.works();
+    }
+    const how = TOOL[on].how;
+    this.E.size.classList.toggle("idle", !["paint", "dig", "skin", "pour"].includes(how));
+    (this.E.undo as HTMLButtonElement).disabled = this.E.undo.classList.toggle("off", !this.h.hand.undos || !["paint", "dig", "skin"].includes(how));
+    this.E.rest.classList.toggle("hide", T.scrollWidth <= T.clientWidth + this.E.rest.offsetWidth + 1);
+    // Re-check the selection when a brush or undo button takes up space,
+    // but let someone scrolling the strip look past the selected tool.
+    const shown = [on, T.clientWidth, w.bar, w.spare, !!this.bagE, !!this.workE, !!this.h.hand.placing].join(":");
+    if (this.shownTool !== shown && T.clientWidth) {
+      this.shownTool = shown;
+      const selected = T.querySelector<HTMLElement>(".tool.on"), build = T.querySelector<HTMLElement>("[data-build]")!;
+      if (T.scrollWidth > T.clientWidth && selected && selected.dataset.t !== "hand" && selected !== build) {
+        const area = T.getBoundingClientRect(), item = selected.getBoundingClientRect(), left = build.getBoundingClientRect().right + 5;
+        if (item.left < left || item.right > area.right - 8) T.scrollLeft += item.left - left - Math.max(0, area.right - left - item.width - 6) / 2;
+      }
+    }
+    this.toolEdge();
     const s = 4 + this.h.hand.size * 2.2; const d = this.E.size.querySelector("i")!; d.style.width = d.style.height = s + "px";
     /* the buttons stay where they are: whatever is added is added on the right */
     { const B = this.root.querySelector<HTMLElement>("#bar")!, wide = this.root.clientWidth > 900, add = w.spare.length * ((T.querySelector<HTMLElement>(".tool")?.offsetWidth ?? 54) + 4), m = wide ? Math.max(0, Math.min(add, this.root.clientWidth - 24 - B.offsetWidth)) : 0; B.style.marginLeft = m + "px"; }
-    this.E.undo.classList.toggle("off", !this.h.hand.undos || !["paint", "dig", "skin"].includes(TOOL[on].how));
+  }
+  private toolEdge() {
+    const t = this.E.tools, more = t.scrollWidth - t.clientWidth - t.scrollLeft > 8;
+    t.classList.toggle("more", more);
+    set(this.E.rest, more ? "›" : "‹");
+    this.E.rest.setAttribute("aria-label", more ? "More tools" : "First tools");
   }
   private wire(T: HTMLElement) {
-    for (const b of T.querySelectorAll<HTMLElement>("[data-t]")) { const id = b.dataset.t as ToolId; b.onclick = () => this.pick(id); b.onpointerenter = e => { if (e.pointerType === "mouse") { this.hoverTool = id; this.tip(); } }; b.onpointerleave = () => { this.hoverTool = null; this.tipT = 0; }; }
+    for (const b of T.querySelectorAll<HTMLElement>("[data-t]")) { const id = b.dataset.t as ToolId; b.onclick = () => this.pick(id); b.onpointerenter = e => { if (e.pointerType === "mouse") { this.hoverTool = id; this.tip(); } }; b.onfocus = () => { this.hoverTool = id; this.tip(); }; b.onblur = b.onpointerleave = () => { this.hoverTool = null; this.tipT = 0; }; }
     for (const b of T.querySelectorAll<HTMLElement>("[data-l]")) { const id = b.dataset.l as ToolId; const f = () => this.said(`<b>${TOOL[id].name}</b>: ${TOOL[id].text} <span>★ ${UNLOCKS.find(u => u[0] === id)![1]} stars. Wishes and discoveries earn them.</span>`, 5); b.onclick = () => { f(); play("no"); }; b.onpointerenter = f; b.onpointerleave = () => { this.tipT = 0; }; }
   }
   /* ---- orders ---- */
@@ -258,7 +340,7 @@ export class UI {
     this.bagE?.remove(); this.bagE = null; this.hoverTool = null; if (this.tipT > 900 && !this.h.hand.placing) this.tipT = 0; if (open) {
       this.workE?.remove(); this.workE = null; this.siteE?.remove(); this.siteE = this.siteS = null;
       const w = this.h.wishes; setTimeout(() => w.fresh.clear(), 0); const e = el("div", "box", "", "bag"), groups = [...new Set(TOOLS.map(t => t.group))]; this.bagE = e;
-      set(e, `<header><b>The bag</b><span>point at a tool and press 1 to 0 to give it that key</span></header><div class="groups">` + groups.map(q => { const l = TOOLS.filter(t => t.group === q && !w.bar.includes(t.id)); return l.length ? `<div class="gr"><i>${q}</i><div>${l.map(t => w.unlocked.has(t.id) ? `<button class="big ${w.fresh.has(t.id) ? "fresh" : ""} ${t.id === this.h.hand.tool ? "on" : ""}" data-t="${t.id}">${img(t.icon)}<span>${t.name}</span></button>` : `<button class="big no" data-l="${t.id}">${img(t.icon)}<span>${t.name}</span><em>★${UNLOCKS.find(u => u[0] === t.id)![1]}</em></button>`).join("")}</div></div>` : ""; }).join("") + "</div><footer></footer>");
+      set(e, `<header><b>The bag</b><span>${touchy ? "Tap a tool to use it" : "Point at a tool and press 1 to 0 to give it that key"}</span></header><div class="groups">` + groups.map(q => { const l = TOOLS.filter(t => t.group === q && !w.bar.includes(t.id)); return l.length ? `<div class="gr"><i>${q}</i><div>${l.map(t => w.unlocked.has(t.id) ? `<button class="big ${w.fresh.has(t.id) ? "fresh" : ""} ${t.id === this.h.hand.tool ? "on" : ""}" data-t="${t.id}" aria-pressed="${t.id === this.h.hand.tool}">${img(t.icon)}<span>${t.name}</span></button>` : `<button class="big no" data-l="${t.id}">${img(t.icon)}<span>${t.name}</span><em>★${UNLOCKS.find(u => u[0] === t.id)![1]}</em></button>`).join("")}</div></div>` : ""; }).join("") + "</div><footer></footer>");
       this.E.tip.classList.add("hide"); this.E.dock.prepend(e); this.wire(e); this.tip(); play("click");
     }
     this.tools();
@@ -300,7 +382,7 @@ export class UI {
       else if (b.k === "heart") { if (b.s === "+") this.toast("", "heart", "THEY TAKE HEART", `${b.n} of 3 hearts`, "Somebody has started singing again.", 4600); else if (b.n) this.toast("bad", "heart", "THAT COST THEM A HEART, AND YOU TWO STARS", `${b.n} ${b.n === 1 ? "heart" : "hearts"} left`, b.n === 1 ? "One more bad day, and they pack up and leave for good." : "When there are none left, they pack up and leave. Cheer them up to win it back.", 9000); }
       else if (b.k === "feather") this.toast("gift", "feather", "SOMETHING FLUTTERS DOWN", `A golden feather, ${b.n} of 4`, this.h.v.ideas.has("goldwork") ? ["", "That is a quarter of a very large duck.", "Half of a very large duck.", "Three quarters of a very large duck. One to go.", "That is all of them: enough for a whole duck."][b.n ?? 0] ?? "" : "Nobody knows what it is for. They have put it somewhere safe.", 6000);
       else if (b.k === "aloft") { this.banner(`TO ${b.s}`, `${b.n} of them, and a packed lunch. back in a minute or two`, "ok", 0, 6000); play("win"); const h = this.h.v.hearth(); setTimeout(() => { if (this.playing && this.h.hand.sky) this.h.hand.show(h.x + 3, h.y + 4, h.z + 3, 78, 0.6); }, 5000); }
-      else if (b.k === "moon") { this.banner(`BACK FROM ${b.s}`, "they have brought cheese for everybody, and something gold", "ok", 5, 8000); play("win"); const v = this.h.v, [x, z] = v.land.village; this.h.hand.show(x, 30, z + 6, 84, 0.45); for (let k = 0; k < 18; k++) setTimeout(() => { if (this.h.v === v) v.rocket(clamp(x + (Math.random() - 0.5) * 60, 3, 140), clamp(z + (Math.random() - 0.5) * 60, 3, 140)); }, 300 + k * 330); }
+      else if (b.k === "moon") { this.banner(`BACK FROM ${b.s}`, "they have brought cheese for everybody, and something gold", "ok", 5, 8000); play("win"); const v = this.h.v, [x, z] = v.land.village; this.h.hand.show(x, 30, z + 6, 84, 0.45); for (let k = 0; k < 18; k++) setTimeout(() => { if (this.h.v === v) v.rocket(clamp(x + (Math.random() - 0.5) * 60, 3, W - 4), clamp(z + (Math.random() - 0.5) * 60, 3, D - 4)); }, 300 + k * 330); }
       else if (b.k === "year") { const y = +b.s, v = this.h.v, l = w.story.filter(q => q.y === y), up = b.n ?? 0; this.banner(`Year ${y + 1}`, `last year: ${up} new roof${up === 1 ? "" : "s"}, ${l.filter(q => q.k === "idea").length} ideas. ${v.folk.length} people live here now`, "ok", 0, 5600); play("fanfare"); this.newInBook++; }
     }
     w.bag.length = 0;
@@ -353,7 +435,13 @@ export class UI {
     for (const c of E.town.querySelectorAll<HTMLElement>("[data-c]")) { if (c.dataset.c === "hearts") { c.classList.toggle("hide", w.sandbox || !w.troubles && v.hearts > 2); c.classList.toggle("low", v.hearts < 2); [...c.querySelectorAll("i")].forEach((q, n) => q.classList.toggle("out", n >= v.hearts)); put(c.querySelector("span")!, String(v.hearts)); continue; } if (c.dataset.c === "feather") { c.classList.toggle("hide", w.sandbox || !v.feathers || w.won); put(c.querySelector("span")!, v.feathers + "/4"); continue; } const k = c.dataset.c as "people" | "food" | "wood" | "stone" | "gold"; put(c.querySelector("span")!, String(k === "people" ? v.folk.length : s[k])); c.classList.toggle("low", k === "food" && !!low); c.classList.toggle("first", v.wants.has(k as Want)); if (k === "gold") c.classList.toggle("hide", !s.gold && !v.seenOf.gold); if (k === "people") c.title = `People. There are ${v.beds} beds. Click for the list: who does what, and what comes first`; }
     const se = v.season, ic = { summer: "sun", autumn: "leaf", winter: "flake", spring: "blossom" }[se], L = { summer: 300, autumn: 180, winter: 180, spring: 180 }[se], left = v.seasonLeft, nx = { summer: "autumn", autumn: "winter", winter: "spring", spring: "summer" }[se], h = v.hour;
     set(E.when, `${img(ic)}<div class="dial"><div><em>${se} · </em><span>${h < 0.2 || h > 0.86 ? "night" : h < 0.32 ? "morning" : h < 0.68 ? "day" : "evening"}</span></div><div class="bar"><i style="background:${left < 40 && se === "autumn" ? "#6fd3ff" : "var(--gold)"};transition:none;transform:scaleX(${(1 - left / L).toFixed(2)})"></i></div></div>`); E.when.title = `${Math.ceil(left / 60)} minute${left > 60 ? "s" : ""} until ${nx}`;
-    { const thin = this.root.clientWidth <= 460, sp = this.h.speed; for (const b of E.speed.children) { const n = +(b as HTMLElement).dataset.n!; b.classList.toggle("on", n === sp || thin && n === 2 && sp === 4); b.classList.toggle("four", thin && n === 2 && sp === 4); } }
+    { const thin = this.root.clientWidth <= 460, sp = this.h.speed; for (const b of E.speed.children) { const n = +(b as HTMLElement).dataset.n!; const pressed = n === sp || thin && n === 2 && sp === 4;
+      b.classList.toggle("on", pressed); b.setAttribute("aria-pressed", String(pressed));
+      if (n === 2) {
+        set(b, img(thin && sp === 4 ? "faster" : "fast"));
+        const title = thin ? "Fast speed (tap again to switch 2× and 4×)" : "Twice as fast";
+        b.setAttribute("aria-label", title); (b as HTMLElement).title = title;
+      } } }
     { const c = w.coming(), A = E.ahead; A.classList.toggle("hide", !c); if (c) { const l = w.helps(c.kind), n = l.filter(q => q.ok).length, t = Math.max(0, Math.round(c.secs / 5) * 5); set(A.querySelector("[data-i]")!, img(COMING[c.kind].icon)); set(A.querySelector("b")!, COMING[c.kind].name); set(A.querySelector("[data-t]")!, t < 6 ? "any moment" : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`); set(A.querySelector("[data-n]")!, `${n} of ${l.length} ready`); A.classList.toggle("ready", n > 1); A.classList.toggle("soon", c.secs < 40); A.classList.toggle("far", c.secs > 100 && !A.matches(":hover")); A.title = "What is on its way, and what would help"; } }
     if (this.passing && this.t > this.passing) { if (!this.siteE?.matches(":hover")) this.site(null); else this.passing = this.t + 3; }
     /* one thing at a time over there: what has just happened, then who is asking, then what can wait. and what has waited a while stops waving */
@@ -365,7 +453,7 @@ export class UI {
     const fw = w.open.find(q => q.id === this.focus); this.h.hand.wanted = fw?.folk ?? -1; if (this.siteE) this.siteDraw();
     /* where there is something written already */
     /* however many rows it took up there, the cards start underneath */ this.root.style.setProperty("--under", E.top.offsetTop + E.top.offsetHeight + 9 + "px");
-    { const r0 = this.root.getBoundingClientRect(); this.solid = [E.town, E.when, E.right, E.gift, E.askb, E.ahead, ...E.banner.children, ...this.cards.values(), ...E.toasts.children, ...E.dock.children].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.left - r0.left, r.top - r0.top, r.right - r0.left, r.bottom - r0.top]; }); }
+    { const r0 = this.root.getBoundingClientRect(); this.solid = [E.town, E.when, E.right, E.nav, E.gift, E.askb, E.ahead, ...E.banner.children, ...this.cards.values(), ...E.toasts.children, ...E.dock.children].filter(e => (e as HTMLElement).offsetWidth).map(e => { const r = e.getBoundingClientRect(); return [r.left - r0.left, r.top - r0.top, r.right - r0.left, r.bottom - r0.top]; }); }
     this.stockWas = ""; void this.stockWas; this.tools();
   }
 
@@ -375,6 +463,7 @@ export class UI {
   private place(e: HTMLElement, x: number, y: number, z: number, W: number, H: number, ax = 0.5, ay = 1) { const p = this.p.set(x, y, z).project(this.cam), on = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.08; if (on) e.style.transform = `translate(${((p.x * 0.5 + 0.5) * W).toFixed(1)}px,${((-p.y * 0.5 + 0.5) * H).toFixed(1)}px) translate(${-ax * 100}%,${-ay * 100}%)`; e.style.display = on ? "" : "none"; return on; }
   frame(dt: number, al: number) {
     const v = this.h.v, O = this.E.over, W = this.root.clientWidth, H = this.root.clientHeight, hand = this.h.hand; this.t += dt;
+    if (this.playing && this.E.northb.offsetWidth) this.E.northb.style.setProperty("--yaw", hand.yaw.toFixed(3) + "rad");
     if (this.playing && hand.placing && hand.spot) { const s = hand.spot; hand.target = [s.x + s.w / 2, s.y + 3, s.z + s.d / 2]; } else { const w = this.h.wishes.open.find(q => q.id === this.focus && !q.done), p = this.playing && w && !hand.held && w.id !== "giant" ? w.where?.() : null; hand.target = p ? [p[0], p[1] - (w!.folk !== undefined && w!.folk >= 0 && !["island", "goat"].includes(w!.id) ? 3.5 : 4), p[2]] : null; }
     /* up she goes, and everybody looks */
     { const s = v.ship; if (s && this.playing && s.y < 320) { if (this.shipT !== s) { this.shipT = s; hand.placing = null; hand.show(s.x, s.y + 13, s.z, 74, 0.2, true); } else if (hand.sky && s.t > 150) { hand.sky = Math.min(170, Math.max(hand.sky, s.y + 10)); hand.tdist = Math.min(110, hand.tdist + dt * 12); }; } else if (!s) this.shipT = null; }
@@ -412,14 +501,14 @@ export class UI {
       if (!this.tagF.classList.contains("hide")) { const m = /translate\(([-\d.]+)px, ?([-\d.]+)px\)/.exec(this.tagF.style.transform); if (m) { const w = this.tagF.offsetWidth, h = this.tagF.offsetHeight; let x = clamp(+m[1] - w / 2, 6, W - w - 6), y = clamp(+m[2] - h, 6, H - h - 6); for (let n = 0; n < 3; n++) for (const q of this.solid) if (x < q[2] && x + w > q[0] && y < q[3] && y + h > q[1]) { if (q[0] < 20 && q[2] < W * 0.5) x = q[2] + 8; else if (q[2] > W - 20 && q[0] > W * 0.5) x = q[0] - w - 8; else if (q[1] < H * 0.3) y = q[3] + 6; else y = q[1] - h - 6; } this.tagF.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; this.tagBox = [x, y, x + w, y + h]; /* (a name says more than an arrow) */ for (const e of this.marks.values()) { const a = /translate\(([-\d.]+)px, ?([-\d.]+)px\)/.exec(e.style.transform); if (a && +a[1] > x - 20 && +a[1] < x + w + 20 && +a[2] > y - 4 && +a[2] < y + h + 38) e.style.display = "none"; } } }
       const c = this.E.carry, held = !!hand.held || hand.scoop.length > 0, r0 = this.root.getBoundingClientRect(), T = TOOL[hand.tool], plan = hand.placing && hand.spot && (!hand.touch || hand.down) ? hand.spot : null, high = !held && !hand.placing && T.how === "paint" && hand.hit && (hand.down || !hand.touch && hand.inside); c.classList.toggle("hide", !held && !plan && !high);
       if (plan || high) { set(c, plan ? (plan.ok ? (Math.hypot(plan.x + plan.w / 2 - (hand.hit?.px ?? 0), plan.z + plan.d / 2 - (hand.hit?.pz ?? 0)) > 5 ? `<b class="g">nearest good spot</b>` : `<b class="g">here</b>`) : `<b class="r">${plan.why}</b>`) : `${hand.rect ? `<b class="g">${hand.rect[2] - hand.rect[0] + 1} × ${hand.rect[3] - hand.rect[1] + 1}</b>${hand.shape === "walls" || hand.shape === "roof" ? `, ${hand.tall} high` : ""}` : hand.seg ? `<b class="g">${hand.seg.bridge ? "a bridge" : "a wall"}</b>, ${hand.seg.n} long${hand.seg.bridge ? "" : `, ${hand.tall} high`}` : hand.shape !== "free" ? `<b class="g">${hand.shape === "walls" ? "four walls" : hand.shape === "roof" ? `a roof, ${hand.tall} up` : hand.shape === "wall" ? hand.hit && hand.wet(hand.hit) ? "a bridge" : `a wall, ${hand.tall} high` : "a floor"}</b>: drag it out` : `<b class="g">${hand.wide} × ${hand.wide}</b>`} · ${hand.plane !== null ? `<b class="g">${hand.up} up</b>, and it stays there` : hand.height > 0 ? `<b class="g">${hand.height}</b> above the ${hand.over}` : hand.over === "water" ? "on the water" : "on the ground"}${hand.touch || hand.down || this.t - this.lvlT > 14 && hand.plane === null ? "" : ` · <span style="color:var(--dim)">SPACE higher${hand.plane === null ? "" : ", C lower"}</span>`}`); if (hand.tool !== this.lvlWas) { this.lvlWas = hand.tool; this.lvlT = this.t; }; this.beside(c, hand.mx - r0.left, hand.my - r0.top, hand.touch, W); }
-      { const on = !held && !hand.placing && T.how === "paint" && this.playing; this.E.lvl.classList.toggle("hide", !on); if (on) { set(this.E.lvl.querySelector("span")!, hand.plane !== null ? `<b>${hand.up}</b> up` : hand.height > 0 ? `<b>${hand.height}</b> above` : hand.over === "water" ? "on the water" : "on the ground"); for (const b of this.E.lvl.querySelectorAll<HTMLElement>("[data-s]")) b.classList.toggle("on", b.dataset.s === hand.shape); } }
+      { const on = !held && !hand.placing && !this.bagE && !this.workE && T.how === "paint" && this.playing; this.E.lvl.classList.toggle("hide", !on); if (on) { set(this.E.lvl.querySelector("span")!, hand.plane !== null ? `<b>${hand.up}</b> up` : hand.height > 0 ? `<b>${hand.height}</b> above` : hand.over === "water" ? "on the water" : "on the ground"); for (const b of this.E.lvl.querySelectorAll<HTMLElement>("[data-s]")) b.classList.toggle("on", b.dataset.s === hand.shape); } }
       this.E.lift.classList.toggle("hide", !(held && hand.touch)); if (held) { const r = this.root.getBoundingClientRect(); set(c, hand.touch ? "flick to throw" : hand.high > 11 ? `<b class="g">${Math.round(hand.high)}</b> up · comes down on the ring` : `<b style="color:var(--gold);font-weight:400">SPACE</b> or wheel: higher · let go mid-swing to throw`); if (hand.arc && hand.arc.n > 6) set(c, `let go now: <b class="g">${hand.arc.n}</b> paces`); this.beside(c, hand.mx - r.left, hand.my - r.top, hand.touch, W); }
       if (this.tipT < 900 && (this.tipT -= dt) < 0) this.E.tip.classList.add("hide");
     }
     if (this.playing) this.events();
   }
   /* a label next to the pointer, or on the other side of it if there is something written there already */
-  private beside(c: HTMLElement, x: number, y: number, touch: boolean, W: number) { const w = c.offsetWidth, h = c.offsetHeight, X = Math.min(x + 34, W - w - 6); let Y = y + (touch ? -110 : 26); for (const q of this.solid) if (X < q[2] && X + w > q[0] && Y < q[3] && Y + h > q[1]) Y = Math.min(q[1], y) - h - 10; c.style.transform = `translate(${X}px,${Y < (this.solid[2]?.[3] ?? 0) + 4 ? y + 64 : Y}px)`; }
+  private beside(c: HTMLElement, x: number, y: number, touch: boolean, W: number) { const w = c.offsetWidth, h = c.offsetHeight, X = Math.max(6, Math.min(x + 34, W - w - 6)); let Y = y + (touch ? -110 : 26); for (const q of this.solid) if (X < q[2] && X + w > q[0] && Y < q[3] && Y + h > q[1]) Y = Math.min(q[1], y) - h - 10; c.style.transform = `translate(${X}px,${Y < (this.solid[2]?.[3] ?? 0) + 4 ? y + 64 : Y}px)`; }
   /* who is this? */
   private about(f: Folk) { return f.kid ? `the little one of ${f.of.toLowerCase().replace(/(^|and )([a-z])/g, (_, a, b) => a + b.toUpperCase())}` : f.mem ? `${f.mem} · ${f.quirk}` : f.quirk; }
   /* what somebody has got done so far, in as many words as fit */
@@ -442,14 +531,48 @@ export class UI {
   show(on: boolean) { this.playing = on; this.E.game.classList.toggle("hide", !on); this.E.over.classList.toggle("hide", false); if (on) { this.reset(); this.slowT = 0; } else { this.tagF.classList.add("hide"); for (const e of this.marks.values()) e.remove(); this.marks.clear(); for (const e of this.extra.splice(0)) e.remove(); } }
 
   /* ---- sheets ---- */
-  private open(e: HTMLElement) { /* (one sheet at a time, and that goes for the title too: it is put back when this one closes) */ this.sheet?.remove(); this.sheet = e; this.root.append(e); e.onclick = ev => { if (ev.target === e && e.id !== "title" && !e.dataset.keep) this.shut(); }; }
-  shut() { if (this.sheet && this.sheet.id !== "title") { this.sheet.remove(); this.sheet = null; play("click"); if (!this.playing) this.title(); } }
+  private open(e: HTMLElement) { this.h.hand.cancel(); if (this.sheet?.id === "map") this.shut(); /* (one sheet at a time, and that goes for the title too: it is put back when this one closes) */ this.sheet?.remove(); this.sheet = e; this.root.append(e); e.onclick = ev => { if (ev.target === e && e.id !== "title" && !e.dataset.keep) this.shut(); }; }
+  shut() {
+    if (!this.sheet || this.sheet.id === "title") return;
+    const map = this.sheet.id === "map";
+    this.sheet.remove(); this.sheet = null; play("click");
+    if (map) {
+      this.E.game.inert = this.E.over.inert = false;
+      this.mapOpener?.focus({ preventScroll: true }); this.mapOpener = null;
+    }
+    if (!this.playing) this.title();
+  }
+  loadFailed() {
+    const e = el("div", "sheet", `<div class="card box"><div class="body">
+      <h2>This valley wouldn’t open</h2><p>Your save has been left alone. Check that the browser can read saved games and try again.</p>
+      <button class="btn gold" data-back>${this.playing ? "Back to the valley" : "Back to the title"}</button></div></div>`);
+    this.open(e);
+    const back = e.querySelector<HTMLButtonElement>("[data-back]")!;
+    back.onclick = () => this.shut(); back.focus();
+  }
   title() {
+    this.root.querySelector("#title.bye")?.remove();
     const e = el("div", "sheet", `<div class="in"><img class="logo" src="${logo}" alt="PLEASAND"><div class="three">3D</div><p>A falling sand game with peasants in it. Now with a behind.</p><button class="btn gold hide" data-k="continue">${img("play")}Continue</button><button class="btn gold" data-k="new">${img("home")}New valley</button><button class="btn" data-k="sandbox">${img("sand")}Sandbox</button><button class="btn" data-k="options">${img("gear")}Options</button><small>You are the hand in the sky. They have names, wishes and very little sense. Sandbox gives you every tool at once, and nobody asks you for anything.</small></div>`, "title"); this.sheet?.remove(); this.sheet = e; this.root.append(e);
     /* (it takes the browser a moment to look in its own pockets. it left itself a note) */
     try { if (localStorage.getItem("pleasand3d.kept")) { e.querySelector("[data-k=continue]")!.classList.remove("hide"); e.querySelector("[data-k=new]")!.classList.remove("gold"); e.querySelector("[data-k=new]")!.innerHTML = `${img("home")}All the valleys`; } } catch { /* never mind */ }
-    this.h.hasSave().then(({ valley: y, sandbox: z }) => { if (z) e.querySelector("[data-k=sandbox]")!.innerHTML = `${img("sand")}Back to the sandbox`; if (!y) e.querySelector("[data-k=continue]")!.classList.add("hide"); if (y) { e.querySelector("[data-k=continue]")!.classList.remove("hide"); e.querySelector("[data-k=new]")!.classList.remove("gold"); } });
-    for (const b of e.querySelectorAll<HTMLElement>("[data-k]")) b.onclick = () => { const k = b.dataset.k!; if (k === "options") { e.remove(); this.sheet = null; this.options(); return; } if (k === "new") { this.valleys("new"); return; } this.h.start(k as "new"); e.classList.add("bye"); this.sheet = null; setTimeout(() => e.remove(), 700); };
+    this.h.temporary = false;
+    const resume = e.querySelector<HTMLElement>("[data-k=continue]")!;
+    const start = e.querySelector<HTMLElement>("[data-k=new]")!;
+    const box = e.querySelector<HTMLElement>("[data-k=sandbox]")!;
+    this.h.hasSave().then(({ valley, sandbox }) => {
+      if (sandbox) box.innerHTML = `${img("sand")}Back to the sandbox`;
+      resume.classList.toggle("hide", !valley);
+      start.classList.toggle("gold", !valley);
+      if (valley) start.innerHTML = `${img("home")}All the valleys`;
+    }).catch(() => {
+      if (this.sheet !== e) return;
+      this.h.temporary = true;
+      resume.classList.add("hide"); start.classList.add("gold");
+      start.innerHTML = `${img("home")}Temporary valley`;
+      box.innerHTML = `${img("sand")}Temporary sandbox`;
+      e.querySelector("small")!.textContent = "The browser cannot read your saves. Play without saving, or check site storage and reload to try again.";
+    });
+    for (const b of e.querySelectorAll<HTMLElement>("[data-k]")) b.onclick = () => { const k = b.dataset.k!; if (k === "options") { e.remove(); this.sheet = null; this.options(); return; } if (k === "new") { this.valleys("new"); return; } e.inert = true; this.h.start(k as "new"); e.classList.add("bye"); this.sheet = null; setTimeout(() => e.remove(), 700); };
   }
   book(tab = "wishes") {
     this.newInBook = 0; const v = this.h.v, w = this.h.wishes, e = el("div", "sheet"), c = el("div", "card box"); e.append(c); const T: [string, string][] = [["ideas", `Ideas ${v.ideas.size}/${IDEAS.length}`], ["found", `Discoveries ${w.found.size}/${DISCOVERIES.length}`], ["people", `Everybody ${v.folk.length}`], ["story", "The story"], ["how", "How to"]]; if (tab === "wishes") tab = "ideas";
@@ -464,8 +587,8 @@ export class UI {
   /* the few things nobody can do without, and the rest folded away */
   private keysHtml() {
     const row = (l: [string, string][]) => `<div class="keys">${l.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`, lead = `<p class="lead">Grant wishes and see off troubles. Stars unlock tools and bring people. Every trouble seen off well brings a golden feather, and four of those make a very large duck. Leave three troubles to run their course, and everybody packs up.</p>`;
-    if (touchy) return lead + row([["one finger", "uses the tool. With the hand: pick up, throw, or drag the ground to move"], ["two fingers", "turn the view, and pinch to get closer"], ["build", "tell them what to build, and where"]]) + `<details><summary>The rest</summary>${row([["hold to lift", "the button by your thumb, while you carry somebody"], ["▲ ▼", "with wood or stone: work higher up, or lower down. Under them: by hand, a floor, or four walls"], ["the bag", "all the other tools"], ["food, wood, stone", "tap one at the top, and most people go for that"], ["people", "tap the number at the top: who does what"], ["coming", "what is on its way, and what would help"], ["a building", "tap it with the hand: mend it first, or take it down"], ["a person", "tap them with the hand to give them a trade"], ["balloons", "tap one to cut the parcel down"], ["undo", "puts back what you just dug or built"]])}</details>`;
-    return lead + row([["left button", "use the tool. With the hand: grab, throw, or drag the ground to move"], ["right button, wheel", "turn the view, and get closer"], ["SPACE, C", "higher, lower: what you carry, or the level you build at"], ["H", "tell them what to build, and where"], ["TAB", "go to the next wish or trouble"], ["V", "take the roofs off, and see who is at home"]]) + `<details><summary>The rest</summary>${row([["1 to 0, G", "the tools on the bar, and the bag with all the others"], ["food, wood, stone", "click one at the top left, and most people go for that"], ["people", "click the number at the top left: who does what"], ["coming", "at the right: what is on its way, and what would help"], ["click a building", "with the hand: mend it first, take it down"], ["click a person", "with the hand: give them a trade"], ["hard to catch?", "keep the hand over them: they stop and look up. Or pause with P, and pick them up in peace"], ["X", "with wood or stone: by hand, a floor, or four walls"], ["Z", "undo what you just dug or built"], ["WASD, Q E, R F", "move, turn, tilt"], ["[ ] or shift + wheel", "smaller or bigger brush"], ["double-click somebody", "follow them about"], ["balloons", "cut the parcel down with the HAND, before it drifts away"], ["P, B, M", "pause, the book, sound on and off"]])}</details>`;
+    if (touchy) return lead + row([["one finger", "uses the tool. With the hand: pick up, throw, or drag the ground to move"], ["two fingers", "slide to move, twist to turn and pinch to zoom"], ["MAP", "tap any spot to visit it, return to the village or tilt the view"], ["build", "tell them what to build, and where"]]) + `<details><summary>The rest</summary>${row([["hold to lift", "the button by your thumb, while you carry somebody"], ["▲ ▼", "with wood or stone: work higher up, or lower down. Under them: by hand, a floor, or four walls"], ["the bag", "all the other tools"], ["food, wood, stone", "tap one at the top, and most people go for that"], ["people", "tap the number at the top: who does what"], ["coming", "what is on its way, and what would help"], ["a building", "tap it with the hand: mend it first, or take it down"], ["a person", "tap them with the hand to give them a trade"], ["balloons", "tap one to cut the parcel down"], ["undo", "puts back what you just dug or built"]])}</details>`;
+    return lead + row([["left button", "use the tool. With the hand: grab, throw, or drag the ground to move"], ["right drag", "turn and tilt. Hold Shift to slide the ground"], ["wheel, + and −", "zoom in or out. The wheel aims at the pointer"], ["N, Home", "open the map, or return to the village. The compass faces north"], ["SPACE, C", "higher, lower: what you carry, or the level you build at"], ["H", "tell them what to build, and where"], ["TAB", "go to the next wish or trouble"], ["V", "take the roofs off, and see who is at home"]]) + `<details><summary>The rest</summary>${row([["1 to 0, G", "the tools on the bar, and the bag with all the others"], ["food, wood, stone", "click one at the top left, and most people go for that"], ["people", "click the number at the top left: who does what"], ["coming", "at the right: what is on its way, and what would help"], ["click a building", "with the hand: mend it first, take it down"], ["click a person", "with the hand: give them a trade"], ["hard to catch?", "keep the hand over them: they stop and look up. Or pause with P, and pick them up in peace"], ["X", "with wood or stone: by hand, a floor, or four walls"], ["Z", "undo what you just dug or built"], ["WASD or arrows", "move. Hold Shift for faster travel"], ["Q E, R F", "turn, tilt"], ["[ ] or shift + wheel", "smaller or bigger brush"], ["double-click somebody", "follow them about"], ["balloons", "cut the parcel down with the HAND, before it drifts away"], ["P, B, M", "pause, the book, sound on and off"]])}</details>`;
   }
   options() {
     const e = el("div", "sheet"), c = el("div", "card box"), s = this.h.settings; c.style.width = "min(620px, 100% - 24px)"; e.append(c);
@@ -475,7 +598,7 @@ export class UI {
       ${sl("sfx", "sound", "Noises", "thuds, quacks and shouting")}${sl("music", "note", "Music", "a small tune, now and then")}
       <div class="opt">${img("people")}<div><b>Speech bubbles</b><span>they talk all day long</span></div><div class="tabs"><button data-b="1" class="${s.bubbles ? "on" : ""}">on</button><button data-b="0" class="${s.bubbles ? "" : "on"}">off</button></div></div>
       <div class="opt">${img("sun")}<div><b>Picture</b><span>${Q[s.quality] ?? ""}</span></div><div class="tabs">${["auto", "low", "medium", "high"].map(q => `<button data-q="${q}" class="${s.quality === q ? "on" : ""}">${q}</button>`).join("")}</div></div>
-      ${this.playing ? `<div class="ends"><span>It saves itself as you go.</span><button class="btn" data-again>${this.h.wishes.sandbox ? "Start the sandbox over" : "Another valley"}</button><button class="btn gold" data-quit>Back to the title</button></div>` : ""}</div>`;
+      ${this.playing ? `<div class="ends"><span>${this.h.temporary ? "Temporary game. It won’t be saved." : "It saves itself as you go."}</span><button class="btn" data-again>${this.h.wishes.sandbox ? "Start the sandbox over" : "Another valley"}</button><button class="btn gold" data-quit>Back to the title</button></div>` : ""}</div>`;
     this.open(e); (c.querySelector("[data-x]") as HTMLElement).onclick = () => this.shut(); for (const i of c.querySelectorAll<HTMLInputElement>("[data-s]")) i.oninput = () => { s[i.dataset.s as "sfx"] = +i.value; this.h.applySettings(); level(); }; for (const b of c.querySelectorAll<HTMLElement>("[data-q]")) b.onclick = () => { s.quality = b.dataset.q!; this.h.applySettings(); this.options(); }; for (const b of c.querySelectorAll<HTMLElement>("[data-b]")) b.onclick = () => { s.bubbles = b.dataset.b === "1"; this.h.applySettings(); this.options(); };
     const ag = c.querySelector<HTMLElement>("[data-again]"); if (ag) ag.onclick = () => { if (this.h.wishes.sandbox && !ag.dataset.sure) { ag.dataset.sure = "1"; ag.classList.add("sure"); ag.textContent = "This one goes. Sure?"; play("no"); return; } this.valleys(this.h.wishes.sandbox ? "freshbox" : "new"); };
     c.querySelector<HTMLElement>("[data-how]")!.onclick = () => this.book("how");
@@ -486,21 +609,30 @@ export class UI {
     const e = el("div", "sheet"), c = el("div", "card box pickv"); e.append(c); let been: Record<string, [number, number]> = {}; try { been = JSON.parse(localStorage.getItem("pleasand3d.been") ?? "{}"); } catch { /* never mind */ } c.innerHTML = `<header><h2>${img("home")}Where shall it be?</h2><button class="sq" data-x aria-label="Back">${img("close")}</button></header><div class="body"><div class="vals">${LOOKS.map((l, k) => `<button data-l="${k}" class="${k ? "" : "first"}"><img src="${[meadow, dunes, skerries, moor][k]}" alt=""><b>${l.name}</b><span>${l.say}</span><em>${l.good}</em>${been[k] ? `<i class="been">${img("star")}${been[k][0]}${been[k][1] ? ` ${img("goldduck")}` : ""}</i>` : ""}</button>`).join("")}</div></div>`;
     this.open(e); e.dataset.keep = "1"; const away = () => { e.remove(); if (this.sheet === e) this.sheet = null; }; c.querySelector<HTMLElement>("[data-x]")!.onclick = () => { away(); play("click"); if (back) back(); else if (!this.playing) this.title(); };
     /* every valley is kept by itself. one that has somebody in it asks first */
-    let kept: number[] = []; if (kind === "new") this.h.hasSave().then(q => { kept = q.looks; for (const n of kept) c.querySelector(`[data-l="${n}"]`)?.classList.add("kept"); });
+    let kept: number[] = [];
+    if (kind === "new" && !this.h.temporary) {
+      const buttons = c.querySelectorAll<HTMLButtonElement>("[data-l]");
+      for (const b of buttons) b.disabled = true;
+      this.h.hasSave().then(q => {
+        kept = q.looks;
+        for (const b of buttons) { b.disabled = false; b.classList.toggle("kept", kept.includes(+b.dataset.l!)); }
+        if (this.sheet === e && document.activeElement === document.body) buttons[0].focus();
+      }).catch(() => { if (this.sheet === e) this.loadFailed(); });
+    }
     for (const b of c.querySelectorAll<HTMLElement>("[data-l]")) b.onclick = () => { const n = +b.dataset.l!; if (!kept.includes(n)) { away(); this.h.start(kind, n); return; }
       c.querySelector(".ask")?.remove(); const q = el("div", "ask", `<span><b>${esc(LOOKS[n].name)}</b> is still there, just as you left it.</span><button class="btn gold" data-on>${img("play")}Go on</button><button class="btn" data-over>Start it over</button>`); c.querySelector(".body")!.prepend(q); play("click"); q.scrollIntoView({ block: "nearest" }); q.querySelector<HTMLElement>("[data-on]")!.onclick = () => { away(); this.h.start("continue", n); }; const o = q.querySelector<HTMLElement>("[data-over]")!; o.onclick = () => { if (!o.dataset.sure) { o.dataset.sure = "1"; o.classList.add("sure"); o.textContent = "That one goes. Sure?"; play("no"); return; } away(); this.h.start("new", n); }; q.querySelector<HTMLElement>("[data-on]")!.focus(); }; c.querySelector<HTMLElement>("[data-l]")!.focus();
   }
   /* nobody left to wish for anything */
   lost() {
-    const v = this.h.v, w = this.h.wishes, e = el("div", "sheet low"), c = el("div", "card box"); if (this.sheet) this.shut(); this.h.hand.release(true); c.style.width = "min(560px, 100% - 24px)"; e.append(c); play("no");
+    const v = this.h.v, w = this.h.wishes, e = el("div", "sheet low"), c = el("div", "card box"); if (this.sheet) this.shut(); this.h.hand.cancel(); c.style.width = "min(560px, 100% - 24px)"; e.append(c); play("no");
     c.innerHTML = `<header><h2>${img("heart")}THEY HAVE PACKED UP</h2></header><div class="body" style="text-align:center"><p style="font-size:1.15em">Three bad days, and nobody in the sky who cared. They took the kettle, and the duck.</p><p class="lead">It lasted ${Math.floor(v.year / (TPS * 60 * 14)) + 1 === 1 ? "not quite a year" : `into year ${Math.floor(v.year / (TPS * 60 * 14)) + 1}`}: ${w.kindly} wish${w.kindly === 1 ? "" : "es"} granted, ${w.seenOff} trouble${w.seenOff === 1 ? "" : "s"} seen off, ${w.stars} star${w.stars === 1 ? "" : "s"}.</p><p><button class="btn gold" data-r>One more chance: that last trouble again</button></p><p><button class="btn" data-n>A new valley</button> <button class="btn" data-q>Back to the title</button></p></div>`; this.open(e); e.dataset.keep = "1";
     const go = (k: string, f: () => void) => { c.querySelector<HTMLElement>(k)!.onclick = () => { this.sheet?.remove(); this.sheet = null; f(); }; }; go("[data-r]", () => this.h.start("retry")); c.querySelector<HTMLElement>("[data-n]")!.onclick = () => this.valleys("new", () => { this.root.append(e); this.sheet = e; }); go("[data-q]", () => this.h.quit());
   }
   /* first the duck, all round it, with everybody there and nothing in the way. then the words */
   win() {
-    const v = this.h.v, s = v.sites.find(q => q.kind === "duck"); play("win"); this.E.game.classList.add("hush"); this.works(false); this.bag(false); this.site(null); if (this.sheet) this.shut(); this.h.hand.release(true); this.h.hand.placing = null; this.h.hand.tool = "hand"; this.tools();
+    const v = this.h.v, s = v.sites.find(q => q.kind === "duck"); play("win"); this.E.game.classList.add("hush"); this.works(false); this.bag(false); this.site(null); if (this.sheet) this.shut(); this.h.hand.cancel(); this.h.hand.placing = null; this.h.hand.tool = "hand"; this.tools();
     if (s) { const [vx, vz] = v.land.village; this.h.hand.show(s.x + s.w / 2, s.y + 11, s.z + s.d / 2, 58, 0.4, true); this.h.hand.orbit = 0.42; let k = 0; for (const f of v.folk) if (f.mode === "ground" && !f.burning) { v.drop(f); f.inside = false; const a = Math.atan2(vx - s.x - 6, vz - s.z - 6) + (k++ - v.folk.length / 2) * 0.16, R = 13 + (k % 3) * 2.4, X = s.x + 6.5 + Math.sin(a) * R, Z = s.z + 6.5 + Math.cos(a) * R, y = v.nav.surface(Math.round(X), Math.round(Z)); if (y > 0) { f.x = f.ox = X; f.z = f.oz = Z; f.y = f.oy = y; } f.job = "cheer"; f.joy = 100; f.yaw = Math.atan2(s.x + 6.5 - f.x, s.z + 6.5 - f.z); v.say(f, k % 4 ? "saved" : "ooh", true); } }
-    for (let k = 0; k < 34; k++) setTimeout(() => { if (this.h.v === v && s) v.rocket(clamp(s.x + 6 + (Math.random() - 0.5) * 56, 3, 140), clamp(s.z + 6 + (Math.random() - 0.5) * 56, 3, 140)); }, 300 + k * 330);
+    for (let k = 0; k < 34; k++) setTimeout(() => { if (this.h.v === v && s) v.rocket(clamp(s.x + 6 + (Math.random() - 0.5) * 56, 3, W - 4), clamp(s.z + 6 + (Math.random() - 0.5) * 56, 3, D - 4)); }, 300 + k * 330);
     this.banner("THE GOLDEN DUCK", "it is enormous, it is gold, and it is a duck", "ok", 5, 7600);
     setTimeout(() => { this.h.hand.orbit = 0; if (s && this.h.v === v) { this.h.hand.show(s.x + s.w / 2, s.y + 2, s.z + s.d / 2, 78, 0.35, true); } this.E.game.classList.remove("hush"); if (this.h.v === v && this.playing) this.won(); }, 12500);
   }

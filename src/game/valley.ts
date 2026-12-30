@@ -1,6 +1,6 @@
 /* the valley as a place where people live: its seasons and weather, its village, its folk and beasts, and what the hand
    of whoever is up there may do to it. the picture and the sound hang off `cues`; the wishes hang off `note`. */
-import { World, W, D, H, at, xOf, yOf, zOf, YS, SX, type WorldEvent } from "../sim/world.ts";
+import { World, W, D, H, N, CORE, WEST, NORTH, inCore, perArea, resourceColumn, at, xOf, yOf, zOf, YS, SX, type WorldEvent } from "../sim/world.ts";
 import { generate, bush, LAKE_Y, type Land } from "../sim/gen.ts";
 import { BURN, DEF, FLOOR, HURTS, KIND, KINDS, LIQUID, M, SOFT, TOUGH, tiled, plastered } from "../sim/mats.ts";
 import { clamp, irnd, pick, rnd, smooth, TAU } from "../sim/util.ts";
@@ -82,7 +82,7 @@ export class Valley {
   stars = 0; shun = 0; butted = 0;
   /* how many more disasters they will put up with before they pack; and what they have been given for the ones that were seen off */
   hearts = 3; feathers = 0; /* somebody has no bed, there is wood lying about, and nobody has said where to build */ asking = false;
-  shake = 0; quietUntil = 0; arrive = TPS * 50; hand = { x: 72, y: 30, z: 72, on: false }; deaths = 0; born = 0; best = 0; watch: { x: number; z: number; t: number } | null = null;
+  shake = 0; quietUntil = 0; arrive = TPS * 50; hand = { x: W / 2, y: 30, z: D / 2, on: false }; deaths = 0; born = 0; best = 0; watch: { x: number; z: number; t: number } | null = null;
   vent: { x: number; z: number; y: number; t: number; warn: number } | null = null; fishers = 0; bushes: [number, number, number][] = []; pond: [number, number, number, number]; freeze = false;
   /* how many people have heard that this is a good place to live; and whether the wind is putting fires out */
   /* what everybody has been told to see to first; and when the last building was marked out */
@@ -98,11 +98,12 @@ export class Valley {
   ahead: [number, number, number] | null = null;
 
   look = 0; raised = 0;
-  constructor(seed: number, bare = false, look = 0) {
-    this.seed = seed; this.look = look; this.land = generate(this.w, seed, look); this.w.wood = look === 1 ? [3, 3, 0] : look === 3 ? [1, 1, 1, 0] : null; this.nav = new Nav(this.w);
+  constructor(seed: number, bare = false, look = 0, savedLand?: Land) {
+    this.seed = seed; this.look = look; this.land = savedLand ?? generate(this.w, seed, look); this.w.wood = look === 1 ? [3, 3, 0] : look === 3 ? [1, 1, 1, 0] : null; this.nav = new Nav(this.w);
     this.w.proof = i => { this.owned(i); return this.proof_.has(i); };
     this.w.soaks = i => { const x = xOf(i), z = zOf(i); return !this.wasS[z * W + x] && yOf(i) > LAKE_Y && yOf(i) <= this.wasY[z * W + x] + 1 && (this.wasM[z * W + x] === M.TURF || this.wasM[z * W + x] === M.DIRT) && Math.hypot(x - this.pond[0], z - this.pond[2]) > 10; };
-    this.pond = [0, 0, 0, 0]; for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const g = this.w.ground(x, z); this.wasY[z * W + x] = g; { const t = this.w.top(x, z); this.wasS[z * W + x] = this.w.m[at(x, t, z)] === M.WATER ? t : 0; } this.wasM[z * W + x] = this.w.m[at(x, g + 1, z)] === M.LAVA ? M.LAVA : this.w.m[at(x, g, z)]; }
+    this.pond = [0, 0, 0, 0];
+    if (!savedLand) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { const g = this.w.ground(x, z); this.wasY[z * W + x] = g; { const t = this.w.top(x, z); this.wasS[z * W + x] = this.w.m[at(x, t, z)] === M.WATER ? t : 0; } this.wasM[z * W + x] = this.w.m[at(x, g + 1, z)] === M.LAVA ? M.LAVA : this.w.m[at(x, g, z)]; }
     this.goat = { ...newBody(this.ids++, this.land.mesa[0] + 0.5, 0, this.land.mesa[1] + 0.5, 3), gait: 0, moved: 0, t: 0, tx: 0, tz: 0, home: false, bleat: 200, chew: 0, burning: 0 };
     this.goat.y = this.w.ground(this.land.mesa[0], this.land.mesa[1]) + 1;
     if (!bare) { const L = LOOKS[look]; this.stock.wood = L.wood; this.stock.stone = L.stone; this.stock.food = L.food; for (const k of L.knows) this.ideas.add(k); this.settle(); }
@@ -136,6 +137,12 @@ export class Valley {
   /* ---- time ---- */
   get hour() { return (this.clock / DAY) % 1; }
   get night() { const h = this.hour; return h > 0.86 || h < 0.22; }
+  /* Distant woods should not stop the village noticing a shortage of timber. */
+  get localTrees() {
+    let count = 0;
+    for (const t of this.w.trees) if (!t.dead && inCore(t.x, t.z)) count++;
+    return count;
+  }
   get season(): Season { const y = (this.year % YEAR) / YEAR; return y < 5 / 14 ? "summer" : y < 8 / 14 ? "autumn" : y < 11 / 14 ? "winter" : "spring"; }
   get seasonLeft() { const y = ((this.year % YEAR) / YEAR) * 14, e = y < 5 ? 5 : y < 8 ? 8 : y < 11 ? 11 : 14; return (e - y) * 60; }
   /* 0 no snow lying .. 1 deep winter; and how turned the leaves are */
@@ -237,7 +244,7 @@ export class Valley {
   /* bits that lie about on the grass go away again: soon round the houses, and everywhere in the end */
   private sweep() {
     const [vx, vz] = this.land.village, w = this.w, m = w.m;
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 10 + perArea(20); k++) {
       const far = k > 9, x = far ? 1 + irnd(W - 2) : clamp(Math.round(vx + rnd(-36, 36)), 1, W - 2), z = far ? 1 + irnd(D - 2) : clamp(Math.round(vz + rnd(-36, 36)), 1, D - 2), y = w.top(x, z); if (y < 2) continue; const i = at(x, y, z), c = m[i];
       /* (gold comes down in a heap, not in a pole) */ if (c === M.GOLD && m[i - YS] === M.GOLD && m[i - 2 * YS] === M.GOLD && [1, -1, SX, -SX].every(d => m[i + d] !== M.GOLD && m[i + d - YS] !== M.GOLD) && !this.owned(i)) { const a = Math.random() * TAU; w.clear(i); w.throwBit(x + 0.5, y + 0.5, z + 0.5, Math.cos(a) * 0.3, 0.15, Math.sin(a) * 0.3, c); continue; }
       if (c !== M.ASH && c !== M.RUBBLE && c !== M.COAL && c !== M.DIRT && c !== M.STONE && c !== M.SAND) continue;
@@ -278,7 +285,7 @@ export class Valley {
   /* a spill does not lie about for ever: puddles soak away and honey gets eaten, but the lake, the river and the ponds stay */
   private dry() {
     const w = this.w;
-    for (let k = 0; k < 70; k++) {
+    for (let k = 0; k < perArea(70); k++) {
       const x = irnd(W), z = irnd(D), y = w.top(x, z); if (y < 2) continue; const i = at(x, y, z), c = w.m[i], u = w.m[i - YS];
       /* the lake lies flat again after whatever fell in it: the odd drop on top goes, the odd dent fills */
       if (c === M.WATER && u === M.WATER && this.wasS[z * W + x]) { const s = this.wasS[z * W + x]; if (y === s + 1) { let n = 0; for (const d of [1, -1, SX, -SX]) if (w.m[i + d] === M.WATER) n++; if (n < 3) { w.clear(i); continue; } } else if (y === s - 1 && y < H - 2) { let n = 0; for (const d of [1, -1, SX, -SX]) if (w.m[i + YS + d] === M.WATER) n++; if (n > 1) { w.put(i + YS, M.WATER); continue; } } }
@@ -480,7 +487,7 @@ export class Valley {
   /* where the lake, the river and the pond came up to on the first day */ wasS = new Uint8Array(W * D);
   wasY = new Uint8Array(W * D); wasM = new Uint8Array(W * D);
   /* bits of hillside and halves of trees that a bang has left hanging in the air come down. (what somebody has built stays where it was put) */
-  private crumbT = 0; private firm = new Uint8Array(W * H * D); private pass = 1;
+  private crumbT = 0; private firm = new Uint8Array(N); private pass = 1;
   /* (every column gets its turn, a few at a time and in no order anybody would notice: twice a minute, all the way round. what holds to the ground is not asked again until the next time) */
   /* is there still a trunk, all the way up, with this leaf near it? */
   private upheld(t: { cells: ArrayLike<number> }, leaf: number) {
@@ -494,10 +501,10 @@ export class Valley {
   }
   private heal() {
     /* gold, ore and coal are not good at hanging about in the air */
-    for (let k = 0; k < 5; k++) { const w = this.w, x = irnd(W), z = irnd(D); for (let y = 3; y < H - 1; y++) { const i = at(x, y, z), c = w.m[i]; if ((c === M.GOLD || c === M.ORE || c === M.COAL) && !w.m[i - YS] && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([p, q]) => w.inside(x + p, y, z + q) && FLOOR[w.get(x + p, y, z + q)] && w.get(x + p, y, z + q) !== c) && !this.owned(i)) { w.clear(i); w.throwBit(x + 0.5, y, z + 0.5, x < 2 ? 0.2 : x > W - 3 ? -0.2 : 0, 0, z < 2 ? 0.2 : z > D - 3 ? -0.2 : 0, c); } } }
-    for (let k = 0; k < 24; k++) this.crumble();
+    for (let k = 0; k < perArea(5); k++) { const w = this.w, x = irnd(W), z = irnd(D); for (let y = 3; y < H - 1; y++) { const i = at(x, y, z), c = w.m[i]; if ((c === M.GOLD || c === M.ORE || c === M.COAL) && !w.m[i - YS] && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([p, q]) => w.inside(x + p, y, z + q) && FLOOR[w.get(x + p, y, z + q)] && w.get(x + p, y, z + q) !== c) && !this.owned(i)) { w.clear(i); w.throwBit(x + 0.5, y, z + 0.5, x < 2 ? 0.2 : x > W - 3 ? -0.2 : 0, 0, z < 2 ? 0.2 : z > D - 3 ? -0.2 : 0, c); } } }
+    for (let k = 0; k < perArea(24); k++) this.crumble();
     if (this.vent) this.flowed = this.tick; const w = this.w, hot = this.tick - this.flowed < TPS * 8;
-    for (let k = 0; k < 170; k++) {
+    for (let k = 0; k < perArea(170); k++) {
       const x = 2 + irnd(W - 4), z = 2 + irnd(D - 4), c = z * W + x, g = w.ground(x, z), i = at(x, g, z), m = w.m[i], up = w.m[i + YS];
       /* and what an explosion or a lava flow leaves behind weathers down: lone spikes go, lone holes fill */
       if (this.scar[c]) { this.scar[c]--; if (g < H - 2 && ROUGH.has(m) && !LIQUID[up] && !this.siteAt(x, z, 1)) { const n = [w.ground(x + 1, z), w.ground(x - 1, z), w.ground(x, z + 1), w.ground(x, z - 1)]; if (n.filter(q => q < g).length > 2) { w.clear(i); continue; } if (up === M.EMPTY && n.filter(q => q > g).length > 2) { w.put(i + YS, m); continue; }
@@ -559,8 +566,8 @@ export class Valley {
     const w = this.w;
     for (let k = this.clouds.length - 1; k >= 0; k--) {
       const c = this.clouds[k]; if (!c.held) c.t--; else c.t = Math.max(c.t, 90); if (c.kind === "storm" && !c.held) { c.dx = c.dx * 0.985 + (this.land.village[0] - c.x) * 0.00002; c.dz = c.dz * 0.985 + (this.land.village[1] - c.z) * 0.00002; } c.x = clamp(c.x + c.dx, 4, W - 4); c.z = clamp(c.z + c.dz, 4, D - 4);
-      /* over the edge, and going the right way: that is somebody else's weather now */
-      if (c.kind === "storm" && !c.held && (c.x < 9 || c.z < 9 || c.x > W - 9 || c.z > D - 9) && this.tick - (c.pushed ?? -9999) < TPS * 6) { this.cue("whoosh", c.x, c.y, c.z); this.note("blown", c.x, c.y, c.z); this.clouds.splice(k, 1); continue; }
+      /* Once a thrown cloud is well clear of the village, the wind takes it. */
+      if (c.kind === "storm" && !c.held && !c.full && Math.hypot(c.x - this.land.village[0], c.z - this.land.village[1]) > 68 && this.tick - (c.pushed ?? -9999) < TPS * 6) { this.cue("whoosh", c.x, c.y, c.z); this.note("blown", c.x, c.y, c.z); this.clouds.splice(k, 1); continue; }
       if (c.t <= 0) { this.clouds.splice(k, 1); continue; }
       const cold = c.kind === "snow" || (w.warmth < -0.4), n = c.kind === "storm" && !c.wee ? 5 : 3, r = c.kind === "storm" ? (c.wee ? 11 : 22) : 9;
       for (let q = 0; q < n; q++) if (w.nb < 2600) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r; w.throwBit(clamp(c.x + Math.cos(a) * d, 0.5, W - 0.5), c.y - 2, clamp(c.z + Math.sin(a) * d * 0.75, 0.5, D - 0.5), 0, cold ? -0.12 : -0.7, 0, cold ? M.SNOW : (c.kind === "storm" && Math.random() < 0.6) ? M.EMPTY : M.WATER); }
@@ -568,7 +575,7 @@ export class Valley {
         const s = Math.random() < 0.6 ? this.sites.filter(q => q.beds && q.once && Math.abs(q.x + q.w / 2 - c.x) < 24 && Math.abs(q.z + q.d / 2 - c.z) < 20) : [], q = s.length ? pick(s) : null; if (q) this.bolt(q.x + 1 + irnd(q.w - 2), q.z + 1 + irnd(q.d - 2), true); else this.bolt(clamp(c.x + rnd(-19, 19), 3, W - 4) | 0, clamp(c.z + rnd(-15, 15), 3, D - 4) | 0, true); }
     }
     /* a shower of its own now and then, and snow in winter */
-    if (this.tick % (TPS * 30) === 0 && this.clouds.length === 0 && !this.freeze) { if (this.winter > 0.4) { if (Math.random() < 0.6) this.cloud(rnd(20, 120), rnd(20, 120), "snow", TPS * 16); } else if (this.tick > TPS * 90 && Math.random() < 0.3) this.cloud(rnd(20, 120), rnd(20, 120), "rain", TPS * 12); }
+    if (this.tick % (TPS * 30) === 0 && this.clouds.length === 0 && !this.freeze) { if (this.winter > 0.4) { if (Math.random() < 0.6) this.cloud(WEST + rnd(20, 120), NORTH + rnd(20, 120), "snow", TPS * 16); } else if (this.tick > TPS * 90 && Math.random() < 0.3) this.cloud(WEST + rnd(20, 120), NORTH + rnd(20, 120), "rain", TPS * 12); }
   }
   /* one good shake, and out comes a bathful */
   wring(c: Cloud) {
@@ -637,7 +644,11 @@ export class Valley {
   /* ---- the very large duck ---- */
   hatch() {
     const [vx, vz] = this.land.village; let best = 0, X = 8, Z = 8;
-    for (const [x, z] of [[8, D / 2], [W - 9, D / 2], [W / 2, D - 9], [9, D - 10], [W - 10, D - 10]]) { const d = Math.hypot(x - vx, z - vz) + Math.random() * 30; if (d > best) { best = d; X = x; Z = z; } }
+    /* The giant still gets the same head start on its walk to the houses. */
+    for (const [a, b] of [[8, CORE / 2], [CORE - 9, CORE / 2], [CORE / 2, CORE - 9], [9, CORE - 10], [CORE - 10, CORE - 10]]) {
+      const x = WEST + a, z = NORTH + b, d = Math.hypot(x - vx, z - vz) + Math.random() * 30;
+      if (d > best) { best = d; X = x; Z = z; }
+    }
     const y = this.w.ground(X | 0, Z | 0) + 1; this.giant = { x: X, y: y + 50, z: Z, ox: X, oy: y + 50, oz: Z, yaw: Math.atan2(vx - X, vz - Z), gait: 0, moved: 0, fed: 0, need: 230, t: 0, tx: vx, tz: vz, seed: false, peck: 0, fly: 0, scared: 0, honk: 60 }; return this.giant;
   }
   private rodT = -1e9; private offT = -1e9;
@@ -1032,7 +1043,8 @@ export class Valley {
   newBush(x: number, y: number, z: number) { bush(this.w, x, y, z); this.bushes.push([x, y + 1, z]); }
   findShores(n: number) {
     for (let k = 0; k < n; k++) {
-      const x = 2 + irnd(W - 4), z = 2 + irnd(D - 4), y = this.nav.surface(x, z);
+      const [x, z] = resourceColumn(k);
+      const y = this.nav.surface(x, z);
       if (y < 0 || this.nav.stand(x, y, z) !== 1) continue;
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.w.get(x + a, y - 1, z + b) === M.WATER && this.w.get(x + a, y - 2, z + b) === M.WATER) { this.shores.push([x, y, z]); break; }
     }
