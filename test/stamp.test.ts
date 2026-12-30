@@ -337,6 +337,38 @@ test("a roof survives losing the first, middle and last blocks of its inspection
   assert.deepEqual(v.follies.map(f => f.n), [46]);
 });
 
+test("the village names both buildings when the ice linking them melts", t => {
+  const random = Math.random;
+  Math.random = mulberry(8191);
+  t.after(() => { Math.random = random; });
+  const v = new Valley(7), w = new Wishes(v);
+  w.unlocked.add("stone").add("ice").add("lava");
+  const p = blank("Breakaway");
+  for (let z = 0; z < 7; z++) p.cells.fill(M.BRICK, z * SIDE, z * SIDE + 7);
+  for (let y = 0; y < 12; y++) for (const z of [3, 4]) layer(p, y).fill(M.BRICK, z * SIDE + 8, z * SIDE + 10);
+  p.cells[3 * SIDE + 7] = M.ICE;
+  layer(p, 1)[3 * SIDE + 7] = M.LAVA;
+  assert.equal(stamp(v, w, p, { x: 46, y: 48, z: 299, turns: 0 }).error, "");
+  for (let i = 0; i < 480; i++) {
+    v.step(); v.w.events.length = v.cues.length = 0; w.step();
+  }
+  assert.deepEqual(v.follies.map(f => [f.kind, f.n]), [["hall", 49], ["tower", 48]]);
+  assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 1]);
+  assert.equal(w.acts.some(a => a.stamp?.starts.length), false);
+});
+
+test("a tower inside a separate courtyard has its own hover label at ground level", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Courtyard");
+  for (let z = 0; z < 15; z++) for (let x = 0; x < 15; x++)
+    if (!x || !z || x === 14 || z === 14) p.cells[z * SIDE + x] = M.PLANK;
+  for (let y = 0; y < 12; y++) for (const z of [7, 8]) layer(p, y).fill(M.PLANK, z * SIDE + 7, z * SIDE + 9);
+  assert.equal(stamp(v, w, p, { x: 46, y: 48, z: 299, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 480; v.tick += 60) w.step();
+  assert.equal(follyAt(v, { x: 39, y: 48, z: 299 })?.kind, "hall");
+  assert.equal(follyAt(v, { x: 46, y: 48, z: 299 })?.kind, "tower");
+});
+
 test("an extension keeps a roof's name when several old blocks are gone", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Roof");

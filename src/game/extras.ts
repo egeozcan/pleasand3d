@@ -118,7 +118,13 @@ export const FOLLY_LIMIT = 12, FOLLY_SIZE = 45;
 export function follyAt(v: Valley, { x, y, z }: { x: number; y: number; z: number }) {
   const covers = (q: Folly, margin: number) => y >= q.y && y < q.y + q.h + margin &&
     x >= q.x - margin && x < q.x + q.w + margin && z >= q.z - margin && z < q.z + q.d + margin;
-  return v.follies.find(q => covers(q, 0)) ?? v.follies.find(q => covers(q, 1));
+  const hits = v.follies.filter(q => covers(q, 0));
+  if (hits.length > 1) {
+    // A tower can stand inside another building's open courtyard.
+    const i = at(x, y, z);
+    return hits.find(q => q.anchors?.includes(i)) ?? hits[0];
+  }
+  return hits[0] ?? v.follies.find(q => covers(q, 1));
 }
 
 const neighbors = [1, -1, SX, -SX, YS, -YS];

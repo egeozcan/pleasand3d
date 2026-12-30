@@ -606,11 +606,14 @@ export class Wishes {
     for (const { stamp } of made) {
       while (stamp?.starts.length) {
         if (!remaining--) return null;
-        const s = surveyAt(this.v, stamp.starts.shift()!);
-        if (!s) continue;
-        // Adjacent copies may already be part of this same structure.
-        for (const other of made) if (other.stamp?.starts.length)
-          other.stamp.starts = other.stamp.starts.filter(part => !part.some(i => s.blocks.has(i)));
+        const s = surveyAt(this.v, stamp.starts[0]);
+        if (!s) { stamp.starts.shift(); continue; }
+        // Copies can join, or a link can melt before inspection. Retire
+        // only the blocks that are part of the building we just found.
+        for (const { stamp: other } of made) if (other?.starts.length) {
+          other.starts = other.starts.map(part => part.some(i => s.blocks.has(i))
+            ? part.filter(i => !s.blocks.has(i)) : part).filter(part => part.length);
+        }
         return s;
       }
     }
