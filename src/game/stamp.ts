@@ -49,6 +49,7 @@ function actorCells(v: Valley) {
   const goat = pose(v.goat, 1.5);
   goat(0.7, 0, 0.65, 0.7, v.goat.moved || v.goat.mode !== "ground" ? 2.1 : 1.15);
   goat(1.85, 0, 0.7, 0.63, 1.3);
+  goat(2.33, -1.35, 0.18, 0.3, 0.25); // The tilted tail clears the back.
   goat(v.goat.chew ? 2.3 : 3, v.goat.chew ? 2.2 : 1.75, 0.9, 1.2, 0.95);
   for (const d of v.ducks) {
     if (d.dead) continue;
@@ -56,7 +57,12 @@ function actorCells(v: Valley) {
     const wings = d.flap || d.mode !== "ground" || d.goose?.gone;
     part(0.25 * k, 0, 0.4 * k, 0.25 * k, 0.5 * k);
     part(k, -0.2 * k, 1.1 * k, 0.65 * k, (d.goose ? 1.4 : 1.2) * k);
-    if (wings) part(1.35 * k, -0.1 * k, (d.goose ? 2.8 : 1.8) * k, (d.goose ? 2.1 : 1.1) * k, 0.8 * k);
+    // Both wings pivot at foot height. The tips reach furthest sideways
+    // on the downstroke, beyond their span when held horizontal.
+    if (wings) {
+      if (d.goose) part(1.15 * k, -0.1 * k, 3.2 * k, 1.5 * k, 0.9 * k);
+      else part(0.75 * k, -0.05 * k, 2.21 * k, 1.05 * k, 0.75 * k);
+    }
     if (d.goose) {
       const lunging = d.quack <= 130 && !d.goose.scared;
       part(lunging ? 3.2 : 3.7, lunging ? 3 : 1.9, 0.6, 1.55, 1.2);

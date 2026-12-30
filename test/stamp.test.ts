@@ -557,6 +557,30 @@ test("the duck's bill and the goat's muzzle turn with them", () => {
   }
 });
 
+test("the goat's tail and the tips of flapping wings are clear of stamps", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("One block");
+  p.cells[0] = M.PLANK;
+  const pose = { x: 40.9, y: 48, z: 40.5, yaw: 0, roll: 0, mode: "ground", moved: false };
+  const check = (x: number, y: number, z: number) => {
+    const aim = { x, y, z, turns: 0 };
+    assert.match(preview(v, w, p, aim).error, /Somebody/);
+    assert.match(stamp(v, w, p, aim).error, /Somebody/);
+    assert.equal(v.w.get(x, y, z), M.EMPTY);
+  };
+  Object.assign(v.goat, pose, { z: 40.33, chew: 0 });
+  check(40, 50, 38);
+  v.goat.x = 100;
+  const bird = v.ducks[0];
+  for (const [goose, tip] of [[true, 45], [false, 43]] as const) {
+    Object.assign(bird, pose, { kid: false, goose: goose ? { scared: 0, gone: 0 } : null, quack: 156, flap: 4 });
+    check(tip, 48, 40);
+    assert.equal(preview(v, w, p, { x: tip + 1, y: 48, z: 40, turns: 0 }).error, "");
+    bird.flap = 0;
+    assert.equal(preview(v, w, p, { x: tip, y: 48, z: 40, turns: 0 }).error, "");
+  }
+});
+
 test("the goat's body and an outdoor sleeper extend beyond the walking column", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("One block");
