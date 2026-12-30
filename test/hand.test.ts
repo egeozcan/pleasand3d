@@ -136,6 +136,18 @@ test("each blueprint is one valley undo and leaves later changes alone", () => {
   assert.equal(h.undos, 0);
 });
 
+test("undoing a stamp before the clock runs does not claim a nearby roof", () => {
+  const { h, v } = controls(), p = blank("Post");
+  p.cells[0] = M.PLANK;
+  for (let x = 34; x <= 40; x++) for (let z = 32; z <= 38; z++) v.w.set(x, 52, z, M.BRICK);
+  const result = stamp(v, h.wishes, p, { x: 32, y: 52, z: 32, turns: 0 });
+  assert.equal(result.error, "");
+  h.remember(result.undo);
+  assert.ok(h.undo());
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) h.wishes.step();
+  assert.equal(v.follies.length, 0);
+});
+
 test("the paused camera finishes a glide and goes idle until the next interaction", () => {
   const { h, frame, mouse } = controls(false);
   h.tool = "camera";

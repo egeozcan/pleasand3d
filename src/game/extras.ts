@@ -110,10 +110,33 @@ export function stepShip(v: Valley) {
 }
 
 /* ---- what it is that the hand has built ---- */
-const MADE = new Set<number>([M.PLANK, M.BRICK, M.GLASS, M.ICE, M.LAMP]);
+export const MADE = new Set<number>([M.PLANK, M.BRICK, M.GLASS, M.ICE, M.LAMP]);
+export const FOLLY_LIMIT = 12;
+
+// Consume only the newly stamped building blocks. The village will check
+// the actual structure (including earlier work) once the hand has moved on.
+export function surveyStarts(ink: Set<number>) {
+  const parts: { start: number; n: number }[] = [];
+  const steps = [1, -1, SX, -SX, YS, -YS];
+  for (const start of ink) {
+    ink.delete(start);
+    const part = [start];
+    for (const i of part) for (const step of steps) if (ink.delete(i + step)) part.push(i + step);
+    parts.push({ start, n: part.length });
+  }
+  // On a very scattered plan, look at the largest pieces first.
+  return parts.sort((a, b) => b.n - a.n).slice(0, FOLLY_LIMIT).map(p => p.start);
+}
+
 export function survey(v: Valley, x: number, z: number): Omit<Folly, "name" | "picnics" | "t"> | null {
   const w = v.w; let s0 = -1; for (let r = 0; r < 5 && s0 < 0; r++) for (let q = -r; q <= r && s0 < 0; q++) for (let p = -r; p <= r; p++) { const X = Math.round(x) + p, Z = Math.round(z) + q; if (!w.inside(X, 1, Z)) continue; const y = w.top(X, Z), i = at(X, y, Z); if (MADE.has(w.m[i]) && !v.owned(i)) { s0 = i; break; } }
-  if (s0 < 0) return null; const seen = new Set<number>([s0]), l = [s0]; let x0 = 999, x1 = 0, y0 = 999, y1 = 0, z0 = 999, z1 = 0, wet = 0, roof = 0, bath = 0;
+  return s0 < 0 ? null : surveyAt(v, s0);
+}
+
+export function surveyAt(v: Valley, s0: number): Omit<Folly, "name" | "picnics" | "t"> | null {
+  const w = v.w;
+  if (!MADE.has(w.m[s0]) || v.owned(s0)) return null;
+  const seen = new Set<number>([s0]), l = [s0]; let x0 = 999, x1 = 0, y0 = 999, y1 = 0, z0 = 999, z1 = 0, wet = 0, roof = 0, bath = 0;
   for (let k = 0; k < l.length && k < 2600; k++) { const i = l[k], X = xOf(i), Y = yOf(i), Z = zOf(i); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); const u = w.m[i - YS]; if (w.m[i + YS] === M.WATER) bath++; let g = u; for (let q = 2; !g && q < 9 && Y - q > 0; q++) g = w.m[i - q * YS]; if (LIQUID[g]) wet++; else if (!u && !w.m[i - 2 * YS] && !w.m[i - 3 * YS]) roof++; for (const d of [1, -1, SX, -SX, YS, -YS]) { const j = i + d; if (!seen.has(j) && MADE.has(w.m[j]) && !v.owned(j)) { seen.add(j); l.push(j); } } }
   const W1 = x1 - x0 + 1, D1 = z1 - z0 + 1, H1 = y1 - y0 + 1, long = Math.max(W1, D1); return { x: x0, z: z0, y: y0, w: W1, d: D1, h: H1, n: l.length, kind: /* (whatever else it is, there is water in it) */ bath > 11 && bath > l.length * 0.08 ? "pool" : H1 >= 11 && H1 > long * 0.8 ? "tower" : wet > 7 && (H1 < 5 || long > 2.4 * Math.min(W1, D1)) && wet > l.length * 0.12 ? "bridge" : roof > 11 ? "hall" : long >= 11 && H1 < 9 ? "wall" : "thing" };
 }

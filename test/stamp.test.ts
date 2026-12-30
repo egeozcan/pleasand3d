@@ -119,6 +119,26 @@ test("the village names both halls stamped on one turn despite their detached wo
   assert.deepEqual(w.bag.filter(e => e.k === "folly").map(e => e.n), [1, 0], "only the first hall earns a star");
 });
 
+test("a nearby plank cannot hide a separate wooden tower from the village", () => {
+  const v = new Valley(7), w = new Wishes(v);
+  const p = blank("Tower");
+  p.cells[0] = M.PLANK;
+  for (let y = 0; y < 12; y++) for (const z of [0, 1]) for (const x of [5, 6])
+    layer(p, y)[z * SIDE + x] = M.PLANK;
+  assert.equal(stamp(v, w, p, { x: 40, y: 48, z: 40, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => [f.x, f.kind, f.n]), [[42, "tower", 48]]);
+});
+
+test("the village can inspect two full-width mixed buildings in the same visit", () => {
+  const v = new Valley(7), w = new Wishes(v, true);
+  const p = blank("Three floors");
+  layer(p, 0).fill(M.PLANK); layer(p, 1).fill(M.BRICK); layer(p, 2).fill(M.GLASS);
+  for (const x of [40, 90]) assert.equal(stamp(v, w, p, { x, y: 48, z: 40, turns: 0 }).error, "");
+  for (v.tick = 60; v.tick <= 420; v.tick += 60) w.step();
+  assert.deepEqual(v.follies.map(f => f.x), [25, 75]);
+});
+
 test("bad aims, bounds, materials and locks never write even a partial stamp", () => {
   const v = new Valley(7), w = new Wishes(v);
   const p = blank("Blocked"), stock = { ...v.stock }, before = v.w.m.slice(), notes = [...v.notes];
@@ -198,7 +218,7 @@ test("ink must clear the giant duck as well as the ordinary flock", () => {
   const p = blank("Fence"), { x, y, z } = spot;
   p.cells[0] = p.cells[10] = M.PLANK;
   const giant = v.hatch();
-  Object.assign(giant, { x: x + 5.5, y: y - 5, z: z + 0.5, yaw: 0 });
+  Object.assign(giant, { x: x + 5.5, y: y - 5, oy: y - 5, z: z + 0.5, yaw: 0 });
   const head = { ...spot, y: y + 8, z: z + 4 };
   for (const aim of [spot, head]) {
     const { error } = preview(v, w, p, aim);
@@ -207,6 +227,18 @@ test("ink must clear the giant duck as well as the ordinary flock", () => {
     assert.equal(v.w.get(x - 5, aim.y, aim.z), M.EMPTY);
   }
   assert.equal(w.acts.length, 0);
+  const bill = { ...spot, z: z + 8 };
+  assert.equal(preview(v, w, p, bill).error, "");
+  giant.peck = 7;
+  assert.match(preview(v, w, p, bill).error, /duck/i);
+  assert.match(stamp(v, w, p, bill).error, /duck/i);
+  assert.equal(v.w.get(x - 5, y, z + 8), M.EMPTY);
+  giant.peck = 0;
+  const wing = { ...spot, x: x - 8 };
+  assert.equal(preview(v, w, p, wing).error, "");
+  giant.scared = 1;
+  assert.match(preview(v, w, p, wing).error, /duck/i);
+  giant.scared = 0;
   giant.yaw = Math.PI / 2;
   assert.equal(preview(v, w, p, head).error, "");
   assert.match(preview(v, w, p, { ...head, z, x: x + 4 }).error, /duck/i);

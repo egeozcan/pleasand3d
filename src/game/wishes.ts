@@ -11,7 +11,7 @@ import { clamp, irnd, pick, rnd } from "../sim/util.ts";
 import { LAKE_Y } from "../sim/gen.ts";
 import { PERKS, type PerkId } from "./perks.ts";
 import { waits } from "./tasks.ts";
-import { AWAY, burst, CALLED, grassy, launch, raiseSpooks, rollBall, startBlaze, stepBalls, stepBlaze, stepSpooks, survey, WHAT } from "./extras.ts";
+import { AWAY, burst, CALLED, FOLLY_LIMIT, grassy, launch, raiseSpooks, rollBall, startBlaze, stepBalls, stepBlaze, stepSpooks, survey, surveyAt, WHAT } from "./extras.ts";
 import { across, COMING, helps, lampBy, round, type Help, type Line } from "./ahead.ts";
 import type { SiteKind } from "./plans.ts";
 import type { IdeaId } from "./ideas.ts";
@@ -83,17 +83,18 @@ export function exposedGold(m: Uint8Array, width: number, depth: number) {
 }
 
 interface ActionPoint { x: number; z: number }
-interface Action extends ActionPoint { k: string; t: number; alsoAt?: ActionPoint[] }
+interface Stamp { alsoAt: ActionPoint[]; starts: number[] }
+interface Action extends ActionPoint { k: string; t: number; stamp?: Stamp }
 
 // A brush stroke has one location. A blueprint can use the same material
 // in several places, any of which might have helped a wish along.
 function distanceTo(a: Action, x: number, z: number) {
   let d = Math.hypot(a.x - x, a.z - z);
-  if (a.alsoAt) for (const p of a.alsoAt) d = Math.min(d, Math.hypot(p.x - x, p.z - z));
+  if (a.stamp) for (const p of a.stamp.alsoAt) d = Math.min(d, Math.hypot(p.x - x, p.z - z));
   return d;
 }
 
-const locations = (a: Action) => a.alsoAt ? [a, ...a.alsoAt] : [a];
+const locations = (a: Action) => a.stamp ? [a, ...a.stamp.alsoAt] : [a];
 
 export class Wishes {
   v: Valley; stars = 0; open: Wish[] = []; granted: string[] = []; found = new Set<string>(); unlocked = new Set<ToolId>(); fresh = new Set<ToolId>();
@@ -104,14 +105,14 @@ export class Wishes {
   bar: ToolId[] = ["hand", "dig", "sand", "water", "seed", "match", "wood", "stone", "rain", "honey"]; spare: ToolId[] = [];
   /* what the hand has been up to lately, and where: only what comes of that earns a star */
   acts: Action[] = [];
-  act(k: string, x: number, z: number, alsoAt?: ActionPoint[]) {
+  act(k: string, x: number, z: number, stamp?: Stamp) {
     const a = this.acts, t = this.v.tick;
     // A wide stamp is one action per brush. A later dab mustn't extend
     // the lifetime of every distant point in the same stamp.
-    if (!alsoAt) for (let q = a.length - 1; q >= 0 && q > a.length - 6; q--) {
-      if (!a[q].alsoAt && a[q].k === k && Math.hypot(a[q].x - x, a[q].z - z) < 5) { a[q].t = t; return; }
+    if (!stamp) for (let q = a.length - 1; q >= 0 && q > a.length - 6; q--) {
+      if (!a[q].stamp && a[q].k === k && Math.hypot(a[q].x - x, a[q].z - z) < 5) { a[q].t = t; return; }
     }
-    a.push({ k, x, z, t, alsoAt }); if (a.length > 160) a.shift();
+    a.push({ k, x, z, t, stamp }); if (a.length > 160) a.shift();
   }
   near(x: number, z: number, r: number, secs: number, ...kinds: string[]) {
     const t = this.v.tick - secs * TPS;
@@ -603,12 +604,13 @@ export class Wishes {
     const latest = Math.max(...made.map(a => a.t)), age = v.tick - latest;
     if (age <= TPS * 5 || age >= TPS * 90) return;
     // Several materials and whole copies can be laid on the same paused turn.
-    // Give each a look, but spread the surveys over time for very wide plans.
-    const points = made.filter(a => a.t === latest).flatMap(locations);
+    // Visit each connected piece in turn. Ordinary brushes use the usual
+    // search around the cursor, a stamp knows exactly where its blocks were.
+    const points = made.filter(a => a.t === latest).flatMap<number | Action>(a => a.stamp?.starts ?? [a]);
     let s = null;
     for (let i = 0; i < Math.min(points.length, 16); i++) {
       const p = points[this.surveyStart++ % points.length];
-      s = survey(v, p.x, p.z);
+      s = typeof p === "number" ? surveyAt(v, p) : survey(v, p.x, p.z);
       if (s && s.n >= 45) break;
     }
     if (!s || s.n < 45) return;
@@ -617,7 +619,7 @@ export class Wishes {
     if (!old && s.kind === "wall") { const q = v.follies.filter(q => q.kind === "wall").find(by(14)); if (q) { const x = Math.min(q.x, s.x), z = Math.min(q.z, s.z); q.w = Math.max(q.x + q.w, s.x + s.w) - x; q.d = Math.max(q.z + q.d, s.z + s.d) - z; q.x = x; q.z = z; q.n = Math.max(q.n, s.n); q.h = Math.max(q.h, s.h); return; } }
     if (old && old.kind === "wall" && s.kind === "wall") { const x = Math.min(old.x, s.x), z = Math.min(old.z, s.z); old.w = Math.max(old.x + old.w, s.x + s.w) - x; old.d = Math.max(old.z + old.d, s.z + s.d) - z; old.x = x; old.z = z; old.n = Math.max(old.n, s.n); old.h = Math.max(old.h, s.h); return; }
     if (old) { if (s.n > old.n * 1.4 && s.kind !== old.kind) { v.tell(`${old.name} is getting bigger. It is ${WHAT[s.kind]} now`, "good"); if (!v.follies.some(q => q.kind === s.kind)) this.star(1, s.x, s.y + s.h, s.z); old.kind = s.kind; } Object.assign(old, { x: s.x, y: s.y, z: s.z, w: s.w, d: s.d, h: s.h, n: s.n }); return; }
-    if (v.follies.length > 11) return; const f = v.folk.filter(q => !v.follies.some(o => o.name.startsWith(q.name[0] + q.name.slice(1).toLowerCase()))); const who = (f.length ? pick(f) : pick(v.folk))?.name ?? "NOBODY", name = `${who[0] + who.slice(1).toLowerCase()}'s ${pick(CALLED[s.kind])}`, first = !v.follies.some(q => q.kind === s.kind);
+    if (v.follies.length >= FOLLY_LIMIT) return; const f = v.folk.filter(q => !v.follies.some(o => o.name.startsWith(q.name[0] + q.name.slice(1).toLowerCase()))); const who = (f.length ? pick(f) : pick(v.folk))?.name ?? "NOBODY", name = `${who[0] + who.slice(1).toLowerCase()}'s ${pick(CALLED[s.kind])}`, first = !v.follies.some(q => q.kind === s.kind);
     v.follies.push({ ...s, name, picnics: 0, t: v.tick }); this.eyeT++; this.bag.push({ k: "folly", s: name, n: first ? 1 : 0 }); if (first) this.star(1, s.x + s.w / 2, s.y + s.h + 3, s.z + s.d / 2); this.tale(`they have named something: ${name}`, "good"); v.note("folly", s.x + s.w / 2, s.y + s.h, s.z + s.d / 2, s.n, undefined, s.kind); for (const q of v.folk) q.joy = Math.min(100, q.joy + 10);
   }
   /* why it is not coming up: there is always a reason, and somebody ought to say so */

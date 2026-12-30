@@ -1,4 +1,5 @@
 import { brushFor, shape, validCells, type Block, type Blueprint } from "./blueprints.ts";
+import { MADE, surveyStarts } from "./extras.ts";
 import { M } from "../sim/mats.ts";
 import { at } from "../sim/world.ts";
 import type { Giant, Valley } from "./valley.ts";
@@ -14,8 +15,11 @@ function inGiant(g: Giant, x: number, y: number, z: number) {
   if (dy <= -1 || dy >= 18.5) return false;
   const dx = x + 0.5 - g.x, dz = z + 0.5 - g.z, s = Math.sin(g.yaw), c = Math.cos(g.yaw);
   const side = Math.abs(dx * c - dz * s), forward = dx * s + dz * c;
-  return (dy < 10.5 && side < 5.5 && forward > -8.5 && forward < 6.5) ||
-    (dy > 5.5 && side < 3.5 && forward > -0.5 && forward < (g.peck ? 14 : 10.5));
+  if (dy < 10.5 && side < 5.5 && forward > -8.5 && forward < 6.5) return true;
+  const wingsOut = g.fly > 0 || g.scared > 0 || g.oy - g.y > 0.3;
+  if (wingsOut && dy < 14.5 && side < 11.5 && Math.abs(forward) < 5.5) return true;
+  if (side >= 3.5 || forward <= (g.scared ? -2.5 : -0.5)) return false;
+  return g.peck > 0 ? dy > 1 && forward < 14 : dy > 5.5 && forward < 10.5;
 }
 
 function obstruction(v: Valley, unlocked: ReadonlySet<ToolId>, blocks: Block[]) {
@@ -54,25 +58,29 @@ export function stamp(v: Valley, wishes: Wishes, plan: Blueprint, aim: Aim | nul
   const { blocks, error } = preview(v, wishes, plan, aim);
   const undo: number[] = [];
   if (error) return { error, undo };
-  const groups = new Map<number, { spots: Block[]; count: number }>();
+  const building = new Set<number>();
+  const groups = new Map<number, { spots: Block[]; count: number; starts: number[] }>();
   for (const b of blocks) {
     const i = at(b.x, b.y, b.z);
     undo.push(i, v.w.m[i], b.m);
     v.w.put(i, b.m);
     let group = groups.get(b.m);
     if (!group) {
-      group = { spots: [], count: 0 };
+      group = { spots: [], count: 0, starts: [] };
       groups.set(b.m, group);
     }
     group.count++;
+    if (MADE.has(b.m)) building.add(i);
     // Sample actual ink more closely than the smallest discovery radius.
     if (!group.spots.some(p => Math.hypot(p.x - b.x, p.z - b.z) <= 8)) group.spots.push(b);
   }
-  for (const [m, { spots, count }] of groups) {
+  // Nearby buildings can be separate, and one building can use several
+  // materials. Keep one exact starting block per connected piece.
+  for (const i of surveyStarts(building)) groups.get(v.w.m[i])!.starts.push(i);
+  for (const [m, { spots, count, starts }] of groups) {
     const [{ x, y, z }, ...rest] = spots;
-    wishes.act(brushFor.get(m)!, x, z, rest.length ? rest.map(({ x, z }) => ({ x, z })) : undefined);
-    if (m === M.PLANK || m === M.BRICK || m === M.ICE || m === M.GLASS)
-      v.note("painted", x, y, z, count, undefined, String(m));
+    wishes.act(brushFor.get(m)!, x, z, { alsoAt: rest.map(({ x, z }) => ({ x, z })), starts });
+    if (MADE.has(m)) v.note("painted", x, y, z, count, undefined, String(m));
   }
   return { error, undo };
 }
