@@ -40,4 +40,13 @@ export const TOOLS: Tool[] = [
   T("drain", "Drain", "drain", "ODD", "click", "Swallows any liquid that touches it.", "click to place", { every: 12 }),
   T("cloner", "Cloner", "cloner", "ODD", "click", "Makes more of the first thing that touches it. Of anything.", "click to place, then pour something on it", { every: 12 }),
 ];
-export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t])) as Record<ToolId, Tool>;
+/* Camera is always on the bar. It has no slot in the bag or the saved unlocks. */
+export const TOOL = {
+  ...Object.fromEntries(TOOLS.map(t => [t.id, t])) as Record<ToolId, Tool>,
+  camera: {
+    id: "camera", name: "Camera", icon: "camera", how: "camera",
+    text: "Move the view without picking anything up.",
+    tip: "drag to pan · Shift + drag to turn and tilt · scroll to zoom",
+  } as const,
+};
+export type ActiveTool = keyof typeof TOOL;

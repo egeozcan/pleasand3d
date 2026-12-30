@@ -5,6 +5,7 @@ import { Hand } from "../src/ui/hand.ts";
 import { Valley } from "../src/game/valley.ts";
 import { Wishes } from "../src/game/wishes.ts";
 import { D, W } from "../src/sim/world.ts";
+import { M } from "../src/sim/mats.ts";
 import { mulberry } from "../src/sim/util.ts";
 import { FAR } from "../src/ui/view.ts";
 
@@ -34,8 +35,81 @@ function controls(reduced = true) {
     target.dispatchEvent(Object.assign(new Event(event), { pointerId: id, pointerType: "touch", button: 0, clientX: x, clientY: y }));
     if (type === "up" || type === "lost") captured.delete(id);
   };
-  return { h, v, page, canvas, finger, frame, captured };
+  const mouse = (type: string, x = 400, y = 300, shiftKey = false, button = 0) => {
+    const target = type === "down" ? canvas : page;
+    target.dispatchEvent(Object.assign(new Event("pointer" + type), { pointerId: 1, pointerType: "mouse", button, shiftKey, clientX: x, clientY: y }));
+    if (type === "up") captured.delete(1);
+  };
+  return { h, v, page, canvas, mouse, finger, frame, captured };
 }
+
+test("Camera pans over sand and water that Hand picks up at the same spot", () => {
+  const { h, v, mouse, frame } = controls();
+  for (const mat of [M.SAND, M.WATER]) {
+    h.tool = "camera";
+    const { o, d } = h.ray(400, 300), hit = h.cast(o, d)!;
+    v.w.set(hit.x, hit.y, hit.z, mat);
+    const { x, z } = h.f, { yaw, pitch, dist } = h;
+    mouse("down"); mouse("move", 490, 340); frame(); h.turnOf();
+    assert.ok(h.navigating);
+    assert.equal(h.scoop.length, 0);
+    mouse("up", 490, 340); frame();
+    assert.ok(Math.hypot(h.f.x - x, h.f.z - z) > 2);
+    assert.deepEqual([h.yaw, h.pitch, h.dist], [yaw, pitch, dist]);
+    assert.equal(v.w.get(hit.x, hit.y, hit.z), mat);
+    assert.equal(h.occupied || h.navigating, false);
+    assert.equal(h.wishes.acts.length, 0);
+    h.tool = "hand";
+    mouse("down", 490, 340);
+    assert.ok(h.scoop.includes(mat));
+    h.cancel();
+  }
+});
+
+test("Camera can turn, tilt and zoom over a villager without grabbing them", t => {
+  t.mock.method(Math, "random", mulberry(8191));
+  const { h, v, mouse, frame, canvas } = controls(), f = v.folk[0];
+  h.tool = "camera";
+  h.restoreView({ x: f.x, z: f.z, pitch: 1.35, dist: 42 }); frame();
+  const { x, z, mode, eyed } = f, { yaw, pitch, dist } = h;
+  mouse("down", 400, 300, true); mouse("move", 560, 210); frame(); h.turnOf();
+  mouse("up", 560, 210); frame();
+  assert.notEqual(h.yaw, yaw); assert.notEqual(h.pitch, pitch);
+  assert.deepEqual([h.f.x, h.f.z, h.dist], [x, z, dist]);
+  canvas.dispatchEvent(Object.assign(new Event("wheel"), { clientX: 400, clientY: 300, deltaMode: 0, deltaY: -120 }));
+  frame();
+  assert.ok(h.dist < dist && h.wishes.turned > 0 && h.wishes.zoomed > 0);
+  const { size } = h;
+  canvas.dispatchEvent(Object.assign(new Event("wheel"), { clientX: 400, clientY: 300, deltaMode: 0, deltaY: 40, shiftKey: true }));
+  assert.equal(h.size, size, "Camera must not change the brush when Shift is still down");
+  assert.deepEqual([f.mode, f.eyed, f.x, f.z], [mode, eyed, x, z]);
+  assert.equal(h.held, null); assert.equal(h.tapped, null);
+  assert.equal(h.wishes.acts.length, 0);
+
+  h.tool = "hand";
+  mouse("down");
+  assert.equal(h.held?.b, f);
+  h.cancel();
+});
+
+test("Hand leaves the view still on bare ground and still opens buildings on click", t => {
+  t.mock.method(Math, "random", mulberry(8191));
+  const { h, v, mouse, frame } = controls(), house = v.sites.find(s => s.kind === "house")!;
+  const opened: number[] = [];
+  h.onSite = site => opened.push(site.id);
+  h.tool = "hand";
+  const { x, z } = h.f;
+  mouse("down"); mouse("move", 500, 300); frame(); mouse("up", 500, 300);
+  assert.deepEqual([h.f.x, h.f.z], [x, z]);
+  h.restoreView({ x: house.x + house.w / 2, z: house.z + house.d / 2, pitch: 1.45, dist: 45 }); frame();
+  mouse("down"); mouse("move", 435, 310); frame(); mouse("up", 435, 310);
+  assert.deepEqual(opened, []);
+  mouse("down"); mouse("up");
+  assert.deepEqual(opened, [house.id]);
+  h.tool = "camera";
+  mouse("down"); mouse("up");
+  assert.deepEqual(opened, [house.id]);
+});
 
 test("a stationary drag and a small wheel input stay stable when a hill lifts the camera", () => {
   const { h, canvas, frame } = controls(false);
@@ -54,25 +128,25 @@ test("a stationary drag and a small wheel input stay stable when a hill lifts th
 });
 
 test("dragging away from a hill holds the picked point until release", () => {
-  const { h, canvas, page, frame } = controls(false);
+  const { h, mouse, frame } = controls(false);
   h.restoreView({ x: 200, z: 145, yaw: 4, pitch: 0.32, dist: 45 });
   for (let i = 0; i < 60; i++) frame();
   const { o, d } = h.ray(400, 300);
   const target = o.addScaledVector(d, h.cast(o, d)!.t);
-  const pointer = { pointerType: "mouse", pointerId: 1, clientX: 400, clientY: 300, button: 2, shiftKey: true };
-  canvas.dispatchEvent(Object.assign(new Event("pointerdown"), pointer));
+  let x = 400, y = 300;
+  mouse("down", x, y, true, 2);
   for (let i = 0; i < 15; i++) {
-    pointer.clientX += 5; pointer.clientY += 5;
-    page.dispatchEvent(Object.assign(new Event("pointermove"), pointer));
+    x += 5; y += 5;
+    mouse("move", x, y, true, 2);
     frame();
   }
   for (let i = 0; i < 40; i++) {
     frame();
     const p = target.clone().project(h.cam);
-    assert.ok(Math.hypot((p.x + 1) * 400 - pointer.clientX, (1 - p.y) * 300 - pointer.clientY) < 1);
+    assert.ok(Math.hypot((p.x + 1) * 400 - x, (1 - p.y) * 300 - y) < 1);
   }
   const eye = h.cam.position.clone();
-  page.dispatchEvent(Object.assign(new Event("pointerup"), pointer)); frame();
+  mouse("up", x, y, true, 2); frame();
   assert.ok(eye.distanceTo(h.cam.position) < 1);
 });
 
@@ -108,6 +182,41 @@ test("the hand cannot pick the side of a trunk behind the near plane", () => {
     assert.ok(eye.y >= v.w.ground(Math.floor(eye.x), Math.floor(eye.z)) + 2.49);
     assert.ok(Math.hypot((p.x + 1) * 400 - 700, (1 - p.y) * 300 - 250) < 1);
   }
+});
+
+test("Camera pans immediately with one finger and ends cleanly after a pinch or cancellation", () => {
+  const { h, v, finger, frame, captured } = controls(), f = v.folk[0];
+  h.tool = "camera";
+  h.restoreView({ x: f.x, z: f.z, pitch: 1.35, dist: 42 }); frame();
+  finger("down"); finger("move", 1, 330, 300); frame();
+  assert.ok(Math.hypot(h.f.x - f.x, h.f.z - f.z) > 1);
+  const { dist } = h;
+  finger("down", 2, 470);
+  finger("move", 1, 280); finger("move", 2, 520); frame();
+  assert.ok(h.dist < dist);
+  finger("up", 1); finger("move", 2, 580); finger("up", 2); frame();
+  assert.equal(h.navigating || h.occupied || h.inside, false);
+  finger("down"); finger("up");
+  assert.equal(h.inside, false);
+  finger("down"); finger("lost");
+  assert.equal(h.navigating || h.occupied, false);
+  assert.equal(captured.size, 0);
+  assert.equal(h.held, null); assert.equal(h.tapped, null);
+  assert.equal(h.wishes.acts.length, 0);
+});
+
+test("Camera uses a two-finger drag for turning and tilting on a touchscreen", () => {
+  const { h, finger, frame } = controls();
+  h.tool = "camera";
+  const { yaw, pitch, dist } = h;
+  finger("down", 1, 350); finger("down", 2, 450);
+  finger("move", 1, 420, 220); frame();
+  finger("move", 2, 520, 220); frame();
+  finger("up", 2); finger("up");
+  assert.ok(Math.abs(h.yaw - yaw) > 0.2 && pitch - h.pitch > 0.2);
+  assert.equal(h.dist, dist);
+  assert.ok(h.wishes.turned > 0);
+  assert.equal(h.wishes.zoomed, 0);
 });
 
 test("parallel two-finger panning cannot earn the turn or zoom tutorial", () => {

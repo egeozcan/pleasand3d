@@ -5,9 +5,9 @@ import { can, reply } from "../game/asks.ts";
 import * as THREE from "three";
 import type { Valley, Duck, Folk, Site } from "../game/valley.ts";
 import { DAY, TPS, YEAR } from "../game/valley.ts";
-import { DISCOVERIES, UNLOCKS, type ToolId, type Wish, type Wishes } from "../game/wishes.ts";
+import { DISCOVERIES, LOOK_TEXT, UNLOCKS, type ToolId, type Wish, type Wishes } from "../game/wishes.ts";
 import { IDEAS } from "../game/ideas.ts";
-import { TOOL, TOOLS } from "./tools.ts";
+import { TOOL, TOOLS, type ActiveTool } from "./tools.ts";
 import * as plans from "../game/plans.ts";
 import type { SiteKind } from "../game/plans.ts";
 import type { IdeaId } from "../game/ideas.ts";
@@ -44,7 +44,7 @@ const WORKS: { kind: SiteKind; name: string; icon: string; idea?: IdeaId; pop?: 
 ];
 /* a finger has no right button, and no space bar */
 const touchy = matchMedia("(pointer: coarse)").matches;
-const phrase = (s: string) => !touchy ? s : s.replace("Drag with the right mouse button to turn it, and scroll to get closer.", "Twist two fingers to turn it. Pinch to zoom.").replace("WASD moves. N opens the map. Home takes you back.", "Slide two fingers to move. Tap MAP to find home.").replace("Hold the mouse button down on them, and turn the WHEEL (or press SPACE) to go up.", "Hold a finger on them, and press HOLD TO LIFT with another.").replace(/swing the mouse/g, "swing your finger").replace(/hold, lift with SPACE,/g, "hold, use HOLD TO LIFT,").replace(/ · SPACE and C: [a-z ]+/g, " · ▲ ▼: higher or lower").replace(/WHEEL or SPACE lifts · P stops the clock/g, "flick to throw").replace(/T turns the house round\./g, "").replace(/Hold the button/g, "Hold").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
+const phrase = (s: string) => !touchy ? s : s.replace(LOOK_TEXT, "With CAMERA, drag one finger to pan. Drag two to turn and tilt. Pinch to zoom.").replace(TOOL.camera.tip, "one finger to pan · two to turn and tilt · pinch to zoom").replace("WASD moves. N opens the map. Home takes you back.", "Use HAND to pick things up. Tap MAP to find home.").replace("Hold the mouse button down on them, and turn the WHEEL (or press SPACE) to go up.", "Hold a finger on them, and press HOLD TO LIFT with another.").replace(/swing the mouse/g, "swing your finger").replace(/hold, lift with SPACE,/g, "hold, use HOLD TO LIFT,").replace(/ · SPACE and C: [a-z ]+/g, " · ▲ ▼: higher or lower").replace(/WHEEL or SPACE lifts · P stops the clock/g, "flick to throw").replace(/T turns the house round\./g, "").replace(/Hold the button/g, "Hold").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
 export interface Settings { sfx: number; music: number; quality: string; bubbles: boolean; }
 export interface UIHost { temporary: boolean; v: Valley; wishes: Wishes; hand: Hand; settings: Settings; speed: number; setSpeed(n: number): void; start(kind: "new" | "continue" | "sandbox" | "freshbox" | "retry", look?: number): void; hasSave: () => Promise<{ valley: boolean; sandbox: boolean; looks: number[] }>; quit(): void; applySettings(): void; }
 const el = (tag: string, cls = "", html = "", id = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; if (html) e.innerHTML = html; return e; };
@@ -53,7 +53,7 @@ const esc = (s: string) => s.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"
 
 export class UI {
   h: UIHost; root: HTMLElement; cam: THREE.PerspectiveCamera; playing = false; sheet: HTMLElement | null = null; focus: string | null = null;
-  private E: Record<string, HTMLElement> = {}; private says = new Map<number, HTMLElement>(); private marks = new Map<string, HTMLElement>(); private extra: HTMLElement[] = []; private cards = new Map<string, HTMLElement>(); private toastQ: (() => HTMLElement | null)[] = []; private toastN = 0; private toastAt = -9; private newsAt = 0; private t = 0; private stockWas = ""; private tagF: HTMLElement; private rest = [0, 0]; private restT = 0; private newInBook = 0; private hoverTool: ToolId | null = null; private p = new THREE.Vector3(); private newsN = 0; private lastNews: unknown = null; private tipT = 0;
+  private E: Record<string, HTMLElement> = {}; private says = new Map<number, HTMLElement>(); private marks = new Map<string, HTMLElement>(); private extra: HTMLElement[] = []; private cards = new Map<string, HTMLElement>(); private toastQ: (() => HTMLElement | null)[] = []; private toastN = 0; private toastAt = -9; private newsAt = 0; private t = 0; private stockWas = ""; private tagF: HTMLElement; private rest = [0, 0]; private restT = 0; private newInBook = 0; private hoverTool: ActiveTool | null = null; private p = new THREE.Vector3(); private newsN = 0; private lastNews: unknown = null; private tipT = 0;
   constructor(h: UIHost, root: HTMLElement, cam: THREE.PerspectiveCamera) {
     h.hand.blocked = () => !!this.sheet;
     this.h = h; this.root = root; this.cam = cam; const E = this.E;
@@ -86,7 +86,13 @@ export class UI {
       };
       E.speed.append(b);
     }
-    const [up, , dn] = [...E.size.children] as HTMLElement[]; up.onclick = () => { h.hand.setSize(h.hand.size + 1); play("click"); }; dn.onclick = () => { h.hand.setSize(h.hand.size - 1); play("click"); };
+    const [up, , dn] = [...E.size.children] as HTMLElement[];
+    const adjust = (step: number) => {
+      if (h.hand.cameraActive) h.hand.zoom(1.2 ** -step);
+      else h.hand.setSize(h.hand.size + step);
+      play("click");
+    };
+    up.onclick = () => adjust(1); dn.onclick = () => adjust(-1);
     E.ahead.onclick = () => this.look_();
     E.town.onclick = e => { if ((e.target as HTMLElement).closest("[data-c=people]")) { this.village(); return; } const b = (e.target as HTMLElement).closest<HTMLElement>("[data-w]"); if (b) this.first(b.dataset.w as Want); };
     h.hand.onPlaced = f => { if (!f) return; this.placed(); /* what has just been ordered is what is being talked about */ if (!h.hand.placing) { const s = h.v.sites.at(-1); if (s && !s.once) { this.site(s); this.passing = this.t + 8; } } };
@@ -102,12 +108,13 @@ export class UI {
         return;
       }
       if (!this.playing) return;
+      if (e.code === "KeyL") { this.pick("camera"); return; }
       if (e.code === "KeyN") { this.map(); return; }
       if (e.code === "Home") { e.preventDefault(); h.hand.home(); return; }
       if (e.code === "Escape") { if (h.hand.placing) this.stopPlacing(); else if (this.siteE) this.site(null); else if (this.workE) this.works(false); else if (this.bagE) this.bag(false); else if (h.hand.tool !== "hand") this.pick("hand"); else if (e.timeStamp - this.escAsk < 3500) { this.escAsk = -9999; this.options(); } else if (e.timeStamp - this.escAt > 900) { this.escAsk = e.timeStamp; this.said("<b>ESC</b> once more for the options.", 3.5); } this.escAt = e.timeStamp; return; }
       if (e.code === "KeyB") this.book(); else if (e.code === "KeyP") h.setSpeed(h.speed ? 0 : 1); else if (e.code === "BracketRight") h.hand.setSize(h.hand.size + 1); else if (e.code === "BracketLeft") h.hand.setSize(h.hand.size - 1);
       else if (e.code === "Tab") { e.preventDefault(); this.nextWish(); } else if (e.code === "KeyM") { const on = vol.sfx > 0 || vol.music > 0; h.settings.sfx = on ? 0 : 0.8; h.settings.music = on ? 0 : 0.6; h.applySettings(); }
-      else if (/^Digit\d$/.test(e.code)) { const k = (+e.code[5] + 9) % 10, w = this.h.wishes, o = this.hoverTool; if (this.bagE && o && w.unlocked.has(w.bar[k])) { const was = w.bar[k], q = w.bar.indexOf(o); if (q >= 0) w.bar[q] = was; w.bar[k] = o; w.spare = w.spare.filter(t => t !== o); this.hoverTool = null; this.bag(true); play("tool"); } else if (w.unlocked.has(w.bar[k])) this.pick(w.bar[k]); }
+      else if (/^Digit\d$/.test(e.code)) { const k = (+e.code[5] + 9) % 10, w = this.h.wishes, o = this.hoverTool; if (this.bagE && o && o !== "camera" && w.unlocked.has(w.bar[k])) { const was = w.bar[k], q = w.bar.indexOf(o); if (q >= 0) w.bar[q] = was; w.bar[k] = o; w.spare = w.spare.filter(t => t !== o); this.hoverTool = null; this.bag(true); play("tool"); } else if (w.unlocked.has(w.bar[k])) this.pick(w.bar[k]); }
       else if (e.code === "KeyZ") this.undo(); else if (e.code === "KeyG") this.bag(); else if (e.code === "KeyH") this.works(); else if (e.code === "KeyV") this.lid(); else if (e.code === "KeyX" && TOOL[h.hand.tool].how === "paint") this.reshape(); else if (e.code === "KeyT" && h.hand.placing) { h.hand.placing.turn++; play("click"); }
     });
     /* a button that has been clicked is done with: the next SPACE is for the valley */ addEventListener("click", e => { if (e.detail > 0 && e.target instanceof Element) { const b = e.target.closest("button"); if (b && !b.closest(".sheet")) b.blur(); } }, { capture: true });
@@ -115,7 +122,7 @@ export class UI {
     E.tools.onscroll = () => this.toolEdge();
     E.rest.onclick = () => {
       const t = E.tools, end = t.scrollWidth - t.clientWidth - t.scrollLeft <= 8;
-      const view = t.getBoundingClientRect().right - t.querySelector("[data-build]")!.getBoundingClientRect().right;
+      const view = t.getBoundingClientRect().right - this.lastPinnedTool().getBoundingClientRect().right;
       t.scrollTo({ left: end ? 0 : t.scrollLeft + Math.max(48, view - 48), behavior: h.hand.reduced ? "instant" : "smooth" });
     };
     h.hand.onTool = () => this.tools(); h.hand.onSite = q => this.site(q === this.siteS ? null : q); E.undo.onclick = () => this.undo();
@@ -244,9 +251,15 @@ export class UI {
     Q("[data-all]")!.onclick = () => this.village(true); Q("[data-f]")!.onclick = () => { this.h.hand.show(f.x, f.y + 2, f.z, 42, 0.6); this.h.hand.follow = f.id; play("click"); }; Q("[data-x]")!.onclick = () => { this.site(null); play("click"); };
     about(f.trade); draw(); this.siteDraw = draw;
   }
-  pick(id: ToolId) {
+  pick(id: ActiveTool) {
+    const { hand, wishes: w } = this.h;
+    if (hand.occupied) return;
     this.site(null);
-    const w = this.h.wishes; this.h.hand.placing = null; this.h.hand.tool = id; w.fresh.delete(id); play("click"); if (!w.bar.includes(id) && !w.spare.includes(id)) { w.spare.push(id); if (w.spare.length > 3) w.spare.shift(); }
+    hand.placing = null; hand.tool = id; play("click");
+    if (id !== "camera") {
+      w.fresh.delete(id);
+      if (id !== "hand" && !w.bar.includes(id) && !w.spare.includes(id)) { w.spare.push(id); if (w.spare.length > 3) w.spare.shift(); }
+    }
     this.hoverTool = null; this.works(false); this.bag(false); this.tip();
   }
   reset() { for (const m of [this.says, this.marks, this.cards]) { for (const e of m.values()) e.remove(); m.clear(); } this.E.news.innerHTML = ""; this.E.toasts.innerHTML = ""; this.toastQ = []; this.toastN = 0; this.pin = null; this.newsAt = this.h.v.news.length; this.lastNews = this.h.v.news.at(-1); this.ails.clear(); this.freshT.clear(); this.focus = null; this.newInBook = 0; this.E.banner.innerHTML = ""; this.works(false); this.bag(false); this.site(null); this.tip(); }
@@ -254,24 +267,26 @@ export class UI {
   tools() {
     const w = this.h.wishes, g: string[] = [], on = this.h.hand.tool, want = new Set(w.open.filter(q => !q.done && q.tool && (q.trouble || q.id === this.focus || w.open.length < 2)).map(q => q.tool));
     const newest = [...w.fresh].at(-1);
-    const cell = (id: ToolId, key: string) => {
+    const cell = (id: ActiveTool, key: string) => {
       const selected = id === on && !this.workE && !this.h.hand.placing;
-      const tool = TOOL[id], classes = [selected && "on", newest === id && "fresh", want.has(id) && id !== on && "want"].filter(Boolean);
-      return `<button class="tool ${classes.join(" ")}" data-t="${id}" aria-pressed="${selected}" aria-label="${tool.name}" title="${tool.name}">${key ? `<span class="key">${key}</span>` : ""}${img(tool.icon)}</button>`;
+      const tool = TOOL[id], classes = [selected && "on", newest === id && "fresh", id !== "camera" && want.has(id) && id !== on && "want"].filter(Boolean);
+      const label = id === "camera" || id === "hand" ? `<small>${tool.name.toUpperCase()}</small>` : "";
+      return `<button class="tool ${classes.join(" ")}" data-t="${id}" aria-pressed="${selected}" aria-label="${tool.name}" title="${tool.name}"${key ? ` aria-keyshortcuts="${key}"` : ""}>${key ? `<span class="key">${key}</span>` : ""}${img(tool.icon)}${label}</button>`;
     };
+    // Both stay within reach even if Hand's number was given to another tool.
+    const handSlot = w.bar.indexOf("hand");
+    g.push(cell("camera", "L"), cell("hand", handSlot < 0 ? "" : String((handSlot + 1) % 10)));
+    if (!w.sandbox || w.stars >= 0) g.push(`<button class="tool build ${this.workE || this.h.hand.placing ? "on" : ""} ${this.newWork ? "fresh" : ""} ${(this.h.v.asking && w.granted.includes("plot") || w.open.some(q => /^(plot|market|hall|mill|tower1|duck1|baths1|light1|rocket1)$/.test(q.id) && !q.done && q.have < 1)) && !this.workE && !this.h.hand.placing ? "want" : ""}" data-build aria-pressed="${!!this.workE || !!this.h.hand.placing}" aria-label="Build" title="Tell them what to build (H)"><span class="key">H</span>${img("build")}<small>BUILD</small></button>`);
     w.bar.forEach((id, k) => {
+      if (id === "hand") return;
       const key = String((k + 1) % 10);
       if (w.unlocked.has(id)) { g.push(cell(id, key)); return; }
       const stars = UNLOCKS.find(u => u[0] === id)![1];
       g.push(`<button class="tool lock" data-l="${id}" aria-label="${TOOL[id].name}, locked, ${stars} stars"><span class="key">${key}</span>${img("lock")}<small>★${stars}</small></button>`);
     });
-    // Digit shortcuts are reassignable. Keep Hand within reach even if
-    // someone has given its key to a tool from the bag.
-    if (!w.bar.includes("hand")) g.unshift(cell("hand", ""));
     const more = TOOLS.filter(t => w.unlocked.has(t.id) && !w.bar.includes(t.id));
     w.spare = w.spare.filter(id => id !== "hand" && !w.bar.includes(id));
     if (more.length) { g.push(`<div class="sep"></div>`); for (const id of w.spare) g.push(cell(id, "")); const nw = more.filter(t => w.fresh.has(t.id)).length, wb = more.some(t => want.has(t.id) && !w.spare.includes(t.id)); g.push(`<button class="tool bag ${this.bagE ? "on" : ""} ${wb ? "want" : ""}" data-bag aria-expanded="${!!this.bagE}" aria-label="All the other tools" title="All the other tools (G)"><span class="key">G</span>${img("bag")}<small>${more.length}</small>${nw ? `<em>${nw > 1 ? "NEW" : 1}</em>` : ""}</button>`); }
-    if (!w.sandbox || w.stars >= 0) g.splice(1, 0, `<button class="tool build ${this.workE || this.h.hand.placing ? "on" : ""} ${this.newWork ? "fresh" : ""} ${(this.h.v.asking && w.granted.includes("plot") || w.open.some(q => /^(plot|market|hall|mill|tower1|duck1|baths1|light1|rocket1)$/.test(q.id) && !q.done && q.have < 1)) && !this.workE && !this.h.hand.placing ? "want" : ""}" data-build aria-pressed="${!!this.workE || !!this.h.hand.placing}" aria-label="Build" title="Tell them what to build (H)"><span class="key">H</span>${img("build")}<small>BUILD</small></button>`);
     const T = this.E.tools, html = g.join("");
     if ((T as unknown as { _h?: string })._h !== html) {
       set(T, html); this.wire(T);
@@ -279,8 +294,17 @@ export class UI {
       if (bag) bag.onclick = () => { this.works(false); this.bag(); };
       T.querySelector<HTMLElement>("[data-build]")!.onclick = () => this.works();
     }
-    const how = TOOL[on].how;
-    this.E.size.classList.toggle("idle", !["paint", "dig", "skin", "pour"].includes(how));
+    const how = TOOL[on].how, camera = this.h.hand.cameraActive, size = this.E.size;
+    this.h.hand.el.classList.toggle("camera", camera && !this.workE);
+    if (camera !== size.classList.contains("zoom")) {
+      size.classList.toggle("zoom", camera);
+      const [up, , dn] = [...size.children] as HTMLElement[];
+      up.setAttribute("aria-label", camera ? "Zoom in" : "Bigger brush");
+      dn.setAttribute("aria-label", camera ? "Zoom out" : "Smaller brush");
+      up.title = camera ? "Zoom in (+)" : "Bigger ( ] or shift + wheel )";
+      dn.title = camera ? "Zoom out (−)" : "Smaller ( [ )";
+    }
+    size.classList.toggle("idle", !camera && !["paint", "dig", "skin", "pour"].includes(how));
     (this.E.undo as HTMLButtonElement).disabled = this.E.undo.classList.toggle("off", !this.h.hand.undos || !["paint", "dig", "skin"].includes(how));
     this.E.rest.classList.toggle("hide", T.scrollWidth <= T.clientWidth + this.E.rest.offsetWidth + 1);
     // Re-check the selection when a brush or undo button takes up space,
@@ -288,9 +312,9 @@ export class UI {
     const shown = [on, T.clientWidth, w.bar, w.spare, !!this.bagE, !!this.workE, !!this.h.hand.placing].join(":");
     if (this.shownTool !== shown && T.clientWidth) {
       this.shownTool = shown;
-      const selected = T.querySelector<HTMLElement>(".tool.on"), build = T.querySelector<HTMLElement>("[data-build]")!;
-      if (T.scrollWidth > T.clientWidth && selected && selected.dataset.t !== "hand" && selected !== build) {
-        const area = T.getBoundingClientRect(), item = selected.getBoundingClientRect(), left = build.getBoundingClientRect().right + 5;
+      const selected = T.querySelector<HTMLElement>(".tool.on");
+      if (T.scrollWidth > T.clientWidth && selected && getComputedStyle(selected).position !== "sticky") {
+        const area = T.getBoundingClientRect(), item = selected.getBoundingClientRect(), left = this.lastPinnedTool().getBoundingClientRect().right + 5;
         if (item.left < left || item.right > area.right - 8) T.scrollLeft += item.left - left - Math.max(0, area.right - left - item.width - 6) / 2;
       }
     }
@@ -299,6 +323,10 @@ export class UI {
     /* the buttons stay where they are: whatever is added is added on the right */
     { const B = this.root.querySelector<HTMLElement>("#bar")!, wide = this.root.clientWidth > 900, add = w.spare.length * ((T.querySelector<HTMLElement>(".tool")?.offsetWidth ?? 54) + 4), m = wide ? Math.max(0, Math.min(add, this.root.clientWidth - 24 - B.offsetWidth)) : 0; B.style.marginLeft = m + "px"; }
   }
+  private lastPinnedTool() {
+    const tools = this.E.tools, build = tools.querySelector("[data-build]")!;
+    return getComputedStyle(build).position === "sticky" ? build : tools.querySelector("[data-t=hand]")!;
+  }
   private toolEdge() {
     const t = this.E.tools, more = t.scrollWidth - t.clientWidth - t.scrollLeft > 8;
     t.classList.toggle("more", more);
@@ -306,7 +334,7 @@ export class UI {
     this.E.rest.setAttribute("aria-label", more ? "More tools" : "First tools");
   }
   private wire(T: HTMLElement) {
-    for (const b of T.querySelectorAll<HTMLElement>("[data-t]")) { const id = b.dataset.t as ToolId; b.onclick = () => this.pick(id); b.onpointerenter = e => { if (e.pointerType === "mouse") { this.hoverTool = id; this.tip(); } }; b.onfocus = () => { this.hoverTool = id; this.tip(); }; b.onblur = b.onpointerleave = () => { this.hoverTool = null; this.tipT = 0; }; }
+    for (const b of T.querySelectorAll<HTMLElement>("[data-t]")) { const id = b.dataset.t as ActiveTool; b.onclick = () => this.pick(id); b.onpointerenter = e => { if (e.pointerType === "mouse") { this.hoverTool = id; this.tip(); } }; b.onfocus = () => { this.hoverTool = id; this.tip(); }; b.onblur = b.onpointerleave = () => { this.hoverTool = null; this.tipT = 0; }; }
     for (const b of T.querySelectorAll<HTMLElement>("[data-l]")) { const id = b.dataset.l as ToolId; const f = () => this.said(`<b>${TOOL[id].name}</b>: ${TOOL[id].text} <span>★ ${UNLOCKS.find(u => u[0] === id)![1]} stars. Wishes and discoveries earn them.</span>`, 5); b.onclick = () => { f(); play("no"); }; b.onpointerenter = f; b.onpointerleave = () => { this.tipT = 0; }; }
   }
   /* ---- orders ---- */
@@ -587,8 +615,8 @@ export class UI {
   /* the few things nobody can do without, and the rest folded away */
   private keysHtml() {
     const row = (l: [string, string][]) => `<div class="keys">${l.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`, lead = `<p class="lead">Grant wishes and see off troubles. Stars unlock tools and bring people. Every trouble seen off well brings a golden feather, and four of those make a very large duck. Leave three troubles to run their course, and everybody packs up.</p>`;
-    if (touchy) return lead + row([["one finger", "uses the tool. With the hand: pick up, throw, or drag the ground to move"], ["two fingers", "slide to move, twist to turn and pinch to zoom"], ["MAP", "tap any spot to visit it, return to the village or tilt the view"], ["build", "tell them what to build, and where"]]) + `<details><summary>The rest</summary>${row([["hold to lift", "the button by your thumb, while you carry somebody"], ["▲ ▼", "with wood or stone: work higher up, or lower down. Under them: by hand, a floor, or four walls"], ["the bag", "all the other tools"], ["food, wood, stone", "tap one at the top, and most people go for that"], ["people", "tap the number at the top: who does what"], ["coming", "what is on its way, and what would help"], ["a building", "tap it with the hand: mend it first, or take it down"], ["a person", "tap them with the hand to give them a trade"], ["balloons", "tap one to cut the parcel down"], ["undo", "puts back what you just dug or built"]])}</details>`;
-    return lead + row([["left button", "use the tool. With the hand: grab, throw, or drag the ground to move"], ["right drag", "turn and tilt. Hold Shift to slide the ground"], ["wheel, + and −", "zoom in or out. The wheel aims at the pointer"], ["N, Home", "open the map, or return to the village. The compass faces north"], ["SPACE, C", "higher, lower: what you carry, or the level you build at"], ["H", "tell them what to build, and where"], ["TAB", "go to the next wish or trouble"], ["V", "take the roofs off, and see who is at home"]]) + `<details><summary>The rest</summary>${row([["1 to 0, G", "the tools on the bar, and the bag with all the others"], ["food, wood, stone", "click one at the top left, and most people go for that"], ["people", "click the number at the top left: who does what"], ["coming", "at the right: what is on its way, and what would help"], ["click a building", "with the hand: mend it first, take it down"], ["click a person", "with the hand: give them a trade"], ["hard to catch?", "keep the hand over them: they stop and look up. Or pause with P, and pick them up in peace"], ["X", "with wood or stone: by hand, a floor, or four walls"], ["Z", "undo what you just dug or built"], ["WASD or arrows", "move. Hold Shift for faster travel"], ["Q E, R F", "turn, tilt"], ["[ ] or shift + wheel", "smaller or bigger brush"], ["double-click somebody", "follow them about"], ["balloons", "cut the parcel down with the HAND, before it drifts away"], ["P, B, M", "pause, the book, sound on and off"]])}</details>`;
+    if (touchy) return lead + row([["Camera", "drag one finger to pan, two to turn and tilt. Pinch to zoom"], ["Hand", "pick up and throw, or tap a person or building"], ["other tools", "use one finger. Slide two to pan, twist to turn and pinch to zoom"], ["MAP", "tap any spot to visit it, return to the village or tilt the view"], ["build", "tell them what to build, and where"]]) + `<details><summary>The rest</summary>${row([["hold to lift", "the button by your thumb, while you carry somebody"], ["▲ ▼", "with wood or stone: work higher up, or lower down. Under them: by hand, a floor, or four walls"], ["the bag", "all the other tools"], ["food, wood, stone", "tap one at the top, and most people go for that"], ["people", "tap the number at the top: who does what"], ["coming", "what is on its way, and what would help"], ["a building", "tap it with the hand: mend it first, or take it down"], ["a person", "tap them with the hand to give them a trade"], ["balloons", "tap one to cut the parcel down"], ["undo", "puts back what you just dug or built"]])}</details>`;
+    return lead + row([["Camera (L)", "drag anywhere to pan. Shift + drag to turn and tilt. Scroll with two fingers to zoom"], ["Hand (Esc)", "pick up and throw, or click a person or building"], ["left button", "use the selected tool"], ["right drag", "turn and tilt with any tool. Hold Shift to pan"], ["wheel, + and −", "zoom in or out. The wheel aims at the pointer"], ["N, Home", "open the map, or return to the village. The compass faces north"], ["SPACE, C", "higher, lower: what you carry, or the level you build at"], ["H", "tell them what to build, and where"], ["TAB", "go to the next wish or trouble"], ["V", "take the roofs off, and see who is at home"]]) + `<details><summary>The rest</summary>${row([["1 to 0, G", "the tools on the bar, and the bag with all the others"], ["food, wood, stone", "click one at the top left, and most people go for that"], ["people", "click the number at the top left: who does what"], ["coming", "at the right: what is on its way, and what would help"], ["click a building", "with the hand: mend it first, take it down"], ["click a person", "with the hand: give them a trade"], ["hard to catch?", "keep the hand over them: they stop and look up. Or pause with P, and pick them up in peace"], ["X", "with wood or stone: by hand, a floor, or four walls"], ["Z", "undo what you just dug or built"], ["WASD or arrows", "move. Hold Shift for faster travel"], ["Q E, R F", "turn, tilt"], ["[ ] or shift + wheel", "smaller or bigger brush"], ["double-click somebody", "follow them about"], ["balloons", "cut the parcel down with the HAND, before it drifts away"], ["P, B, M", "pause, the book, sound on and off"]])}</details>`;
   }
   options() {
     const e = el("div", "sheet"), c = el("div", "card box"), s = this.h.settings; c.style.width = "min(620px, 100% - 24px)"; e.append(c);

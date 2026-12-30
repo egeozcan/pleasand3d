@@ -5,7 +5,7 @@ import { M } from "../src/sim/mats.ts";
 import { LOOKS } from "../src/sim/looks.ts";
 import { LANDMARKS, mapPoint, terrain } from "../src/ui/map.ts";
 import { iconNames, pixels } from "../src/ui/icons.ts";
-import { TOOLS } from "../src/ui/tools.ts";
+import { TOOL } from "../src/ui/tools.ts";
 
 test("the field map covers every tile, including the last row and column", () => {
   assert.deepEqual(mapPoint(0, 0), [0, 0]);
@@ -50,7 +50,7 @@ test("the map shows edits, tree crowns and water depth in the valley's own colou
 test("all tools, speeds and map controls have distinct sprites with a transparent border around the corners", () => {
   const names = iconNames();
   assert.equal(LANDMARKS.length, LOOKS.length);
-  const expected = [...TOOLS.map(t => t.icon), ...LANDMARKS.map(([id]) => id), "peak", "island", "map", "home",
+  const expected = [...Object.values(TOOL).map(t => t.icon), ...LANDMARKS.map(([id]) => id), "peak", "island", "map", "home",
     "needle", "tilt", "bag", "lock", "build", "undo", "pause", "play", "fast", "faster", "world", "book", "gear", "roofs"];
   assert.equal(new Set(expected).size, expected.length);
   for (const id of expected) assert.ok(names.includes(id), id);

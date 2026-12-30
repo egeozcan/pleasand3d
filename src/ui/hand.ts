@@ -7,13 +7,13 @@ import type { Fit } from "../game/valley.ts";
 import type { Cloud, Duck, Folk, Goat, Meteor, Site, Valley } from "../game/valley.ts";
 import type { Body } from "../game/body.ts";
 import { burst, type Ball } from "../game/extras.ts";
-import type { ToolId, Wishes } from "../game/wishes.ts";
+import type { Wishes } from "../game/wishes.ts";
 import type { Boxes } from "../render/boxes.ts";
 import { rgb } from "../render/boxes.ts";
 import type { Actors } from "../render/actors.ts";
 import { clamp, irnd, lerp, rnd, TAU } from "../sim/util.ts";
 import { boundX, boundZ, CLOSE, deltaAngle, FAR, groundOffset, HIGH, lowPitch, viewOf } from "./view.ts";
-import { TOOL } from "./tools.ts";
+import { TOOL, type ActiveTool } from "./tools.ts";
 import { play } from "./audio.ts";
 
 export interface Hit { x: number; y: number; z: number; px: number; py: number; pz: number; nx: number; ny: number; nz: number; t: number; m: number; }
@@ -22,11 +22,12 @@ type Pin = { x: number; y: number; height: number; lift: number; back: number; f
 type Span = { d: number; a: number; x: number; y: number; dx: number; dy: number };
 type Pinch = { startSpan: number; panFrom: Span; last: Span; yaw: number; dist: number; pitch: number };
 const aimRise = (lift: number, back: number) => lift * 0.4 + back * 0.35;
+const TURN_PER_PIXEL = 0.0052;
 const V = () => new THREE.Vector3();
 
 export class Hand {
   v!: Valley; wishes!: Wishes; cam: THREE.PerspectiveCamera; el: HTMLElement; actors: Actors;
-  tool: ToolId = "hand"; size = 2;
+  tool: ActiveTool = "hand"; size = 2;
   /* the eye: where it looks, from where, and where both are going */
   f = new THREE.Vector3(W / 2, 24, D / 2); yaw = 0.5; pitch = 0.62; dist = 96; tf = new THREE.Vector3(W / 2, 24, D / 2); tyaw = 0.5; tpitch = 0.62; tdist = 96; follow = 0;
   mx = -1; my = -1; inside = false; hit: Hit | null = null; prey: Prey | null = null; held: Prey | null = null; scoop: number[] = []; scoopAt = V();
@@ -52,6 +53,7 @@ export class Hand {
   blocked = () => false;
   private get enabled() { return this.on && !this.blocked() && !this.orbit; }
   private get carrying() { return !!(this.held || this.cloud || this.scoop.length); }
+  get cameraActive() { return this.tool === "camera" && !this.placing; }
   get navigating() { return this.panning || this.turning || !!this.pinch; }
   get occupied() { return this.down || this.carrying || this.ptr.size > 0 || !!this.orbit; }
   get reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
@@ -70,7 +72,7 @@ export class Hand {
       const k = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1, d = clamp(e.deltaY * k, -160, 160);
       if (this.held || this.scoop.length) this.lift = clamp(this.lift - d * 0.05, 3, 70);
       else if (this.down && this.tool === "hand") return;
-      else if (e.shiftKey || e.altKey) this.setSize(this.size - Math.sign(d || e.deltaX));
+      else if (!this.cameraActive && (e.shiftKey || e.altKey)) this.setSize(this.size - Math.sign(d || e.deltaX));
       else if (d) {
         this.mx = e.clientX; this.my = e.clientY; this.inside = true;
         this.manual(false);
@@ -260,7 +262,7 @@ export class Hand {
     this.near_.t = -1e9; this.fling = [];
   }
   private pd(e: PointerEvent) {
-    if (!this.enabled || e.button > 2) return;
+    if (!this.enabled || e.button < 0 || e.button > 2) return;
     const touch = e.pointerType === "touch";
     if (this.ptr.size && (!touch || !this.touch || this.ptr.size > 1 || this.carrying)) return;
     this.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -268,7 +270,7 @@ export class Hand {
     if (this.ptr.size === 2) {
       this.clearWait();
       if (this.down) this.release(true);
-      this.turning = this.inside = false;
+      this.turning = this.panning = this.inside = false;
       const span = this.span();
       this.pinch = { startSpan: span.d, panFrom: span, last: span, yaw: this.tyaw, dist: this.tdist, pitch: this.tpitch };
       this.pin(span.x, span.y);
@@ -276,17 +278,21 @@ export class Hand {
     }
     this.touch = touch; this.downT = this.upT = e.timeStamp;
     this.mx = this.ox = e.clientX; this.my = this.oy = e.clientY; this.inside = true;
-    if (touch) {
+    /* Choose once at pointer-down. Primary drag in Camera pans by default,
+       while the right and middle buttons turn with any tool. */
+    const primary = e.button === 0;
+    if (this.cameraActive || !primary) {
+      const turn = primary ? e.shiftKey : !e.shiftKey;
+      if (turn) this.turning = true;
+      else { this.panning = true; this.pin(this.mx, this.my); }
+    } else if (touch) {
       /* A quick tap commits once on up. A hold starts here only if the
          second finger didn't turn this into navigation. */
       this.touchWait = setTimeout(() => {
         this.touchWait = 0;
         if (this.enabled && this.ptr.has(e.pointerId) && !this.pinch) this.press();
       }, 110);
-    } else if (e.button === 2 || e.button === 1) {
-      if (e.shiftKey) { this.panning = true; this.pin(this.mx, this.my); }
-      else this.turning = true;
-    } else if (e.button === 0) this.press();
+    } else this.press();
   }
   private span(): Span {
     const [a, b] = [...this.ptr.values()];
@@ -299,7 +305,10 @@ export class Hand {
     const p = this.pinch;
     if (!p || this.ptr.size !== 2) return;
     const { panFrom, last: a } = p, b = this.span();
-    if (this.follow && !this.flight) {
+    if (this.cameraActive) {
+      /* One finger already pans. Two fingers take the place of Shift-drag. */
+      if (b.x !== a.x || b.y !== a.y) this.turn((b.x - a.x) * TURN_PER_PIXEL, 0, true);
+    } else if (this.follow && !this.flight) {
       /* With just one finger updated, the centre moves exactly half as far
          as the span vector changes. Opposing moves complete a pinch or
          twist, so the next slide can begin right there without lifting. */
@@ -311,9 +320,10 @@ export class Hand {
         this.dragPoint(b.x, b.y, dx, dy);
       }
     } else this.dragPoint(b.x, b.y, b.x - a.x, b.y - a.y);
-    if (b.d !== a.d) {
-      this.zoom((p.dist * p.startSpan / b.d) / this.tdist, true);
-      this.tpitch = Math.max(p.pitch, lowPitch(this.tdist));
+    if (b.d !== a.d) this.zoom((p.dist * p.startSpan / b.d) / this.tdist, true);
+    if (b.d !== a.d || (this.cameraActive && b.y !== a.y)) {
+      const tilt = this.cameraActive ? (b.y - panFrom.y) * TURN_PER_PIXEL : 0;
+      this.tpitch = clamp(p.pitch + tilt, lowPitch(this.tdist), HIGH);
     }
     if (b.a !== a.a) this.turn(-deltaAngle(b.a - a.a), 0, true);
     p.last = b;
@@ -329,7 +339,7 @@ export class Hand {
     const dx = e.clientX - this.ox, dy = e.clientY - this.oy;
     this.shake(e.clientX);
     this.mx = this.ox = e.clientX; this.my = this.oy = e.clientY;
-    if (this.turning) this.turn(dx * 0.0052, dy * 0.0052);
+    if (this.turning) this.turn(dx * TURN_PER_PIXEL, dy * TURN_PER_PIXEL);
     else if (this.panning) this.dragPoint(this.mx, this.my, dx, dy);
     if (this.held || this.scoop.length) { this.fling.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); if (this.fling.length > 40) this.fling.shift(); }
   }
@@ -351,7 +361,11 @@ export class Hand {
     this.mx = e.clientX; this.my = e.clientY;
     if (this.touchWait) { this.clearWait(); this.press(); }
     else if (this.touch && this.placing) this.aim();
-    if (this.turning || !this.down) { this.turning = this.panning = false; return; }
+    if (!this.down) {
+      this.turning = this.panning = false;
+      if (this.touch) this.inside = false;
+      return;
+    }
     this.release();
   }
 
@@ -440,7 +454,7 @@ export class Hand {
   /* ---- pressing, holding, letting go ---- */
   private press() {
     if (!this.enabled) return; this.aim();
-    this.down = true; this.downAt = performance.now(); this.last = null; this.strokeFrom = null; this.rest = null; this.strayed = false; this.cool = 0; this.pressT = 0; this.fling = []; this.px = this.mx; this.py = this.my; this.pressSite = this.tool === "hand" && !this.placing ? this.over_ : null; this.stroke_ = [];
+    this.down = true; this.downAt = performance.now(); this.last = null; this.strokeFrom = null; this.rest = null; this.strayed = false; this.cool = 0; this.pressT = 0; this.fling = []; this.px = this.mx; this.py = this.my; this.pressSite = null; this.stroke_ = [];
     if (this.placing) { this.strokeFrom = null; if (!this.touch) this.put(); return; }
     const T = TOOL[this.tool]; if (this.touch) this.reach = 1;
     if (this.tool === "hand") {
@@ -450,8 +464,9 @@ export class Hand {
       if (this.prey) { this.grab(this.prey); return; }
       if (!this.overCloud && this.hit && this.loose(this.hit.m)) { this.scoopUp(); if (this.scoop.length) return; }
       if (this.overCloud) { this.cloud = this.overCloud; this.cloud.held = true; this.vel.set(0, 0, 0); this.used.add("cloud"); play("whoosh"); return; }
-      if (this.close()) { this.fishing = true; return; }
-      this.panning = true; this.pin(this.mx, this.my); return;
+      this.pressSite = this.over_;
+      this.fishing = this.close();
+      return;
     }
     if (T.how === "paint" && this.hit) { const h = this.hit; this.strokeY = LIQUID[h.m] ? h.y : h.ny < 0 ? h.py - this.thick() + 1 : h.py; this.strokeFrom = [h.px, this.strokeY, h.pz]; this.bent = false; }
     this.snowy = this.tool === "dig" && this.hit?.m === M.SNOW;
@@ -558,11 +573,12 @@ export class Hand {
       this.scoop = []; if (!quiet) play("whoosh");
     }
     /* pressed and let go again without going anywhere, however slowly: that is a click */
-    if (this.pressSite && this.down && !quiet && (this.panning || this.fishing) && Math.hypot(this.mx - this.px, this.my - this.py) < 7 && this.upT - this.downT < 1200) this.onSite(this.pressSite);
+    if (this.pressSite && this.down && !quiet && Math.hypot(this.mx - this.px, this.my - this.py) < 7 && this.upT - this.downT < 1200) this.onSite(this.pressSite);
     if (this.down && !quiet && this.tool === "hand" && this.upT - this.downT < 300 && performance.now() - this.swatT > 900) {
       const t = performance.now(); if (this.prey?.kind === "folk") { if (t - this.lastTap < 450) this.follow = this.prey.b.id; else this.tapped = this.prey.b as Folk; } this.lastTap = t;
     }
-    if (this.down && !quiet && TOOL[this.tool].how === "paint") { if (this.rect || this.seg) this.raiseUp(TOOL[this.tool].mat!); else if (this.shape === "wall" && !this.stroke_.length && this.strokeFrom && this.hit) { const [x, y, z] = this.strokeFrom, s = this.size; this.size = 0; this.lay(x, y, z, this.hit, TOOL[this.tool].mat!); this.size = s; } } this.rect = this.seg = null;
+    const tool = TOOL[this.tool];
+    if (this.down && !quiet && tool.how === "paint") { if (this.rect || this.seg) this.raiseUp(tool.mat!); else if (this.shape === "wall" && !this.stroke_.length && this.strokeFrom && this.hit) { const [x, y, z] = this.strokeFrom, s = this.size; this.size = 0; this.lay(x, y, z, this.hit, tool.mat!); this.size = s; } } this.rect = this.seg = null;
     if (this.stroke_.length) { this.undone.push(this.stroke_); if (this.undone.length > 24) this.undone.shift(); this.stroke_ = []; }
     this.down = false; this.panning = this.fishing = false; this.last = null; this.strokeFrom = null; if (this.touch) { this.inside = false; this.reach = 0; }
   }
@@ -578,7 +594,7 @@ export class Hand {
   aim() {
     this.newPic = true;
     this.over_ = null;
-    if (!this.inside) { this.hit = this.prey = this.overCloud = null; return; }
+    if (!this.inside || this.cameraActive) { this.hit = this.prey = this.overCloud = null; return; }
     const { o, d } = this.ray(); this.hit = this.cast(o, d, true); if (this.tool === "match" && !this.placing) this.hit = this.logs(o, d) ?? this.hit;
     /* the spoon goes through deep water, but mops up a puddle */
     if (this.tool === "dig" && this.hit && this.hit.m === M.WATER && this.v.w.get(this.hit.x, this.hit.y - 2, this.hit.z) === M.WATER) this.hit = this.cast(o, d, false);
@@ -602,7 +618,7 @@ export class Hand {
     if (this.wishes.spent) { this.wishes.spent = false; this.forget(); }
     /* a swipe across the sky will do as well as a click */
     if (this.fishing && this.down && !this.held && this.prey) { this.fishing = false; this.pressSite = null; this.grab(this.prey); }
-    if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s && !(this.frozen && this.spent)) { this.panning = false; if (!this.late()) this.swat(s); } }
+    if (this.down && this.tool === "hand" && !this.held && !this.scoop.length && !this.cloud) { const s = this.starUnder(); if (s && !(this.frozen && this.spent)) { this.pressSite = null; if (!this.late()) this.swat(s); } }
     if (this.cloud) {
       const { o, d } = this.ray(), c = this.cloud, t = (c.y - o.y) / d.y; if (!this.v.clouds.includes(c)) { this.cloud = null; return; }
       if (t > 0 && t < this.cam.far) { const X = clamp(o.x + d.x * t, 4, W - 4), Z = clamp(o.z + d.z * t, 4, D - 4), sp = c.full ? 0.32 : c.kind === "storm" ? 2 : 2.6, l = Math.hypot(X - c.x, Z - c.z) || 1, k = Math.min(1, sp / l) * 0.8, mx = (X - c.x) * k, mz = (Z - c.z) * k; c.x += mx; c.z += mz; c.dx = c.dz = 0; /* the little ones hold hands */ if (c.wee) for (const q of this.v.clouds) if (q !== c && q.wee && q.kind === "storm" && Math.hypot(q.x - c.x, q.z - c.z) < 17) { q.x += mx; q.z += mz; q.dx = q.dz = 0; q.pushed = this.v.tick; } this.vel.lerp(V().set(mx, 0, mz), 0.3); }
@@ -913,7 +929,9 @@ export class Hand {
     void al;
     if (this.prey && this.tool === "hand") { const p = this.prey.b, h = this.prey.kind === "folk" ? 0 : 0; this.ring(b, p.x, p.y + 0.25 + h, p.z, this.prey.kind === "goat" ? 2.3 : 1.6, t, [1, 0.95, 0.6]); return; }
     if (this.over_ && !this.down) { const s = this.over_; for (const [a, c] of [[s.x - 0.6, s.z - 0.6], [s.x + s.w + 0.6, s.z - 0.6], [s.x - 0.6, s.z + s.d + 0.6], [s.x + s.w + 0.6, s.z + s.d + 0.6]]) { const g = Math.max(s.y, w.ground(clamp(a | 0, 0, W - 1), clamp(c | 0, 0, D - 1), clamp(s.y + 4, 1, H - 1))) + 1; b.box(a, g + 0.7, c, 0.36, 1.5, 0.36, 1, 0.86, 0.3, 1.8); } }
-    const h = this.hit; if (!h || (this.touch && !this.down)) return; const T = TOOL[this.tool]; if (T.how === "hand") { if (this.loose(h.m)) this.ring(b, h.px + 0.5, h.py + 0.1, h.pz + 0.5, 1.4 + this.size * 0.3, t, [1, 1, 1], h); return; }
+    const h = this.hit; if (!h || this.tool === "camera" || (this.touch && !this.down)) return;
+    const T = TOOL[this.tool];
+    if (T.how === "hand") { if (this.loose(h.m)) this.ring(b, h.px + 0.5, h.py + 0.1, h.pz + 0.5, 1.4 + this.size * 0.3, t, [1, 1, 1], h); return; }
     if (T.how === "paint") {
       const r = this.shape === "free" ? Math.floor(this.size * 0.7 + 0.2) : this.shape === "wall" && this.down ? Math.floor(Math.min(2, this.size) * 0.7 + 0.2) : 0, Y = this.down && this.strokeFrom ? this.strokeY + (this.rest && !this.strayed && performance.now() - this.rest.t > 120 ? 1 : 0) : LIQUID[h.m] ? h.y : h.py, c = rgb(DEF[T.mat!].cols[0]); let X = h.px, Z = h.pz; if (this.down && this.last) { X = this.last[0]; Z = this.last[2]; }
       if (this.seg && this.down) { for (const [X, Z, y0, y1] of this.seg.l) for (let y = y0; y <= y1; y++) if (y === y1 || y === y0 || (X + Z + y) % 2) b.box(X + 0.5, y + 0.5, Z + 0.5, 0.88, 0.88, 0.88, c[0] * 1.5 + 0.1, c[1] * 1.5 + 0.16, c[2] * 1.5 + 0.1, 0.86); return; }

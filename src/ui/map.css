@@ -24,12 +24,12 @@
   border: 2px solid var(--hi); border-radius: 50%; background: #161124;
 }
 #northb .px { transform: rotate(var(--yaw, 0rad)); }
-@media (min-width: 1260px) and (max-width: 1369px) {
+@media (min-width: 1280px) and (max-width: 1479px) {
   #nav { padding: 3px; gap: 2px; }
   #nav #mapb { gap: 4px; padding: 0 4px; }
   #nav kbd { display: none; }
 }
-@media (max-width: 1259px), (max-height: 520px) {
+@media (max-width: 1279px), (max-height: 520px) {
   #nav { position: static; padding: 0; }
   #nav #homeb, #nav #northb { display: none; }
   #nav #mapb { min-width: 44px; min-height: 44px; }

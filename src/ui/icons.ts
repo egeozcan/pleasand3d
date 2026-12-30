@@ -14,6 +14,7 @@ const ink: Record<string, string> = {
 
 const art: Record<string, string> = {
   /* The hand and its tools */
+  camera: ".....WWWg/.rrr.WGGg/wwwwwwwwwwwwwg/wWWWWkkkkWWiig/wWWGkggggkWYYg/gGGkgkcckgkGGG/GVVkgcwCCgkVVG/GVVkgcCnnGkVVG/GVVkGknnkGkVVG/GVVVkGGGGkVVVG/ggggGkkkkGgggG/.GGGGGGGGGGGG",
   hand: "......ii/...iikiskis/...iskissksS/...iskissksS.S/...iskissksSkS/ii.isssssssskS/iskisssssssssS/.issssSSssssSS/.isssSssssssSS/..sssSsssssSS/..SsssssssSS/...SSSSSSSS/....iggggG/....WgggGG",
   dig: ".........YY/........YkkY/........YkkY/........fYY/.......fe/......fe/...g.fe/..wWGe/.wWWggG/wWWgggGG/wWgggGG/wgggGG/WggGG/ggG",
   sand: "......iw/.....iyy/.....iyYf..i/....iyyyYf/...iwyyYfYf/..iyyfiyYee/..ifiyyYYYef/.iyyfYyfYYeef/iyyYYYyYfeeee/fffefeeeeeebb",

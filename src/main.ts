@@ -86,7 +86,7 @@ const host = {
 };
 const versed = () => { try { return !!localStorage.getItem("pleasand3d.kept"); } catch { return false; } };
 const view = () => ({ x: hand.tf.x, z: hand.tf.z, yaw: hand.tyaw, pitch: hand.tpitch, dist: hand.tdist });
-function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "hand"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = -99; troubled = wishes.open.some(o => o.trouble && !o.done); lead = 0; ui.show(true); }
+function begin() { playing = true; host.setSpeed(1); hand.on = true; hand.placing = null; hand.tool = "camera"; hand.size = 2; hand.follow = 0; hand.inside = false; savedAt = -99; troubled = wishes.open.some(o => o.trouble && !o.done); lead = 0; ui.show(true); }
 
 { const nv = new Valley(+(q.get("seed") ?? (Math.random() * 1e6) | 0), false, +(q.get("look") ?? 0) % 4); const h = nv.hearth(); nv.w.set(h.x + 3, h.y + 2, h.z + 3, M.FIRE, 40); use(nv, new Wishes(nv, true)); hand.jump(nv.land.village[0], 26, nv.land.village[1], 120); hand.f.copy(hand.tf); hand.dist = hand.tdist = 118; hand.pitch = hand.tpitch = 0.36; hand.yaw = hand.tyaw = 0.7; }
 actors.also = (b, t) => { if (playing) hand.glove(b, t); };
