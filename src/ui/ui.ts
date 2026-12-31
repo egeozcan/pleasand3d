@@ -137,6 +137,11 @@ export class UI {
   }
   private editor: ReturnType<typeof blueprintEditor> | null = null;
   private blueprintOpener: HTMLElement | null = null;
+  mayChangeSave(event: Event) {
+    // The drawing desk reports edits through host.changed(). Browsing layers
+    // or turning the preview alone shouldn't copy the valley into storage.
+    return !this.sheet || (event.type === "click" && this.sheet !== this.editor?.sheet);
+  }
   private blueprints() {
     const h = this.h, hand = h.hand;
     if (this.sheet || !this.playing || hand.occupied || h.wishes.lost || this.E.game.classList.contains("hush")) return;

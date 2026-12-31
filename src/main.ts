@@ -36,7 +36,7 @@ function schedule() {
   if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
 }
 function interact(event?: Event) {
-  if (playing && event && event.type !== "blur" && (!ui.sheet || event.type === "click")) savePending = true;
+  if (playing && event && event.type !== "blur" && ui.mayChangeSave(event)) savePending = true;
   clearTimeout(idleTimer);
   redrawUntil = performance.now() + 350;
   schedule();

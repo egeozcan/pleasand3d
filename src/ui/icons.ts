@@ -129,12 +129,19 @@ export function pixels(id: string) {
   return colors;
 }
 
+// Every sprite is read straight back as a PNG. Share one CPU canvas so
+// opening a toolbar doesn't allocate and flush a GPU surface per button.
+let brush: CanvasRenderingContext2D | undefined;
 export function icon(id: string): string {
   const known = made.get(id);
   if (known) return known;
-  const cv = document.createElement("canvas"); cv.width = cv.height = 16;
-  const g = cv.getContext("2d")!;
+  if (!brush) {
+    const cv = document.createElement("canvas"); cv.width = cv.height = 16;
+    brush = cv.getContext("2d", { willReadFrequently: true })!;
+  }
+  const g = brush;
+  g.clearRect(0, 0, 16, 16);
   pixels(id).forEach((color, i) => { if (color) { g.fillStyle = color; g.fillRect(i % 16, i >> 4, 1, 1); } });
-  const image = cv.toDataURL(); made.set(id, image); return image;
+  const image = g.canvas.toDataURL(); made.set(id, image); return image;
 }
 export const img = (id: string, cls = "") => `<img class="px ${cls}" src="${icon(id)}" alt="" draggable="false">`;

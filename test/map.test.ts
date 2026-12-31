@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { D, H, W, World } from "../src/sim/world.ts";
+import { D, H, W, World, at } from "../src/sim/world.ts";
 import { M } from "../src/sim/mats.ts";
 import { LOOKS } from "../src/sim/looks.ts";
 import { LANDMARKS, mapPoint, terrain } from "../src/ui/map.ts";
@@ -45,6 +45,20 @@ test("the map shows edits, tree crowns and water depth in the valley's own colou
   assert.ok(thatch[0] > thatch[1] && thatch[1] > thatch[2]);
   w.set(W - 1, H - 2, D - 1, M.EMPTY);
   assert.deepEqual(last(terrain(w, 0)), last(first));
+});
+
+test("the map keeps an empty column at ground level as its cached top changes", () => {
+  const w = new World();
+  w.set(0, 1, 0, M.STONE);
+  const strip = () => terrain(w, 0).slice(0, 12);
+  const empty = strip();
+  w.set(1, H - 1, 0, M.FIRE);
+  w.set(1, 3, 0, M.FLOWER);
+  assert.deepEqual(strip(), empty);
+  w.set(1, 2, 0, M.BRICK);
+  assert.notDeepEqual(strip(), empty);
+  for (const y of [H - 1, 3, 2]) w.clear(at(1, y, 0));
+  assert.deepEqual(strip(), empty);
 });
 
 test("all tools, speeds and map controls have distinct sprites with a transparent border around the corners", () => {

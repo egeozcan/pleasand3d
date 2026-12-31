@@ -5,8 +5,16 @@ import { think } from "../src/game/tasks.ts";
 import { country } from "../src/sim/country.ts";
 import { LAKE_Y, sort } from "../src/sim/gen.ts";
 import { FLOOR, M } from "../src/sim/mats.ts";
-import { mulberry } from "../src/sim/util.ts";
+import { mulberry, noise2, noise3 } from "../src/sim/util.ts";
 import { CORE, W, H, D, WEST, NORTH, inCore, at, xOf, yOf, zOf } from "../src/sim/world.ts";
+
+test("terrain and ore noise keep the same values for existing seeds", () => {
+  // Sample both sides of the old map origin and a whole-number height.
+  assert.equal(noise2(-88 / 14, 102 / 14, 1080), 0.6328092463899725);
+  assert.equal(noise3(-13 / 11, 23 / 2.6, -71 / 11, 44), 0.3627030851945231);
+  assert.equal(noise3(26.5, 3, -7, 123), 0.531596765271388);
+  assert.equal(noise3(320 / 3, 63 / 2.6, -88 / 2.6, 566), 0.3535705744866963);
+});
 
 test("the valley has nearly five times the ground and the same ceiling", () => {
   assert.deepEqual([W, H, D], [320, 64, 320]);

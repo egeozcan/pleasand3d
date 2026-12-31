@@ -800,10 +800,37 @@ export class Valley {
   private reach = new Uint8Array(W * D); private reachT = -1e9;
   reachable(x: number, z: number, w: number, d: number) {
     if (this.tick - this.reachT > TPS * 5 || this.tick < this.reachT) {
-      this.reachT = this.tick; const R = this.reach, Y = new Int16Array(W * D).fill(-2), up = (x: number, z: number) => Y[z * W + x] === -2 ? (Y[z * W + x] = this.nav.surface(x, z)) : Y[z * W + x], h = this.hearth(), q: number[] = []; R.fill(0);
-      for (let b = -2; b < h.d + 2; b++) for (let a = -2; a < h.w + 2; a++) if (up(h.x + a, h.z + b) > 0) { const i = (h.z + b) * W + h.x + a; R[i] = 1; q.push(i); }
-      /* (and from wherever anybody happens to be: a wall round the campfire is not the end of the world) */ for (const f of this.folk) if (f.mode === "ground" && !f.hole && !f.inside) { const X = f.x | 0, Z = f.z | 0; if (X > 1 && Z > 1 && X < W - 2 && Z < D - 2 && Math.abs(up(X, Z) - f.y) < 3) { const i = Z * W + X; if (!R[i]) { R[i] = 1; q.push(i); } } }
-      while (q.length) { const i = q.pop()!, x = i % W, z = (i / W) | 0, y = Y[i]; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Z = z + b, j = Z * W + X; if (X < 1 || Z < 1 || X >= W - 1 || Z >= D - 1 || R[j]) continue; const t = up(X, Z); if (t < 0 || t - y > 2 || y - t > 4) continue; R[j] = 1; q.push(j); } }
+      this.reachT = this.tick;
+      const R = this.reach, Y = new Int8Array(W * D).fill(-2), h = this.hearth();
+      const up = (x: number, z: number) => Y[z * W + x] === -2 ? (Y[z * W + x] = this.nav.surface(x, z)) : Y[z * W + x];
+      // Mark each column when it enters the stack. Even a search of the
+      // whole valley then fits in one slot per column.
+      const q = new Int32Array(W * D), steps = [1, -1, W, -W];
+      let count = 0;
+      R.fill(0);
+      for (let b = -2; b < h.d + 2; b++) for (let a = -2; a < h.w + 2; a++) if (up(h.x + a, h.z + b) > 0) {
+        const i = (h.z + b) * W + h.x + a;
+        R[i] = 1; q[count++] = i;
+      }
+      /* (and from wherever anybody happens to be: a wall round the campfire is not the end of the world) */
+      for (const f of this.folk) if (f.mode === "ground" && !f.hole && !f.inside) {
+        const X = f.x | 0, Z = f.z | 0, i = Z * W + X;
+        if (X > 1 && Z > 1 && X < W - 2 && Z < D - 2 && !R[i] && Math.abs(up(X, Z) - f.y) < 3) {
+          R[i] = 1; q[count++] = i;
+        }
+      }
+      while (count) {
+        const i = q[--count], y = Y[i];
+        for (const step of steps) {
+          const j = i + step;
+          if (R[j]) continue;
+          const X = j % W, Z = (j / W) | 0;
+          if (X < 1 || Z < 1 || X >= W - 1 || Z >= D - 1) continue;
+          const t = up(X, Z);
+          if (t < 0 || t - y > 2 || y - t > 4) continue;
+          R[j] = 1; q[count++] = j;
+        }
+      }
     }
     let n = 0, all = 0; for (let a = -2; a <= w + 1; a++) for (const b of [-2, d + 1]) { all++; if (this.reach[clamp(z + b, 0, D - 1) * W + clamp(x + a, 0, W - 1)]) n++; } for (let b = -2; b <= d + 1; b++) for (const a of [-2, w + 1]) { all++; if (this.reach[clamp(z + b, 0, D - 1) * W + clamp(x + a, 0, W - 1)]) n++; }
     return n > all * 0.35;

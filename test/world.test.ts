@@ -43,6 +43,39 @@ test("sleeping rows wake for an edit and for material falling in from another ch
   }
 });
 
+test("settled sand and water still find a diagonal opening across a chunk corner", t => {
+  const random = t.mock.method(Math, "random", () => 0);
+  for (const mat of [M.SAND, M.WATER]) {
+    const w = new World(), i = at(15, 16, 15), gap = at(16, 15, 16);
+    for (let x = 14; x <= 16; x++) for (let z = 14; z <= 16; z++) {
+      w.set(x, 15, z, mat === M.SAND ? M.STONE : M.WATER);
+      if (mat === M.WATER) w.set(x, 16, z, M.WATER, 60);
+    }
+    // Let just the centre take a turn, as if its neighbours just landed.
+    w.stamp.fill(1);
+    w.put(i, mat, 60);
+    random.mock.resetCalls();
+    w.step();
+    const settledRolls = random.mock.callCount();
+    assert.equal(w.active, 1);
+    assert.equal(w.m[i], mat);
+    assert.ok(w.wake.every(n => !n));
+
+    // Sand can displace water. Water needs a clear path through the corner.
+    const displaced = mat === M.SAND ? M.WATER : M.EMPTY;
+    w.clear(gap + YS);
+    w.put(gap, displaced);
+    w.stamp.fill(2);
+    w.put(i, mat, 60);
+    random.mock.resetCalls();
+    w.step();
+    assert.equal(w.m[gap], mat);
+    assert.equal(w.m[i], displaced);
+    // Both turns roll for direction. Only sliding sand adds a slip roll.
+    assert.equal(random.mock.callCount(), settledRolls + (mat === M.SAND ? 1 : 0));
+  }
+});
+
 test("sand piles up, keeps its count and goes to sleep", () => {
   const w = flat();
   for (let k = 0; k < 300; k++) { w.throwBit(70.5, 40 + (k % 20), 70.5, 0, -0.2, 0, M.SAND); w.step(); }
